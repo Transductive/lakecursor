@@ -31,11 +31,7 @@
 <main class="wrap">
 <div class="title"><h1>{{ title }}</h1>
 <div class="controls">
-{% if page=="overview" %}
-<label class="select"><svg class="icon" aria-hidden="true"><use href="#i-lag"/></svg><select id="range" aria-label="Activity time range">
-<option value="15" {% if minutes==15 %}selected{% endif %}>Last 15 minutes</option><option value="60" {% if minutes==60 %}selected{% endif %}>Last hour</option><option value="360" {% if minutes==360 %}selected{% endif %}>Last 6 hours</option><option value="1440" {% if minutes==1440 %}selected{% endif %}>Last 24 hours</option>
-</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
-{% endif %}
+
 <button class="primary" data-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Connect</button>
 </div></div>
 <div id="panels">
@@ -44,7 +40,9 @@
 {% endif %}
 </div>
 {% include "table.html" %}
+{% if page=="overview" %}
+{% include "activity_chart.html" %}
+{% endif %}
 </main>
-<dialog id="details" aria-label="Consumer details"><button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><article></article></dialog>
 {% include "connect.html" %}
 </body></html>

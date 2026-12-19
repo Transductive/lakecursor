@@ -1,0 +1,29 @@
+<div class="charts">
+
+<section class="panel throughput">
+<div class="section-title"><h2>Event activity <small>UTC</small></h2>
+<div class="controls"><div class="legend"><button class="commits" aria-pressed="true"><i></i>Commits</button><button class="checkpoints" aria-pressed="true"><i></i>Checkpoints</button></div>
+<label class="select"><svg class="icon" aria-hidden="true"><use href="#i-lag"/></svg><select id="range" aria-label="Activity time range">
+<option value="15" {% if minutes==15 %}selected{% endif %}>Last 15 minutes</option><option value="60" {% if minutes==60 %}selected{% endif %}>Last hour</option><option value="360" {% if minutes==360 %}selected{% endif %}>Last 6 hours</option><option value="1440" {% if minutes==1440 %}selected{% endif %}>Last 24 hours</option>
+</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+</div></div>
+<div class="plot">
+<div class="ylabels">{% for i in 0..5 %}<span>{{ chart.top - i * chart.top / 4 }}</span>{% endfor %}</div>
+<div class="graph" tabindex="0" role="img" aria-label="Commit and checkpoint counts in {{ data.bucket_minutes }} minute intervals. Use the arrow keys for values.">
+<svg viewBox="0 0 1000 200" preserveAspectRatio="none">
+<defs>
+<linearGradient id="blue" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".19"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".01"/></linearGradient><linearGradient id="teal" x2="0" y2="1"><stop stop-color="var(--teal)" stop-opacity=".19"/><stop offset="1" stop-color="var(--teal)" stop-opacity=".01"/></linearGradient>
+</defs>
+{% if data.datasets.len()>0 %}
+<g class="checkpoints"><path d="{{ chart.paths[1] }} L1000 200 H0Z" fill="url(#teal)"/><path d="{{ chart.paths[1] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+<g class="commits"><path d="{{ chart.paths[0] }} L1000 200 H0Z" fill="url(#blue)"/><path d="{{ chart.paths[0] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+{% endif %}
+</svg>
+<div class="points" hidden>{% for b in data.activity %}<span>{{ self.time(*b.start_ms) }} UTC · {{ data.bucket_minutes }} min<br>Commits <b>{{ b.commits }}</b><br>Checkpoints <b>{{ b.checkpoints }}</b></span>{% endfor %}</div>
+<div class="cursor" hidden></div><div id="tooltip" hidden></div>
+{% if data.datasets.len()==0 %}<span class="blank">Waiting for the first report</span>{% endif %}
+</div>
+<div class="xlabels">{% for t in chart.ticks %}<span>{{ t }}</span>{% endfor %}</div></div>
+</section>
+
+</div>

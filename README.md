@@ -37,7 +37,7 @@ For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgr
 
 ## Send two reports
 
-Run this PowerShell example against the persistent service. Open the dashboard and select **orders-rollup**. The reported head is one revision and 200 records ahead of the checkpoint.
+Run this PowerShell example against the persistent service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the checkpoint.
 
 ```powershell
 $endpoint = "http://127.0.0.1:7878/api/v1/events"
@@ -50,6 +50,8 @@ $commit = @{
   revision = "92841"
   parent = "72036"
   records = 200
+  bytes = 1250000
+  files = 1
 }
 $checkpoint = @{
   event_id = "orders-read-001"
@@ -85,13 +87,17 @@ Every report needs a globally unique `event_id`, a `dataset` qualified across ca
 - Revision reports take an optional `parent` or `root: true` for a confirmed origin. Omit both for incomplete lineage. Optional `records`, `bytes`, and `files` are nonnegative incremental counts for that revision.
 - Use `timestamp_ms` for the actual event time in Unix milliseconds. The server defaults to arrival time and rejects clocks more than 30 seconds ahead. Later timestamps win for each position, with arrival order breaking ties. A checkpoint clears older in-flight progress.
 - Retry the same payload with the same event ID. Success returns the ID and a `duplicate` boolean. Reusing an ID with different data, contradictory lineage, and cycles return HTTP 409. Invalid fields return 400 or 422.
-- `GET /api/v1/overview?range=60` returns current positions, lag, health, and activity buckets. Supported ranges in minutes are 15, 60, 360, and 1440. The range affects the chart only. `GET /api/v1/events` returns the latest 100 accepted reports in reverse arrival order. `GET /healthz` checks the writer task.
+- `GET /api/v1/overview?range=60` returns current positions, lag, status, and activity buckets. Supported ranges in minutes are 15, 60, 360, and 1440. The range affects the chart only. `GET /api/v1/events` returns the latest 100 accepted reports in reverse arrival order. `GET /healthz` checks the writer task.
 
 ## Reading the dashboard
 
 Lag counts parent edges from the observed head to the durable checkpoint. The commit time gap compares commit timestamps. File, record, and byte totals require counts on every outstanding revision. A missing edge or checkpoint yields unknown lag. A known checkpoint outside the head’s complete ancestry is marked diverged. The maximum excludes unknown values.
 
-A consumer is **stale** after two minutes without a report. A reporting consumer that stays behind without changing its checkpoint for five minutes is **stalled**. Both thresholds are initial defaults. Heartbeats keep an idle reporter visible. The status applies to one dataset, reference, consumer and instance tuple.
+The table starts with the largest known byte lag. Expand any row to see the actual checkpoint, processing position, expected next revision, head, and exact counts. Numeric headers sort by unrounded values. The blue bars compare bytes with the largest known value across all positions. The filter applies to the table, leaving the overall maximum unchanged.
+
+- Byte sizes use decimal units (1 MB = 1,000,000 bytes). A dash means the value is unavailable. A measured zero displays as `0 B`.
+- Time lag compares the commits at the checkpoint and the observed head. Last report measures the age of the latest consumer report, including heartbeats. The client can be reporting frequently while its checkpoint stays put.
+- The JSON API retains raw counts, milliseconds, and its existing status field for compatibility. The dashboard uses measurements and positions.
 
 ## Scope and testing
 

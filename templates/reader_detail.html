@@ -1,0 +1,38 @@
+<template>
+<div class="reader-detail">
+<section>
+<h3>{{ r.name }}</h3>
+<p>{{ r.dataset }} · {{ r.reference }}</p>
+<dl>
+<dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
+<dt>Instance</dt><dd>{{ self.value(r.instance) }}</dd>
+<dt>Last report</dt><dd>{{ self.timestamp(Some(*r.last_seen_ms)) }}</dd>
+<dt>Checkpoint time</dt><dd>{{ self.timestamp(*r.checkpoint_ms) }}</dd>
+</dl>
+</section>
+<section>
+<h3>Revision positions</h3>
+<dl>
+<dt>Checkpoint</dt><dd><code>{{ self.value(r.checkpoint) }}</code></dd>
+<dt>Processing</dt><dd><code>{{ self.value(r.current) }}</code></dd>
+<dt>Expected next</dt><dd><code>{{ self.value(r.next) }}</code></dd>
+<dt>Observed head</dt><dd><code>{{ self.value(r.head) }}</code></dd>
+</dl>
+</section>
+<section>
+<h3>Outstanding work</h3>
+<dl>
+<dt>Byte lag</dt><dd><b>{{ self.bytes(*r.lag.bytes) }}</b>{% if r.lag.bytes.unwrap_or(0)>=1000 %}<small>{{ self.metric(*r.lag.bytes) }} bytes</small>{% endif %}</dd>
+<dt>Records</dt><dd>{{ self.metric(*r.lag.records) }}</dd>
+<dt>Files</dt><dd>{{ self.metric(*r.lag.files) }}</dd>
+<dt>Revisions</dt><dd>{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}—{% endif %}</dd>
+<dt>Commit time gap</dt><dd>{{ self.duration(*r.lag.milliseconds) }}</dd>
+</dl>
+</section>
+{% if r.checkpoint.is_empty() %}<p>No durable checkpoint reported.</p>
+{% else if r.head.is_empty() %}<p>No head reported for this reference.</p>
+{% else if r.lag.diverged %}<p>The checkpoint is outside the observed head’s ancestry.</p>
+{% else if r.lag.revisions.is_none() %}<p>The reported lineage does not yet connect this checkpoint to the observed head.</p>
+{% else if r.lag.bytes.is_none() %}<p>At least one outstanding revision has no usable byte count.</p>{% endif %}
+</div>
+</template>

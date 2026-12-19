@@ -67,7 +67,10 @@ impl Simulation {
             let n = self.seq[i];
             if commit {
                 self.seq[i] += 1;
-                let records = 1100 + (slot % 15) * 271;
+                // Vary reported sizes by dataset so the same revision lag can
+                // represent very different amounts of outstanding work.
+                let records = (1100 + (slot % 15) * 271) * [65, 470, 55, 22, 15, 165][i];
+                let bytes = records * [230, 345, 495, 805, 115, 218][i];
                 self.send(
                     store,
                     i,
@@ -79,8 +82,8 @@ impl Simulation {
                         root: n == 0,
                         parent: if n > 0 { revision(i, n) } else { String::new() },
                         records: Some(records),
-                        bytes: Some(records * 143),
-                        files: Some(3),
+                        bytes: Some(bytes),
+                        files: Some(1 + bytes / 128_000_000),
                         ..Default::default()
                     },
                 )

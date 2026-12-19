@@ -2,10 +2,44 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const perPage = 12;
 let page = 0,
-  order = 0,
-  busy = false;
+  sortBy = "bytes",
+  order = -1,
+  busy = false,
+  pending = false;
 let live = sessionStorage.getItem("paused") !== "true";
 const hiddenSeries = new Set();
+const expanded = new Set();
+
+function keyOf(row) {
+  const { name, instance, dataset, ref } = row.dataset;
+  return JSON.stringify([name, instance, dataset, ref]);
+}
+
+function expandRow(row) {
+  const detail = document.createElement("tr");
+  detail.className = "expanded";
+  const cell = detail.insertCell();
+  cell.colSpan = row.cells.length;
+  cell.append($("template", row).content.cloneNode(true));
+  row.after(detail);
+  $(".inspect", row).setAttribute("aria-expanded", "true");
+}
+
+function sortTable(by, descending) {
+  order = descending || by !== sortBy || order === 1 ? -1 : 1;
+  sortBy = by;
+  for (const button of $$("th [data-sort]")) {
+    const selected = button.dataset.sort === sortBy;
+    $("span", button).textContent = !selected ? "↕" : order < 0 ? "↓" : "↑";
+    if (selected)
+      button.parentElement.setAttribute(
+        "aria-sort",
+        order < 0 ? "descending" : "ascending",
+      );
+    else button.parentElement.removeAttribute("aria-sort");
+  }
+  filter();
+}
 
 document.documentElement.classList.toggle(
   "dark",
@@ -34,29 +68,23 @@ $("body").addEventListener("click", async (event) => {
     }
     setTimeout(() => (copy.innerHTML = original), 1600);
   }
-  const row = target.closest("tbody tr");
-  if (row && $("template", row)) {
-    $("#details article").replaceChildren(
-      $("template", row).content.cloneNode(true),
-    );
-    $("#details").showModal();
-  }
-  const status = target.closest("[data-filter]");
-  if (status) {
-    $("#status").value = status.dataset.filter;
-    $("#search").value = "";
-    filter();
-    $(".list").scrollIntoView({ block: "nearest" });
-  }
-  if (target.closest("[data-sort-lag]")) {
-    const jump = target.closest(".stat");
-    order = jump || order !== -1 ? -1 : 1;
-    $("#direction").textContent = order === -1 ? "↓" : "↑";
-    if (jump) {
-      $("#search").value = $("#status").value = "";
-      $(".list").scrollIntoView({ block: "start" });
+  const row = target.closest("tr[data-reader]");
+  if (row && !window.getSelection().toString()) {
+    const key = keyOf(row);
+    if (expanded.delete(key)) {
+      row.nextElementSibling.remove();
+      $(".inspect", row).setAttribute("aria-expanded", "false");
+    } else {
+      expanded.add(key);
+      expandRow(row);
     }
-    filter();
+  }
+  const sort = target.closest("[data-sort]");
+  if (sort) sortTable(sort.dataset.sort, false);
+  if (target.closest("[data-largest]")) {
+    $("#search").value = $("#position").value = "";
+    sortTable("bytes", true);
+    $(".list").scrollIntoView({ block: "start" });
   }
   const series = target.closest(".legend button");
   if (series) {
@@ -80,31 +108,40 @@ function updateLegend() {
 
 function showRows() {
   const query = $("#search").value.trim().toLowerCase();
-  const status = $("#status")?.value;
+  const position = $("#position")?.value;
+  for (const detail of $$("tr.expanded")) detail.remove();
   const rows = $$("tbody tr");
-  if (order) {
+  if ($("#position")) {
+    // Compare exact counts, never the rounded labels. A missing value sorts last in either direction.
     rows.sort((a, b) => {
-      const x = Number(a.dataset.lag),
-        y = Number(b.dataset.lag);
-      if (x < 0 || y < 0) return y - x;
-      return (x - y) * order;
+      const x = BigInt(a.dataset[sortBy]),
+        y = BigInt(b.dataset[sortBy]);
+      if (x === y) return 0;
+      if (x < 0n || y < 0n) return x < 0n ? 1 : -1;
+      return (x < y ? -1 : 1) * order;
     });
     $("tbody").append(...rows);
   }
   const matches = rows.filter((row) => {
     row.hidden = true;
-    return (
-      (!status || status === row.dataset.status) &&
-      (row.textContent + " " + (row.dataset.info || ""))
-        .toLowerCase()
-        .includes(query)
-    );
+    const revisions = row.dataset.revisions;
+    if (position === "behind" && !(Number(revisions) > 0)) return false;
+    if (position === "at" && revisions !== "0") return false;
+    if (position === "unknown" && revisions !== "-1") return false;
+    if (position === "missing" && row.dataset.bytes !== "-1") return false;
+    return (row.textContent + " " + (row.dataset.info || ""))
+      .toLowerCase()
+      .includes(query);
   });
   const total = matches.length;
   const pages = Math.ceil(total / perPage);
   page = Math.min(page, Math.max(0, pages - 1));
   const start = page * perPage;
-  for (const row of matches.slice(start, start + perPage)) row.hidden = false;
+  for (const row of matches.slice(start, start + perPage)) {
+    row.hidden = false;
+    if (row.hasAttribute("data-reader") && expanded.has(keyOf(row)))
+      expandRow(row);
+  }
   $(".empty").hidden = total !== 0;
   $("#clear").hidden = !rows.length;
   $(".empty [data-connect]").hidden = !!rows.length;
@@ -134,14 +171,18 @@ $("#next").onclick = () => {
 };
 $("#clear").onclick = () => {
   $("#search").value = "";
-  if ($("#status")) $("#status").value = "";
+  if ($("#position")) $("#position").value = "";
   filter();
 };
 $("#search").oninput = filter;
-if ($("#status")) $("#status").onchange = filter;
+if ($("#position")) $("#position").onchange = filter;
 if ($("#range"))
-  $("#range").onchange = () =>
-    (location.search = "?range=" + $("#range").value);
+  $("#range").onchange = () => {
+    const url = new URL(location.href);
+    url.searchParams.set("range", $("#range").value);
+    history.replaceState(null, "", url);
+    refresh();
+  };
 
 function chart() {
   const graph = $(".graph");
@@ -188,11 +229,15 @@ function indicate(error = false) {
   $("#live").setAttribute("aria-pressed", String(live));
 }
 async function refresh() {
-  if (busy) return;
+  if (busy) {
+    pending = true;
+    return;
+  }
   busy = true;
   $("#refresh").classList.add("busy");
   try {
-    const response = await fetch(location.href, {
+    const url = location.href;
+    const response = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
@@ -205,6 +250,8 @@ async function refresh() {
     if (!$("dialog[open]")) {
       $("#panels").replaceChildren(...$("#panels", next).childNodes);
       $("tbody").replaceWith($("tbody", next));
+      if ($(".plot") && location.href === url)
+        $(".plot").replaceWith($(".plot", next));
       chart();
       showRows();
     }
@@ -214,6 +261,10 @@ async function refresh() {
   } finally {
     busy = false;
     $("#refresh").classList.remove("busy");
+    if (pending) {
+      pending = false;
+      refresh();
+    }
   }
 }
 $("#live").onclick = () => {

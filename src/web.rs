@@ -193,44 +193,13 @@ pub async fn events(State(app): State<App>) -> Json<Vec<Event>> {
     Json(app.store.view.read().await.recent.iter().cloned().collect())
 }
 
-struct Segment {
-    name: &'static str,
-    count: usize,
-    start: f64,
-    length: f64,
-}
 struct Chart {
     top: u64,
     paths: [String; 2],
     ticks: Vec<String>,
-    segments: Vec<Segment>,
 }
 impl Chart {
     fn new(data: &Overview) -> Self {
-        let total = data.consumers.len();
-        let mut start = 0.;
-        let mut segments = vec![];
-        for name in [
-            "Healthy", "Lagging", "Stale", "Stalled", "Diverged", "Unknown",
-        ] {
-            let count = data.consumers.iter().filter(|r| r.status == name).count();
-            if count == 0 && matches!(name, "Stalled" | "Diverged" | "Unknown") {
-                continue;
-            }
-            let share = count as f64 * 100. / total.max(1) as f64;
-            let length = if count == total {
-                share
-            } else {
-                (share - 0.7_f64.min(share * 0.15)).max(0.)
-            };
-            segments.push(Segment {
-                name,
-                count,
-                start,
-                length,
-            });
-            start += share;
-        }
         let peak = data
             .activity
             .iter()
@@ -263,12 +232,7 @@ impl Chart {
             }
             path
         });
-        Self {
-            top,
-            paths,
-            ticks,
-            segments,
-        }
+        Self { top, paths, ticks }
     }
 }
 fn clock(ms: i64) -> String {
@@ -277,12 +241,76 @@ fn clock(ms: i64) -> String {
         .unwrap_or_default()
 }
 
+fn grouped(n: i64) -> String {
+    let raw = n.to_string();
+    let mut text = String::new();
+    for (i, c) in raw.chars().enumerate() {
+        if i > 0 && (raw.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(c);
+    }
+    text
+}
+
+// SI units, rounded to three significant digits, with promotion at unit boundaries.
+fn format_bytes(n: Option<i64>) -> String {
+    let Some(bytes) = n else { return "—".into() };
+    let units = ["B", "kB", "MB", "GB", "TB", "PB", "EB"];
+    let mut size = bytes as f64;
+    for unit in units {
+        if size >= 999.5 {
+            size /= 1000.;
+            continue;
+        }
+        let precision = if size < 9.995 {
+            2
+        } else if size < 99.95 {
+            1
+        } else {
+            0
+        };
+        let mut number = format!("{size:.precision$}");
+        if precision > 0 {
+            number = number
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned();
+        }
+        return format!("{number} {unit}");
+    }
+    unreachable!("i64 byte counts fit in EB")
+}
+
+fn format_duration(ms: Option<i64>) -> String {
+    let Some(ms) = ms else { return "—".into() };
+    if ms == 0 {
+        return "0s".into();
+    }
+    if ms < 1000 {
+        return format!("{ms} ms");
+    }
+    let s = ms / 1000;
+    let (large, u, small, v) = match s {
+        0..=59 => return format!("{s}s"),
+        60..=3599 => (s / 60, "m", s % 60, "s"),
+        3600..=86399 => (s / 3600, "h", s / 60 % 60, "m"),
+        _ => (s / 86400, "d", s / 3600 % 24, "h"),
+    };
+    if small == 0 {
+        format!("{large}{u}")
+    } else {
+        format!("{large}{u} {small}{v}")
+    }
+}
+
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 struct Dashboard {
     data: Overview,
     events: Vec<Event>,
     chart: Chart,
+    max_bytes: Option<i64>,
     demo: bool,
     grpc: u16,
     page: String,
@@ -290,42 +318,33 @@ struct Dashboard {
     minutes: i64,
 }
 impl Dashboard {
-    fn max_lag(&self) -> String {
-        self.data
-            .consumers
-            .iter()
-            .filter_map(|r| r.lag.revisions)
-            .max()
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "—".into())
-    }
     fn age(&self, ms: i64) -> String {
-        let seconds = (self.data.as_of_ms - ms).max(0) / 1000;
-        match seconds {
-            0..=4 => "Just now".into(),
-            5..=59 => format!("{seconds}s ago"),
-            60..=3599 => format!("{}m ago", seconds / 60),
-            3600..=86399 => format!("{}h ago", seconds / 3600),
-            _ => format!("{}d ago", seconds / 86400),
+        let elapsed = (self.data.as_of_ms - ms).max(0);
+        if elapsed < 1000 {
+            "Just now".into()
+        } else {
+            format!("{} ago", format_duration(Some(elapsed)))
         }
     }
     fn time(&self, ms: i64) -> String {
         clock(ms)
     }
-    fn percent(&self, n: usize) -> usize {
-        (100 * n + self.data.consumers.len() / 2) / self.data.consumers.len().max(1)
-    }
     fn value<'a>(&self, s: &'a str) -> &'a str {
         if s.is_empty() { "—" } else { s }
     }
     fn metric(&self, n: Option<i64>) -> String {
-        n.map(|v| v.to_string()).unwrap_or_else(|| "—".into())
+        n.map(grouped).unwrap_or_else(|| "—".into())
+    }
+    fn bytes(&self, n: Option<i64>) -> String {
+        format_bytes(n)
     }
     fn duration(&self, n: Option<i64>) -> String {
-        match n {
-            None => "—".into(),
-            Some(t) if t < 1000 => format!("{t} ms"),
-            Some(t) => format!("{}s", t / 1000),
+        format_duration(n)
+    }
+    fn bar_width(&self, bytes: Option<i64>) -> f64 {
+        match (bytes, self.max_bytes) {
+            (Some(n), Some(max)) if max > 0 => 100.0 * n as f64 / max as f64,
+            _ => 0.0,
         }
     }
     fn timestamp(&self, n: Option<i64>) -> String {
@@ -351,18 +370,23 @@ pub async fn page(
         _ => ("overview", "Overview"),
     };
     let model = app.store.view.read().await;
-    let data = snapshot(&model, minutes);
+    let mut data = snapshot(&model, minutes);
     let events = if page == "activity" {
         model.recent.iter().cloned().collect()
     } else {
         vec![]
     };
     drop(model);
+    // Keep the JSON API in name order. Render the biggest known backlogs first.
+    data.consumers
+        .sort_by_key(|r| std::cmp::Reverse((r.lag.bytes, r.lag.revisions)));
+    let max_bytes = data.consumers.first().and_then(|r| r.lag.bytes);
     let chart = Chart::new(&data);
     let view = Dashboard {
         data,
         events,
         chart,
+        max_bytes,
         demo: app.demo,
         grpc: app.grpc_port,
         page: page.into(),
@@ -370,4 +394,44 @@ pub async fn page(
         minutes,
     };
     view.render().map(Html).map_err(|_| Error::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_bytes, format_duration, grouped};
+
+    #[test]
+    fn decimal_sizes_preserve_unknown_zero_and_unit_boundaries() {
+        assert_eq!(format_bytes(None), "—");
+        for (n, label) in [
+            (0, "0 B"),
+            (100, "100 B"),
+            (999, "999 B"),
+            (1_000, "1 kB"),
+            (999_499, "999 kB"),
+            (999_500, "1 MB"),
+            (1_200_000, "1.2 MB"),
+            (128_000_000, "128 MB"),
+            (1_843_000_000, "1.84 GB"),
+            (10_500_000_000_000, "10.5 TB"),
+            (i64::MAX, "9.22 EB"),
+        ] {
+            assert_eq!(format_bytes(Some(n)), label);
+        }
+        assert_eq!(grouped(9007199254740993), "9,007,199,254,740,993");
+    }
+    #[test]
+    fn times_have_readable_units() {
+        assert_eq!(format_duration(None), "—");
+        for (n, label) in [
+            (0, "0s"),
+            (500, "500 ms"),
+            (60_000, "1m"),
+            (271_000, "4m 31s"),
+            (3_720_000, "1h 2m"),
+            (90_000_000, "1d 1h"),
+        ] {
+            assert_eq!(format_duration(Some(n)), label);
+        }
+    }
 }
