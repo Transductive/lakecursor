@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} · Lakewatch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+{% include "icons.html" %}
+<header><div class="wrap bar">
+<a class="brand" href="/">
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+<path d="M2 14 15 4a5 5 0 0 1 6 0l13 10-6 4.5L18 11 8 18.5Z" fill="#4389ff"/>
+<path d="m2 20 6-4.5L18 23l10-7.5 6 4.5-13 10a5 5 0 0 1-6 0Z" fill="#2658ed"/>
+<path d="M2 14c6 0 8 3 15 3s10-5 17-3l-6 4.5c-5 4-15 4-20 0Z" fill="#19b9ce"/>
+</svg>Lakewatch</a>
+<nav><a href="/" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
+<a href="/?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
+<a href="/?page=producers" {% if page=="producers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-producers"/></svg>Producers</a>
+<a href="/?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
+<a href="/?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a></nav>
+<div class="tools">
+{% if demo %}<span class="demo" title="Isolated simulated traffic">Demo</span>{% endif %}
+<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>
+<button id="refresh" title="Refresh now" aria-label="Refresh now"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+<button id="theme" title="Toggle theme" aria-label="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+</div>
+</div></header>
+<main class="wrap">
+<div class="title"><h1>{{ title }}</h1>
+<div class="controls">
+{% if page=="overview" %}
+<label class="select"><svg class="icon" aria-hidden="true"><use href="#i-lag"/></svg><select id="range" aria-label="Activity time range">
+<option value="15" {% if minutes==15 %}selected{% endif %}>Last 15 minutes</option><option value="60" {% if minutes==60 %}selected{% endif %}>Last hour</option><option value="360" {% if minutes==360 %}selected{% endif %}>Last 6 hours</option><option value="1440" {% if minutes==1440 %}selected{% endif %}>Last 24 hours</option>
+</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+{% endif %}
+<button class="primary" data-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Connect</button>
+</div></div>
+<div id="panels">
+{% if page=="overview" %}
+{% include "overview.html" %}
+{% endif %}
+</div>
+{% include "table.html" %}
+</main>
+<dialog id="details" aria-label="Consumer details"><button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><article></article></dialog>
+{% include "connect.html" %}
+</body></html>

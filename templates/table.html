@@ -1,0 +1,106 @@
+<section class="panel list">
+<div class="section-title">
+<h2>{% if page=="activity" %}Recent reports{% else if page=="datasets" %}Dataset references{% else if page=="producers" %}Producer streams{% else %}Consumer progress{% endif %}</h2>
+<div class="controls">
+<label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {{ page }}…{% endif %}" aria-label="Filter rows"></label>
+{% if page=="overview" || page=="consumers" || page=="producers" %}
+<label class="select"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><select id="status" aria-label="Filter status"><option value="">All statuses</option>
+{% if page=="producers" %}<option>Active</option>{% else %}<option>Healthy</option><option>Lagging</option><option>Stalled</option><option>Diverged</option><option>Unknown</option>{% endif %}<option>Stale</option>
+</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+{% endif %}
+</div></div>
+<div class="scroll"><table {% if page=="consumers" || page=="overview" %}class="readers"{% endif %}>
+{% if page=="overview" || page=="consumers" %}
+<thead><tr><th>Consumer</th>
+<th>Dataset</th>
+<th>Branch</th>
+<th>Status</th>
+<th>Checkpoint</th>
+<th><button data-sort-lag>Lag <span id="direction">↕</span></button></th>
+<th>Last seen</th>
+<th></th></tr></thead>
+<tbody>
+{% for r in data.consumers %}
+<tr data-status="{{ r.status }}" data-lag="{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}-1{% endif %}" data-info="{{ r.engine }} {{ r.instance }}">
+<td><button class="inspect">
+{% if r.engine=="Flink" %}<span class="engine flink"><svg viewBox="0 0 24 24"><path d="M4 17c-5-9 4-17 12-13l-5 2 2 3c-6-3-8 4-5 7l2-5 3 1 4-5 1 4 4 2-4 3-3-1 3 5H8Z"/></svg></span>
+{% else if r.engine=="Spark" %}<span class="engine spark"><svg viewBox="0 0 24 24"><path d="m3 18 7-7-5-4 8 .5L19 2l-1 7 4 3-6 2-3 7-1-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+{% else %}<span class="engine"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg></span>{% endif %}
+{{ r.name }}{% if page=="consumers" && !r.instance.is_empty() %} <small>{{ r.instance }}</small>{% endif %}</button>
+<template><h2>{{ r.name }}</h2><p>{{ r.dataset }} · {{ r.reference }}</p>
+<dl><dt>Instance</dt><dd>{{ self.value(r.instance) }}</dd>
+<dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
+<dt>Health</dt><dd class="{{ r.status }}">{{ r.status }}</dd>
+<dt>Last report</dt><dd>{{ self.timestamp(Some(*r.last_seen_ms)) }}</dd>
+<dt>Checkpoint time</dt><dd>{{ self.timestamp(*r.checkpoint_ms) }}</dd></dl>
+<h3>Revision progress</h3><dl>
+<dt>Observed head</dt><dd>{{ self.value(r.head) }}</dd>
+<dt>Checkpoint</dt><dd>{{ self.value(r.checkpoint) }}</dd>
+<dt>Processing</dt><dd>{{ self.value(r.current) }}</dd>
+<dt>Expected next</dt><dd>{{ self.value(r.next) }}</dd>
+</dl><h3>Outstanding work</h3>
+<dl><dt>Revisions</dt><dd>{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}Unknown{% endif %}</dd>
+<dt>Commit time gap</dt><dd>{{ self.duration(*r.lag.milliseconds) }}</dd>
+<dt>Records</dt><dd>{{ self.metric(*r.lag.records) }}</dd>
+<dt>Files</dt><dd>{{ self.metric(*r.lag.files) }}</dd>
+<dt>Bytes</dt><dd>{{ self.metric(*r.lag.bytes) }}</dd></dl>
+<p>Lag follows the latest observed head. Stale means no report for 2 minutes. Stalled means lag with no checkpoint advancement for 5 minutes despite recent reports. A dash means the reporter hasn’t supplied enough metadata.</p></template>
+</td>
+<td>{{ r.dataset }}</td>
+<td><span class="ref"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.reference }}</span></td>
+<td><span class="badge {{ r.status }}"><i></i>{{ r.status }}</span></td>
+<td><code>{{ self.value(r.checkpoint) }}</code></td>
+<td><strong>{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}—{% endif %}</strong></td>
+<td>{{ self.age(*r.last_seen_ms) }}</td>
+<td><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></td></tr>
+{% endfor %}
+{% else if page=="datasets" %}
+<thead><tr><th>Dataset</th>
+<th>Format</th>
+<th>Reference</th>
+<th>Observed head</th>
+<th>Producers</th>
+<th>Consumers</th>
+<th>Head updated</th></tr></thead>
+<tbody>
+{% for r in data.datasets %}<tr><td><b>{{ r.name }}</b></td>
+<td>{{ self.value(r.format) }}</td>
+<td>{{ r.reference }}</td>
+<td><code>{{ self.value(r.head) }}</code></td>
+<td>{{ r.producers }}</td>
+<td>{{ r.consumers }}</td>
+<td>{% if let Some(t)=r.updated_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td></tr>
+{% endfor %}
+{% else if page=="producers" %}
+<thead><tr><th>Producer</th>
+<th>Dataset</th>
+<th>Reference</th>
+<th>Status</th>
+<th>Last seen</th></tr></thead>
+<tbody>
+{% for r in data.producers %}<tr data-status="{{ r.status }}"><td><b>{{ r.name }}</b></td>
+<td>{{ r.dataset }}</td>
+<td>{{ r.reference }}</td>
+<td><span class="badge {{ r.status }}"><i></i>{{ r.status }}</span></td>
+<td>{{ self.age(*r.last_seen_ms) }}</td></tr>
+{% endfor %}
+{% else %}
+<thead><tr><th>Reported at</th>
+<th>Event</th>
+<th>Dataset</th>
+<th>Reference</th>
+<th>Reporter</th>
+<th>Revision</th></tr></thead>
+<tbody>
+{% for e in events %}<tr><td>{{ self.timestamp(*e.timestamp_ms) }}</td>
+<td><code>{{ e.kind }}</code></td>
+<td>{{ e.dataset }}</td>
+<td>{{ e.reference }}</td>
+<td>{{ e.consumer }}{{ e.producer }}</td>
+<td>{{ e.revision }}{{ e.current }}</td></tr>
+{% endfor %}
+{% endif %}
+</tbody></table></div>
+<div class="empty" hidden><h3>No matching reports</h3><button id="clear">Clear filters</button><button data-connect>Connect a reporter</button></div>
+<footer><span id="count"></span><div><button id="prev" aria-label="Previous page">‹</button><span id="pages"></span><button id="next" aria-label="Next page">›</button></div></footer>
+</section>

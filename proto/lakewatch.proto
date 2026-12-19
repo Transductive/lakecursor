@@ -1,0 +1,34 @@
+syntax = "proto3";
+package lakewatch.v1;
+
+service Ingestion {
+  rpc Report(Event) returns (Receipt);
+}
+
+// All IDs are strings, including Iceberg snapshot IDs.
+// See README for the field requirements for each kind.
+message Event {
+  string event_id = 1;
+  string kind = 2; // HTTP JSON calls this "type"
+  string dataset = 3;
+  string reference = 4; // defaults to main
+  string format = 5;
+  string producer = 6;
+  string consumer = 7;
+  string instance = 8;
+  string engine = 9;
+  string revision = 10;
+  string parent = 11;
+  bool root = 12;
+  string current = 13;
+  string next = 14;
+  optional int64 timestamp_ms = 15;
+  optional int64 records = 16;
+  optional int64 bytes = 17;
+  optional int64 files = 18;
+}
+
+message Receipt {
+  string event_id = 1;
+  bool duplicate = 2;
+}

@@ -1,0 +1,38 @@
+<div class="stats"><a href="/?page=datasets" class="panel stat datasets"><span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg></span><span><span class="label">Datasets</span><span class="number">{{ data.dataset_count }} <small>{{ data.datasets.len() }} reference{% if data.datasets.len()!=1 %}s{% endif %}</small></span></span></a>
+<a href="/?page=producers" class="panel stat producers"><span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-producers"/></svg></span><span><span class="label">Producers</span><span class="number">{{ data.producer_count }} <small>{{ data.producers.len() }} stream{% if data.producers.len()!=1 %}s{% endif %}</small></span></span></a>
+<a href="/?page=consumers" class="panel stat consumers"><span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg></span><span><span class="label">Consumers</span><span class="number">{{ data.consumer_count }} <small>{{ data.consumers.len() }} instance{% if data.consumers.len()!=1 %}s{% endif %}</small></span></span></a>
+<button data-sort-lag class="panel stat lag"><span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-lag"/></svg></span><span><span class="label">Max lag</span><span class="number">{{ self.max_lag() }} <small>revisions</small></span></span></button></div>
+<div class="charts">
+<section class="panel throughput">
+<div class="section-title"><h2>Event activity <small>UTC</small></h2>
+<div class="legend"><button class="commits" aria-pressed="true"><i></i>Commits</button><button class="checkpoints" aria-pressed="true"><i></i>Checkpoints</button></div></div>
+<div class="plot">
+<div class="ylabels">{% for i in 0..5 %}<span>{{ chart.top - i * chart.top / 4 }}</span>{% endfor %}</div>
+<div class="graph" tabindex="0" role="img" aria-label="Commit and checkpoint counts in {{ data.bucket_minutes }} minute intervals. Use the arrow keys for values.">
+<svg viewBox="0 0 1000 200" preserveAspectRatio="none">
+<defs>
+<linearGradient id="blue" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".19"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".01"/></linearGradient><linearGradient id="teal" x2="0" y2="1"><stop stop-color="var(--teal)" stop-opacity=".19"/><stop offset="1" stop-color="var(--teal)" stop-opacity=".01"/></linearGradient>
+</defs>
+{% if data.datasets.len()>0 %}
+<g class="checkpoints"><path d="{{ chart.paths[1] }} L1000 200 H0Z" fill="url(#teal)"/><path d="{{ chart.paths[1] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+<g class="commits"><path d="{{ chart.paths[0] }} L1000 200 H0Z" fill="url(#blue)"/><path d="{{ chart.paths[0] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+{% endif %}
+</svg>
+<div class="points" hidden>{% for b in data.activity %}<span>{{ self.time(*b.start_ms) }} UTC · {{ data.bucket_minutes }} min<br>Commits <b>{{ b.commits }}</b><br>Checkpoints <b>{{ b.checkpoints }}</b></span>{% endfor %}</div>
+<div class="cursor" hidden></div><div id="tooltip" hidden></div>
+{% if data.datasets.len()==0 %}<span class="blank">Waiting for the first report</span>{% endif %}
+</div>
+<div class="xlabels">{% for t in chart.ticks %}<span>{{ t }}</span>{% endfor %}</div></div>
+</section>
+<section class="panel health">
+<div class="section-title"><h2>Consumer health</h2><a href="/?page=consumers" aria-label="See consumers"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+<div class="health-body">
+<div class="donut">
+<svg viewBox="0 0 120 120" aria-hidden="true">
+{% if data.consumers.len()==0 %}<circle cx="60" cy="60" r="51" stroke="var(--line)"/>{% endif %}
+{% for s in chart.segments %}{% if s.count>0 %}<circle class="{{ s.name }}" cx="60" cy="60" r="51" pathLength="100" stroke="currentColor" stroke-dasharray="{{ s.length }} 100" stroke-dashoffset="-{{ s.start }}"/>{% endif %}{% endfor %}
+</svg><div><strong>{{ data.consumers.len() }}</strong>Instances</div></div>
+<div class="counts">{% for s in chart.segments %}<button data-filter="{{ s.name }}"><i class="{{ s.name }}"></i>{{ s.name }}<b>{{ s.count }}</b><small>{{ self.percent(*s.count) }}%</small></button>{% endfor %}</div>
+</div>
+</section>
+</div>

@@ -1,0 +1,25 @@
+services:
+  lakewatch:
+    build: .
+    image: lakewatch:local
+    ports:
+      - "127.0.0.1:7878:7878"
+      - "127.0.0.1:50051:50051"
+    volumes:
+      - lakewatch-data:/data
+    environment:
+      LAKEWATCH_DATABASE_URL: ${LAKEWATCH_DATABASE_URL:-sqlite:///data/lakewatch.db?mode=rwc}
+
+  demo:
+    profiles: [demo]
+    image: lakewatch:local
+    pull_policy: never
+    command: ["--demo"]
+    ports:
+      - "127.0.0.1:7879:7878"
+      - "127.0.0.1:50052:50052"
+    environment:
+      LAKEWATCH_GRPC: 0.0.0.0:50052
+
+volumes:
+  lakewatch-data:

@@ -1,0 +1,171 @@
+use crate::{model::*, protocol::Event, store::Store};
+use chrono::Utc;
+use std::time::Duration;
+
+const TABLES: [&str; 6] = [
+    "commerce.orders",
+    "analytics.clickstream",
+    "payments.transactions",
+    "warehouse.inventory",
+    "commerce.customers",
+    "platform.sessions",
+];
+const WRITERS: [&str; 6] = [
+    "order-service",
+    "event-collector",
+    "payment-gateway",
+    "stock-sync",
+    "crm-import",
+    "session-writer",
+];
+// Consumer, engine, dataset, distance from head. The last reader stops reporting.
+const JOBS: [(&str, &str, usize, usize); 12] = [
+    ("orders-enrichment", "Flink", 0, 0),
+    ("clickstream-aggregator", "Spark", 1, 4),
+    ("fraud-detection", "Flink", 2, 0),
+    ("inventory-sync", "Spark", 3, 12),
+    ("customer-segments", "Spark", 4, 0),
+    ("session-windowing", "Flink", 5, 0),
+    ("revenue-rollup", "Spark", 0, 3),
+    ("funnel-analysis", "Flink", 1, 0),
+    ("settlement-export", "Spark", 2, 0),
+    ("stock-alerts", "Flink", 3, 0),
+    ("customer-index", "Flink", 4, 0),
+    ("session-archive", "Spark", 5, 7),
+];
+
+#[derive(Default)]
+struct Simulation {
+    seq: [usize; 6],
+    id: u64,
+}
+fn revision(i: usize, n: usize) -> String {
+    format!(
+        "{}",
+        8_352_631_084_u64 + ((n as u64 * 7919 + i as u64 * 99991) % 10_000_019)
+    )
+}
+impl Simulation {
+    async fn send(&mut self, store: &Store, i: usize, t: i64, mut e: Event) -> anyhow::Result<()> {
+        self.id += 1;
+        e.event_id = format!("demo-{}", self.id);
+        e.dataset = TABLES[i].into();
+        e.format = "Iceberg".into();
+        e.timestamp_ms = Some(t);
+        store
+            .report(e)
+            .await
+            .map_err(|err| anyhow::anyhow!("demo ingest: {err:?}"))?;
+        Ok(())
+    }
+    async fn tick(&mut self, store: &Store, t: i64, start: i64) -> anyhow::Result<()> {
+        let slot = t / 10_000;
+        for (i, writer) in WRITERS.iter().enumerate() {
+            let wave = (slot as f64 / 17.).sin() * 0.14 + (slot as f64 / 6.).cos() * 0.12;
+            let x = ((slot * 397 + i as i64 * 313 + slot / 6 * 97) % 1009) as f64 / 1009.;
+            let commit = self.seq[i] == 0 || x < 0.41 + wave;
+            let n = self.seq[i];
+            if commit {
+                self.seq[i] += 1;
+                let records = 1100 + (slot % 15) * 271;
+                self.send(
+                    store,
+                    i,
+                    t,
+                    Event {
+                        kind: COMMIT.into(),
+                        producer: writer.to_string(),
+                        revision: revision(i, n + 1),
+                        root: n == 0,
+                        parent: if n > 0 { revision(i, n) } else { String::new() },
+                        records: Some(records),
+                        bytes: Some(records * 143),
+                        files: Some(3),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            } else if slot % 3 == 0 {
+                self.send(
+                    store,
+                    i,
+                    t,
+                    Event {
+                        kind: HEARTBEAT.into(),
+                        producer: writer.to_string(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            }
+            for (j, &(name, engine, table, lag)) in JOBS.iter().enumerate() {
+                if table != i || self.seq[i] <= lag || (j == 11 && t > start - 380_000) {
+                    continue;
+                }
+                let job = Event {
+                    consumer: name.into(),
+                    engine: engine.into(),
+                    instance: format!("worker-{:02}", j + 1),
+                    ..Default::default()
+                };
+                let done = self.seq[i] - lag;
+                if commit {
+                    self.send(
+                        store,
+                        i,
+                        t,
+                        Event {
+                            kind: CHECKPOINT.into(),
+                            revision: revision(i, done),
+                            ..job.clone()
+                        },
+                    )
+                    .await?;
+                    if lag > 0 {
+                        self.send(
+                            store,
+                            i,
+                            t,
+                            Event {
+                                kind: PROGRESS.into(),
+                                current: revision(i, done + 1),
+                                next: revision(i, done + 2),
+                                ..job
+                            },
+                        )
+                        .await?;
+                    }
+                } else if slot % 3 == 0 {
+                    self.send(
+                        store,
+                        i,
+                        t,
+                        Event {
+                            kind: HEARTBEAT.into(),
+                            ..job
+                        },
+                    )
+                    .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub async fn start(store: Store) -> anyhow::Result<()> {
+    let mut sim = Simulation::default();
+    let start = Utc::now().timestamp_millis();
+    for i in (0..=390).rev() {
+        sim.tick(&store, start - i * 10_000, start).await?;
+    }
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            if let Err(e) = sim.tick(&store, Utc::now().timestamp_millis(), start).await {
+                eprintln!("{e}");
+                break;
+            }
+        }
+    });
+    Ok(())
+}
