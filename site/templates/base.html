@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% if page %}{{ page.title }} · {% elif section.path != "/" %}{{ section.title }} · {% endif %}Lakewatch</title>
+<meta name="description" content="{% if page %}{{ page.description }}{% else %}{{ config.description }}{% endif %}">
+<link rel="icon" href="{{ get_url(path='lakewatch.svg') }}">
+<link rel="stylesheet" href="{{ get_url(path='site.css') }}">
+<script defer src="{{ get_url(path='site.js') }}"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><nav class="wrap" aria-label="Main">
+<a class="logo" href="{{ config.base_url }}"><img width="36" height="36" alt="" src="{{ get_url(path='lakewatch.svg') }}">Lakewatch</a>
+<a href="{{ get_url(path='@/docs/_index.md') }}">Field guide</a>
+<a href="{{ get_url(path='@/docs/api.md') }}">API reference</a>
+<a class="repo" href="https://github.com/Transductive/lakewatch">GitHub <span aria-hidden="true">↗</span></a>
+</nav></header>
+<main id="main">{% block content %}{% endblock content %}</main>
+<footer><div class="wrap"><span>Lakewatch by <a href="https://github.com/Transductive">Transductive</a></span><a href="{{ get_url(path='@/docs/development.md') }}">Build from source</a><a href="#main">Back to top ↑</a></div></footer>
+</body></html>

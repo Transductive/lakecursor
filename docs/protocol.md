@@ -1,0 +1,34 @@
+# Reporting positions
+
+## Send a report
+
+POST one JSON object to `/api/v1/events`, or call `lakewatch.v1.Ingestion/Report` using [the protobuf definition](../proto/lakewatch.proto). The HTTP field `type` maps to protobuf `kind`. Both transports limit messages to 16 KiB.
+
+Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs as strings to preserve precision.
+
+| Type | Required additional fields | Effect |
+| --- | --- | --- |
+| `revision.observed` | `revision` | Record lineage and optionally set `observed_head: true` to advance the reference |
+| `revision.expired` | `revision` | Mark a confirmed snapshot expiration without moving any pointer |
+| `reference.updated` | `revision` | Move a reference, including an intentional rollback |
+| `consumer.processed` | `consumer`, `revision` | Advance the last fully processed snapshot, the primary lag position |
+| `consumer.checkpoint` | `consumer`, `revision` | Record the position covered by a completed checkpoint, when available |
+| `consumer.progress` | `consumer`, `current` | Report processing and optional `next` without advancing either completed position |
+
+Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the snapshot commit time. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient. Legacy `revision.committed` and `heartbeat` messages remain accepted for compatibility.
+
+
+- Include optional `instance` and `engine` on consumer reports. Keep the instance stable across its reports. Omit the instance to represent a group-level position.
+- Revision reports take an optional `parent` or `root: true` for a confirmed origin. Omit both for incomplete lineage. Optional `records`, `bytes`, and `files` are nonnegative incremental counts for that revision.
+- Use `timestamp_ms` for the actual event time in Unix milliseconds. The server defaults to arrival time and rejects clocks more than 30 seconds ahead. Later timestamps win for each position, with arrival order breaking ties. A processing completion clears older in-flight progress. Subsequent checkpoint acknowledgements update the recovery position independently.
+- On a processing completion, optionally include `processed_bytes`, `processed_records`, and `duration_ms` for that completed interval. These are deltas. Send them once per interval. Checkpoint-only readers can include them on checkpoints until they start reporting processing completions. Replayed work counts toward measured totals. Last throughput divides measured bytes by that interval's duration.
+- While the ID is retained, retry the same payload with the same event ID. Success returns the ID and a `duplicate` boolean. Reusing an ID with different data, contradictory lineage, and cycles return HTTP 409. Invalid fields return 400 or 422.
+- `GET /api/v1/overview?range=60` returns current positions, lag, status, and activity buckets. Supported ranges in minutes are 15, 60, 360, and 1440. The range affects the chart only. `GET /api/v1/events` returns the latest 100 accepted reports in reverse arrival order. `GET /healthz` checks the writer task.
+
+## Parallel sources
+
+The Flink client includes the optional `run_started_ms` on each report. It is the coordinator start time in Unix milliseconds. A newer run for the same consumer, instance, dataset and reference clears the previous run's live positions, worker details, replay marker and measured work. Historical reports and table ancestry follow normal retention. Delayed reports from earlier runs cannot move the current reader. Use synchronized clocks and one active coordinator per reader identity. Update Lakewatch before deploying clients that send this field.
+
+Keep `dataset`, `reference` and `consumer` stable for the logical source. The Flink wrapper sends one source-level position and omits the instance. An optional `split_progress` on `consumer.progress` or `consumer.processed` gives the revision, total splits, number finished and a list of workers. A worker reports its subtask index, currently assigned split number and revision, last finished split number and revision, and completion count since the coordinator started. A zero split number indicates no assignment. A new summary replaces the previous worker list. Completed checkpoints leave the worker view unchanged.
+
+Split numbers are display labels local to a plan. Neither the subtask index nor the split number is a durable reader identity. The source can be reading multiple snapshots concurrently. The source-level pointer advances only through consecutive finished plans. Lag, retention and telemetry use this single reader position.

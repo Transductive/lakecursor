@@ -17,12 +17,37 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.BiConsumer;
 
-/** Decorates a streaming Iceberg source. Flink still runs the original readers and assigner. */
+/**
+ * Observes a streaming Iceberg source from its Flink coordinator.
+ * The original assigner, worker readers, split serializer and enumerator state remain in use.
+ * Keep the source UID stable when adding or removing this wrapper around a savepoint.
+ *
+ * <p>Processing advances through consecutive completed plans. Metadata discovery can
+ * reveal a newer head while workers still have open splits. Only an acknowledged
+ * checkpoint can advance the recovery pointer. On restore a fresh execution reports
+ * what the coordinator can establish from new plans.
+ *
+ * @param <T> element type produced by the wrapped source
+ * @serial exclude
+ */
 public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, IcebergEnumeratorState> {
     private static final Logger LOG = LoggerFactory.getLogger(LakewatchIceberg.class);
     private final IcebergSource<T> source;
     private final LakewatchClient.Config config;
 
+    /**
+     * Wraps a source built with {@code streaming(true)} for use with {@code env.fromSource}.
+     * The reference label must agree with the branch configured on the source.
+     * <pre>{@code
+     * var reader = new LakewatchClient.Config(
+     *     "https://metrics.example.org/lakewatch/", "prod.sales.orders", "orders", "main");
+     * var watched = LakewatchIceberg.wrap(iceberg, reader);
+     * }</pre>
+     * @param <T> element type
+     * @param source existing Iceberg source
+     * @param config stable reader identity and reporting endpoint
+     * @return a source with the original state format
+     */
     public static <T> LakewatchIceberg<T> wrap(IcebergSource<T> source, LakewatchClient.Config config) {
         return new LakewatchIceberg<>(source, config);
     }

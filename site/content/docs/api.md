@@ -1,0 +1,24 @@
+# API reference
+
+Use the wrapper for Flink or register the Spark listener. Both clients send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
+
+## Apache Flink
+
+- [Flink Javadoc](api/flink/index.html)
+- [LakewatchIceberg](api/flink/io/transductive/lakewatch/LakewatchIceberg.html) wraps an existing source and observes the coordinator.
+- [LakewatchClient.Config](api/flink/io/transductive/lakewatch/LakewatchClient.Config.html) identifies a dataset, branch and reader.
+- [LakewatchFlink](api/flink/io/transductive/lakewatch/LakewatchFlink.html) handles ordered streams with explicit application boundaries.
+
+## Apache Spark
+
+- [Spark Javadoc](api/spark/index.html)
+- [LakewatchSpark](api/spark/io/transductive/lakewatch/LakewatchSpark.html) registers and removes the query listener.
+- [LakewatchSpark.Config](api/spark/io/transductive/lakewatch/LakewatchSpark.Config.html) chooses the query, catalog table, shared dataset and checkpoint policy.
+
+## Other engines
+
+Follow the [v1 specification](@/docs/sdk.md). The [protobuf definition](files/lakewatch.proto) describes the gRPC method and field types. The [example requests](files/reader-v1.jsonl) exercise both position types, partial file progress and an expired checkpoint.
+
+## Build locally
+
+Run `docker compose run --rm sdk` from the repository root. The archive in `dist/lakewatch-sdk-v1.tar.gz` includes one runtime JAR and a matching Javadoc JAR per engine. Add only the runtime JAR for the engine you use.

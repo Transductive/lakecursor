@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+{% set guide=get_section(path="docs/_index.md") %}
+<div class="wrap layout">
+<aside><a class="guide" href="{{ guide.permalink }}">Field guide</a>
+<nav aria-label="Guides">{% for doc in guide.pages %}
+{% if doc.extra.first %}<small>{{ doc.extra.category }}</small>{% endif %}
+<a {% if doc.path==page.path %}aria-current="page" {% endif %}href="{{ doc.permalink }}">{{ doc.title }}</a>
+{% endfor %}</nav></aside>
+<article>
+<p class="eyebrow">{{ page.extra.category }}</p>
+<h1>{{ page.title }}</h1>
+<p class="lead">{{ page.description }}</p>
+{% if page.extra.api %}<a class="api" href="{{ get_url(path='api/' ~ page.slug ~ '/index.html') }}">Open {{ page.title }} Javadoc ↗</a>{% endif %}
+{{ page.content | safe }}
+<div class="links pager">
+{% if page.lower %}<a href="{{ page.lower.permalink }}">← {{ page.lower.title }}</a>{% endif %}
+{% if page.higher %}<a href="{{ page.higher.permalink }}">{{ page.higher.title }} →</a>{% endif %}
+</div>
+</article>
+<nav class="toc" aria-label="On this page">{% if page.toc %}<small>On this page</small>
+{% for h in page.toc %}<a href="#{{ h.id }}">{{ h.title }}</a>{% endfor %}{% endif %}</nav>
+</div>
+{% endblock content %}

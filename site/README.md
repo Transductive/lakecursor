@@ -1,0 +1,27 @@
+# Lakewatch field guide
+
+The site uses Zola 0.23.6, the Rust static site generator. The blue and gray palette and the three-layer icon come from the Lakewatch dashboard. The homepage example runs entirely in the browser and uses four illustrative snapshot labels. It never contacts a Lakewatch instance.
+
+## Preview locally
+
+Install [mise](https://mise.jdx.dev/), Python 3.12 or newer and Docker with Compose. From the repository root, review `mise.toml` and run
+
+```sh
+mise trust
+mise install
+mise run site:serve
+```
+
+Open [localhost:8788](http://127.0.0.1:8788/). Stop with Ctrl+C. To build without serving, run `mise run site:check`.
+
+The build runs the SDK unit tests and Java 17 Javadoc with warnings treated as errors, builds the static site and checks internal HTML links, assets and fragments. To iterate on prose with an existing matching SDK, run `mise exec -- python3 tools/site.py --reuse-sdk` or use `py` on Windows.
+
+## Edit a guide
+
+The [build script](../tools/site.py) reads the integration READMEs, [usage guides](../docs), [deployment guide](../deploy/README.md) and [SDK contract](../proto/SDK-v1.md). Edit those Markdown files directly. Titles, summaries and navigation order live in the GUIDES list. The build assembles a temporary Zola content tree. The [API index](content/docs/api.md) and [development guide](content/docs/development.md) live here. The generated Javadoc lives under `api/flink/` and `api/spark/` in the output.
+
+## Private delivery
+
+The [documentation workflow](../.github/workflows/docs.yml) uploads `dist/lakewatch-site.zip` and `dist/lakewatch-sdk-v1.tar.gz` to GitHub Actions for 14 days. Extract the site ZIP and serve the directory with a static HTTP server. Relative links support a project prefix such as `/lakewatch/`. The archive includes `.nojekyll`. Publishing to GitHub Pages is disabled.
+
+The [release workflow](../.github/workflows/release.yml) runs on version tags such as `v0.1.0` whose commit is on main. It reruns the server, streaming and documentation checks, builds the Linux amd64 Docker image, checks its health endpoint and attaches the three archives and SHA256SUMS to a private GitHub Release. The Java modules retain their Maven versions from the POMs. Update those before cutting a stable release. No package registry or public website is involved.

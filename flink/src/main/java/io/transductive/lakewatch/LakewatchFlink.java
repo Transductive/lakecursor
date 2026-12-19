@@ -14,15 +14,36 @@ import java.util.TreeMap;
 /**
  * Pass-through operator for an ordered reader. The application supplies real completion
  * boundaries. A split, row, or discovered head alone cannot establish snapshot completion.
+ * Each subtask reports an independent position. Use {@link LakewatchIceberg} for the
+ * source-wide view of parallel Iceberg splits.
+ * @param <T> input and output element type
+ * @serial exclude
  */
 public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
         implements CheckpointedFunction, CheckpointListener {
 
+    /**
+     * Interval completed at a record boundary.
+     * @param revision last completed snapshot ID
+     * @param bytes interval bytes or null
+     * @param records interval records or null
+     * @param durationMs elapsed milliseconds or null
+     */
     public record Completion(String revision, Long bytes, Long records, Long durationMs) {}
 
+    /**
+     * Application-defined completion rule evaluated on the operator thread.
+     * @param <T> input type
+     */
     @FunctionalInterface
     public interface Boundary<T> extends Serializable {
-        /** Report discoveries and progress here. Return null until the snapshot is complete. */
+        /**
+         * Observes the next ordered record before forwarding it.
+         * @param value record under consideration
+         * @param reader client for optional discovery and progress reports
+         * @return completed interval, or null while the snapshot is open
+         * @throws Exception if the application cannot determine the boundary
+         */
         Completion onRecord(T value, LakewatchClient reader) throws Exception;
     }
 
@@ -32,6 +53,11 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     private transient String processed;
     private transient Barriers barriers;
 
+    /**
+     * Creates a pass-through operator with no persisted monitoring state.
+     * @param config reader configuration available to the subtask
+     * @param boundary serializable application rule
+     */
     public LakewatchFlink(LakewatchClient.Config config, Boundary<T> boundary) {
         this.config = config;
         this.boundary = boundary;

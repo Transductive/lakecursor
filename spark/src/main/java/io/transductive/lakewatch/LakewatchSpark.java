@@ -15,12 +15,45 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Driver-only observer for one named Structured Streaming query with one Iceberg source. */
+/**
+ * Observes one named Structured Streaming query with a single incremental Iceberg
+ * source on the main branch. The driver refreshes table metadata in the background
+ * when a micro-batch advances. An exclusive file offset can indicate partial work
+ * while processing lag remains anchored to the last completed snapshot.
+ *
+ * <p>Register before starting the query. The listener never changes the query plan,
+ * checkpoint files or executor code. Reporting is best effort and uses a bounded queue.
+ * <pre>{@code
+ * try (var listener = LakewatchSpark.watch(spark, endpoint, "rollup", "prod.sales.orders")) {
+ *     var query = writer.queryName("rollup").start();
+ *     query.awaitTermination();
+ * }
+ * }</pre>
+ * @serial exclude
+ */
 public final class LakewatchSpark extends StreamingQueryListener implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(LakewatchSpark.class);
 
+    /**
+     * Driver-side query selection and reporting settings.
+     * Configure authentication and an optional forward proxy in the driver environment.
+     * @param endpoint HTTP(S) base URL with any gateway path and no embedded credentials
+     * @param queryName unique name passed to the streaming writer
+     * @param table catalog identifier resolved by the same Spark session as the query
+     * @param dataset stable Lakewatch label, shared with other readers of this table
+     * @param reportCheckpoints true only when the application uses durable checkpoint storage
+     */
     public record Config(String endpoint, String queryName, String table, String dataset,
                          boolean reportCheckpoints) {
+        /**
+         * Creates a validated configuration.
+         * @param endpoint Lakewatch base URL
+         * @param queryName streaming writer name
+         * @param table catalog table identifier
+         * @param dataset shared table label
+         * @param reportCheckpoints whether durable commits are reported
+         * @throws IllegalArgumentException for invalid endpoints or blank identifiers
+         */
         public Config {
             ReportHttp.base(endpoint);
             if (queryName.isBlank() || table.isBlank() || dataset.isBlank()) {
@@ -29,11 +62,25 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
         }
     }
 
+    /**
+     * Registers a processing-only listener using the table identifier as the dataset.
+     * @param spark session that will run the query
+     * @param endpoint Lakewatch HTTP(S) base URL
+     * @param queryName stable name of the query to observe
+     * @param table catalog identifier of the Iceberg source
+     * @return registration to close after the query finishes
+     */
     public static LakewatchSpark watch(SparkSession spark, String endpoint, String queryName, String table) {
         return watch(spark, new Config(endpoint, queryName, table, table, false));
     }
 
-    /** Register before writeStream.start(). Close to detach from a running query. */
+    /**
+     * Registers the listener with an explicit dataset alias and checkpoint policy.
+     * A new execution of the named query starts a fresh reporting run.
+     * @param spark session that owns the query
+     * @param config selection and reporting policy
+     * @return registration that can be closed while the query continues
+     */
     public static LakewatchSpark watch(SparkSession spark, Config config) {
         var listener = new LakewatchSpark(spark, config);
         spark.streams().addListener(listener);
@@ -128,6 +175,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
         }
     }
 
+    /** Detaches the listener and allows pending reports up to three seconds to drain. */
     @Override public void close() {
         spark.streams().removeListener(this);
         run = null;

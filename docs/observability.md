@@ -1,0 +1,38 @@
+# OpenTelemetry
+
+Start with `lakewatch.reader.lag.bytes` and `lakewatch.reader.lag.snapshots`, grouped by dataset, branch, consumer and instance. Compare the two when the table is being compacted. A reader can cross several rewritten snapshots without processing additional logical bytes.
+
+## Connect the collector
+
+```sh
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://collector:4317
+OTEL_METRIC_EXPORT_INTERVAL=15000
+LAKEWATCH_OTEL_CHECKPOINT_LAG=true
+```
+
+Put these settings in the Compose `.env` file and recreate the service. Substitute a collector address reachable from the Lakewatch container.
+
+Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such as `http://collector:4317` reachable from the service. HTTPS uses bundled WebPKI roots. Set `OTEL_METRIC_EXPORT_INTERVAL` in milliseconds (default 60000, minimum 1000). Export stays disabled without an endpoint. The Compose demo does not inherit these settings.
+
+## Metric reference
+
+The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKEWATCH_OTEL_CHECKPOINT_LAG=false` to suppress the four checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
+
+| Suffix | Meaning |
+| --- | --- |
+| `lag.bytes`, `lag.records`, `lag.snapshots`, `lag.seconds` | Processing lag in logical data, physical distance and commit time gap |
+| `checkpoint.lag.bytes`, `checkpoint.lag.records`, `checkpoint.lag.snapshots`, `checkpoint.lag.seconds` | Optional lag from the last confirmed checkpoint to the head |
+| `processed.bytes`, `processed.records` | Monotonic cumulative sums of reported work |
+| `processed.rate`, `snapshot.duration` | Last measured throughput in bytes/s and completed interval duration in seconds |
+| `advance.rate`, `incoming.rate`, `catch_up.duration` | Logical bytes/s advanced and added, estimated seconds to head |
+| `processed.age`, `checkpoint.age`, `head.age` | Seconds since processing completion, checkpoint report and head observation |
+| `replaying`, `checkpoint.expiration_confirmed` | 1 when observed, otherwise 0. An unconfirmed expiration does not prove availability. |
+| `spark.batch.input.rows`, `spark.batch.duration` | Reported micro-batch input rows and duration in seconds |
+| `spark.batch.input.rate`, `spark.batch.processed.rate` | Spark input and processing rates in rows per second |
+| `spark.batch.file.position`, `spark.batch.files` | Exclusive file offset and added file count of the ending snapshot |
+
+## Interpret gaps
+
+Suppose a reader has caught up and its last checkpoint covers a snapshot two appends behind. The processing series reports zero. The checkpoint series can still report two revisions. For a reader without checkpointing the checkpoint series is absent.
+
+When Lakewatch evicts part of a reader’s ancestry, it retains the last pointer but loses evidence for the distance. Preserve gaps in charts. Filling them with zero would show a reader as caught up without evidence.

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="wrap learn">
+<p class="eyebrow">Lakewatch documentation</p>
+<h1>{{ section.title }}</h1>{{ section.content | safe }}
+<div class="grid">{% for doc in section.pages %}
+<a class="item" href="{{ doc.permalink }}"><small>{{ loop.index }} / {{ doc.extra.category }}</small><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
+{% endfor %}</div>
+</section>
+{% endblock content %}

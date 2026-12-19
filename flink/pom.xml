@@ -91,6 +91,25 @@
         </executions>
       </plugin>
       <plugin>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.12.0</version>
+        <configuration>
+          <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../java/src/main/java</sourcepath>
+          <doclint>all</doclint>
+          <failOnWarnings>true</failOnWarnings>
+          <notimestamp>true</notimestamp>
+          <nohelp>true</nohelp>
+          <detectJavaApiLink>false</detectJavaApiLink>
+          <windowtitle>Lakewatch · Flink API</windowtitle>
+        </configuration>
+        <executions>
+          <execution>
+            <id>api-reference</id>
+            <goals><goal>jar</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.3</version>
         <configuration><argLine>${jvm.args}</argLine></configuration>

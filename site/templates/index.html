@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="sky">
+<section class="wrap hero">
+<div>
+<p class="eyebrow">Apache Iceberg · by Transductive</p>
+<h1>Where are your <span>streaming readers?</span></h1>
+<p class="lead">Follow Flink and Spark readers on the same snapshot graph. See how much data remains and where each job could resume.</p>
+<div class="links"><a class="primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started <span>→</span></a>
+<a href="{{ get_url(path='@/docs/_index.md') }}">Read the field guide</a></div>
+</div>
+<div class="example" aria-label="Interactive snapshot example">
+<div class="titlebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg><b>sales.orders</b><span>main</span><small>Example</small></div>
+<div class="graph" id="graph">
+<div class="pointer processed">Processed</div>
+<div class="rail">
+<button data-node="0" aria-label="Process through snapshot 41">41<small>Start</small></button>
+<button data-node="1" aria-label="Process through snapshot 42" aria-pressed="true">42<small>+12 MB</small></button>
+<button data-node="2" aria-label="Process through snapshot 43">43<small>Rewrite</small></button>
+<button data-node="3" aria-label="Process through snapshot 44">44<small>+8 MB</small></button>
+</div>
+<div class="pointer checkpoint">Checkpoint</div>
+<div class="pointer head">Head</div>
+</div>
+<div class="measures">
+<div>Processing lag<strong id="lag">8 MB</strong></div>
+<div>Checkpoint lag<strong>20 MB</strong></div>
+<button class="step" id="advance">Next snapshot →</button>
+</div>
+<p class="explain" aria-live="polite" id="explain">Snapshot 42 is complete. The next commit rewrites existing files.</p>
+</div>
+</section></div>
+<section class="wrap start">
+<div><p class="eyebrow">A first look</p>
+<h2>Watch a reader catch up</h2>
+<p>Start the local simulator with Docker Compose. Open <a href="http://127.0.0.1:7879/?page=datasets">Datasets</a>, select a consumer and choose <strong>Go live</strong>.</p>
+<a href="{{ get_url(path='@/docs/testing.md') }}">Try five real readers on one table →</a></div>
+<div class="sample"><div class="label">Terminal <span>Docker Compose</span></div>{{ section.content | safe }}</div>
+</section>
+<section class="wrap learn">
+<p class="eyebrow">The field guide</p><h2>From a stream to a snapshot</h2>
+<div class="grid">{% for slug in ["flink","spark","readers","storage","observability","api"] %}
+{% set doc = get_page(path="docs/" ~ slug ~ ".md") %}
+<a class="item" href="{{ doc.permalink }}"><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
+{% endfor %}</div>
+</section>
+{% endblock content %}
