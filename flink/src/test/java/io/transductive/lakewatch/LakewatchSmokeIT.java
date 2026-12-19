@@ -124,6 +124,15 @@ class LakewatchSmokeIT {
                 assertTrue(System.nanoTime() < deadline, "MiniCluster did not start");
                 Thread.sleep(200);
             }
+            if (rescale) {
+                // No new snapshots yet. The first poll should discard the previous
+                // coordinator's position without claiming the restored splits are done.
+                while (reader() != null) {
+                    assertTrue(running(job));
+                    assertTrue(System.nanoTime() < deadline, "Previous run still visible after restore");
+                    Thread.sleep(100);
+                }
+            }
             long start = System.nanoTime();
             int nextAppend = 3;
             int snapshots = 2;

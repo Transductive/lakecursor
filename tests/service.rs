@@ -1385,3 +1385,89 @@ async fn source_workers_are_scoped_to_one_reader_and_replace_previous_assignment
     assert_eq!(row["lag"]["revisions"], 1);
     assert_eq!(row["current"], "");
 }
+
+#[tokio::test]
+async fn savepoint_restart_discards_previous_run_but_preserves_real_lag() {
+    let store = memory().await;
+    for n in 1..=31 {
+        store
+            .report(Event {
+                bytes: Some(100),
+                timestamp_ms: Some(n),
+                ..commit(&format!("commit-{n}"), &n.to_string(), &(n - 1).to_string())
+            })
+            .await
+            .unwrap();
+    }
+    let report = |id: &str, kind: &str, rev: &str, run, t| Event {
+        kind: kind.into(),
+        run_started_ms: Some(run),
+        timestamp_ms: Some(t),
+        ..checkpoint(id, rev)
+    };
+    store
+        .report(Event {
+            processed_bytes: Some(1200),
+            ..report("prev", "consumer.processed", "31", 100, 110)
+        })
+        .await
+        .unwrap();
+    store
+        .report(report(
+            "prev-checkpoint",
+            "consumer.checkpoint",
+            "30",
+            100,
+            120,
+        ))
+        .await
+        .unwrap();
+    store
+        .report(Event {
+            observed_head: true,
+            ..report("first-poll", "revision.observed", "31", 200, 201)
+        })
+        .await
+        .unwrap();
+    assert_eq!(overview(&store).await["consumers"], json!([]));
+    store
+        .report(Event {
+            current: "1".into(),
+            ..report("open", "consumer.progress", "", 200, 202)
+        })
+        .await
+        .unwrap();
+    let row = &overview(&store).await["consumers"][0];
+    assert!(row["lag"]["revisions"].is_null());
+    assert!(row["checkpoint_lag"].is_null());
+    assert!(row["processed_bytes"].is_null());
+    store
+        .report(report("done", "consumer.processed", "1", 200, 203))
+        .await
+        .unwrap();
+    store
+        .report(report("late", "consumer.checkpoint", "31", 100, 210))
+        .await
+        .unwrap();
+    store
+        .report(Event {
+            observed_head: true,
+            ..report("stale-head", "revision.observed", "2", 100, 220)
+        })
+        .await
+        .unwrap();
+    let view = overview(&store).await;
+    assert_eq!(view["consumers"].as_array().unwrap().len(), 1);
+    let row = &view["consumers"][0];
+    assert_eq!(row["processed"], "1");
+    assert_eq!(row["replay_until"], "");
+    assert_eq!(row["checkpoint"], "");
+    assert_eq!(row["lag"]["revisions"], 30);
+    assert_eq!(row["lag"]["bytes"], 3000);
+    assert!(
+        store
+            .report(report("invalid", "consumer.processed", "2", 250, 230))
+            .await
+            .is_err()
+    );
+}

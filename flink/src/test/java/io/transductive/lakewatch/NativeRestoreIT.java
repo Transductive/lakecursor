@@ -1,6 +1,8 @@
 package io.transductive.lakewatch;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,6 +19,45 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeRestoreIT {
+    @Test
+    void limitedPlanningReportsActualHeadBeforeWorkersCatchUp(@TempDir Path dir) throws Exception {
+        Files.createDirectory(dir.resolve("rows"));
+        var source = new MockIcebergSource(dir);
+        String first = source.append();
+        String second = source.append();
+        String third = source.append();
+        String head = source.append();
+        var limited = source.limitedSource("audit");
+        source.append(); // Main advances independently. The reader follows audit.
+        var json = new ObjectMapper();
+        var events = new CopyOnWriteArrayList<JsonNode>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                events.add(json.readTree(exchange.getRequestBody()));
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try {
+            var config = new LakewatchClient.Config("http://127.0.0.1:" + server.getAddress().getPort(),
+                    "smoke.limited", "orders", "audit");
+            PlainIcebergJob.run(LakewatchIceberg.wrap(limited, config), dir, 3, 13);
+            var heads = events.stream().filter(e -> e.path("observed_head").asBoolean())
+                    .map(e -> e.required("revision").asText()).toList();
+            assertEquals(java.util.List.of(head), heads);
+            var completed = events.stream().filter(e -> "consumer.processed".equals(e.path("type").asText()))
+                    .findFirst().orElseThrow();
+            assertEquals(first, completed.required("revision").asText());
+            var observed = events.subList(0, events.indexOf(completed)).stream()
+                    .filter(e -> "revision.observed".equals(e.path("type").asText()))
+                    .map(e -> e.required("revision").asText()).collect(Collectors.toSet());
+            assertEquals(java.util.Set.of(first, second, third, head), observed);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void addAndRemoveWhileReading(@TempDir Path dir) throws Exception {
         Path rows = Files.createDirectory(dir.resolve("rows"));

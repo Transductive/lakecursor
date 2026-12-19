@@ -71,7 +71,7 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
             delegate = state == null ? source.createEnumerator(this)
                     : source.restoreEnumerator(this, state);
             observe(() -> {
-                plans = new IcebergPlans(delegate);
+                plans = new IcebergPlans(delegate, config.reference());
                 if (state != null) {
                     tracker.beginRestore(context.currentParallelism(), state.pendingSplits().stream()
                             .filter(s -> s.status() == IcebergSourceSplitStatus.UNASSIGNED)

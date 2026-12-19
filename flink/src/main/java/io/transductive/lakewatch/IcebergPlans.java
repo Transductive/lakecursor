@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -22,7 +23,13 @@ final class IcebergPlans {
     private final Table table;
     private final AtomicReference<?> position;
 
-    IcebergPlans(Object enumerator) throws ReflectiveOperationException {
+    private final String reference;
+    private Long lastHead;
+    private static final int LOOKAHEAD = 100;
+    private final LinkedHashSet<Long> ahead = new LinkedHashSet<>();
+
+    IcebergPlans(Object enumerator, String reference) throws ReflectiveOperationException {
+        this.reference = reference;
         table = (Table) read(read(enumerator, "splitPlanner"), "table");
         position = (AtomicReference<?>) read(enumerator, "enumeratorPosition");
     }
@@ -41,6 +48,12 @@ final class IcebergPlans {
         if (!Objects.equals(from, position.get())) return;
         Long start = from == null ? null : (Long) read(from, "snapshotId");
         Long end = (Long) read(read(result, "toPosition"), "snapshotId");
+        // Iceberg refreshes this table before limiting the scan to max-planning-snapshot-count.
+        // Even an empty poll can tell us the branch head, never worker completion.
+        Snapshot head = "main".equals(reference) ? table.currentSnapshot() : table.snapshot(reference);
+        if (head != null && !Objects.equals(lastHead, head.snapshotId())) {
+            observeHead(client, head, end);
+        }
         if (end == null || end.equals(start)) return;
         var splits = (Collection<IcebergSourceSplit>) read(result, "splits");
         var snapshots = new ArrayDeque<Snapshot>();
@@ -53,18 +66,40 @@ final class IcebergPlans {
         }
         if (snapshots.isEmpty()) throw new IllegalStateException("Missing planned snapshot");
         for (var snapshot : snapshots) {
-            var summary = snapshot.summary();
-            client.observed(new LakewatchClient.Snapshot(
-                    Long.toString(snapshot.snapshotId()),
-                    snapshot.parentId() == null ? null : snapshot.parentId().toString(),
-                    snapshot.timestampMillis(), snapshot.operation(),
-                    count(summary, "added-files-size"), count(summary, "added-records"),
-                    count(summary, "added-data-files")), snapshot.snapshotId() == end);
+            if (!ahead.remove(snapshot.snapshotId())) observe(client, snapshot, false);
         }
         if (from == null && splits.isEmpty()) return; // Starting cursor is not completed work.
         if (snapshots.size() > 1 && separate(snapshots, splits, tracker)) return;
         // Unknown sequence numbers or mixed files: the only provable boundary is the range end.
         tracker.plan(end.toString(), splits.stream().map(IcebergSourceSplit::splitId).toList());
+    }
+
+    private void observeHead(LakewatchClient client, Snapshot head, Long end) {
+        // Send the actual pointer first. Fill a bounded gap from cached metadata so
+        // a limited scan can still measure lag without issuing another table scan.
+        observe(client, head, true);
+        ahead.add(head.snapshotId());
+        Snapshot cursor = head;
+        for (int n = 1; n < LOOKAHEAD && !Objects.equals(end, cursor.snapshotId()); n++) {
+            Long parent = cursor.parentId();
+            if (parent == null || parent.equals(end) || parent.equals(lastHead) || ahead.contains(parent)) break;
+            cursor = table.snapshot(parent);
+            if (cursor == null) break;
+            observe(client, cursor, false);
+            ahead.add(parent);
+        }
+        while (ahead.size() > LOOKAHEAD) ahead.remove(ahead.iterator().next());
+        lastHead = head.snapshotId();
+    }
+
+    private static void observe(LakewatchClient client, Snapshot snapshot, boolean head) {
+        var summary = snapshot.summary();
+        client.observed(new LakewatchClient.Snapshot(
+                Long.toString(snapshot.snapshotId()),
+                snapshot.parentId() == null ? null : snapshot.parentId().toString(),
+                snapshot.timestampMillis(), snapshot.operation(),
+                count(summary, "added-files-size"), count(summary, "added-records"),
+                count(summary, "added-data-files")), head);
     }
 
     private static Long count(Map<String, String> summary, String key) {

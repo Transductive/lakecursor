@@ -57,7 +57,11 @@ class LakewatchFlinkTest {
             assertEquals(5, events.size());
             assertEquals(events.get(0), events.get(1));
             var kinds = new ArrayList<String>();
+            long start = events.get(0).required("run_started_ms").longValue();
+            assertTrue(start > 0);
             for (var event : events.subList(1, events.size())) {
+                assertEquals(start, event.required("run_started_ms").longValue());
+                assertTrue(start <= event.required("timestamp_ms").longValue());
                 kinds.add(event.required("type").asText());
                 assertEquals(config.consumer(), event.required("consumer").asText());
                 assertEquals("subtask-0", event.required("instance").asText());

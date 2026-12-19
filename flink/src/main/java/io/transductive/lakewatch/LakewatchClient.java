@@ -37,6 +37,7 @@ public final class LakewatchClient implements AutoCloseable {
 
     private final Config config;
     private final String instance;
+    private final long runStartedMs = System.currentTimeMillis();
     private final ThreadPoolExecutor sender = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
                 Thread thread = new Thread(task, "lakewatch-reports");
@@ -99,6 +100,7 @@ public final class LakewatchClient implements AutoCloseable {
         event.put("type", type);
         event.put("event_id", UUID.randomUUID().toString());
         event.put("timestamp_ms", System.currentTimeMillis());
+        event.put("run_started_ms", runStartedMs);
         event.put("dataset", config.dataset());
         event.put("reference", config.reference());
         event.put("consumer", config.consumer());

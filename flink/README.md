@@ -70,7 +70,8 @@ mvn -Psmoke "-Dlakewatch.url=http://127.0.0.1:7878" "-Dlakewatch.mode=rescale" "
 
 ## What is counted
 
-- The coordinator reads the accepted scan range and its splits. With unambiguous Iceberg file sequence numbers it can separate multiple snapshots in one scan. If a split combines snapshots or their origins are ambiguous, the whole range advances together. The observed head is the latest reported enumeration boundary.
+- **Head** is the latest snapshot on the configured branch when Iceberg refreshed its table metadata. A single poll may plan only part of that history. Lakewatch reports the head when it changes and can include up to 100 snapshots ahead of a limited scan from the same cached metadata. Lag stays unknown across missing links. No additional refresh or heartbeat is required.
+- The coordinator reads the accepted scan range and its splits. With unambiguous Iceberg file sequence numbers it can separate multiple snapshots in one scan. If a split combines snapshots or their origins are ambiguous, the whole range advances together. A poll with no new splits can still leave workers busy with earlier plans.
 - Each assignment opens work for a worker. An Iceberg completion acknowledgement closes only its matching split. A returned split remains outstanding. Completed later plans wait for earlier ones. In the UI, split numbers start at one within each plan. Workers can receive several assignments after a restore. The UI shows the first outstanding assignment known to the coordinator for each worker.
 - **Processed** means the source acknowledged all planned splits through that snapshot. A downstream transaction may still be open. Lag uses Iceberg snapshot summaries. Actual bytes and records processed stay unknown because the wrapper does not inspect records.
 - **Checkpoint** uses the last fully processed revision captured at the barrier and advances on Flink's successful acknowledgement. Without checkpointing, completed splits still advance processing.
@@ -87,9 +88,7 @@ The coordinator keeps its split assignments and pending checkpoint acknowledgeme
 
 [NativeRestoreIT](src/test/java/io/transductive/lakewatch/NativeRestoreIT.java) runs three MiniClusters in sequence. The first and last JVMs exclude the Lakewatch artifact. It takes savepoints partway through a scan, changes parallelism from three to two and back to three, verifies each row arrived once and checks that HTTP reports stop after removal.
 
-### Earlier development savepoints
-
-Only build `4475382` wrote version 1001 around Iceberg's native coordinator state. Plain Iceberg cannot read those older bytes. If you have one of those savepoints, use the [one-time recovery adapter](migration/README.md) to produce a native savepoint. The regular wrapper and new jobs require no migration tool.
+Each coordinator includes its start time in reports to Lakewatch. The first report from a newer run clears the prior run's live positions, including any old checkpoint. Once a worker-confirmed position is available, lag uses the last observed branch head. For example, a fresh run that finishes 30 snapshots behind the head shows 30 snapshots of lag when all the links are known. It has no replay target from the prior run.
 
 ## Connector compatibility
 

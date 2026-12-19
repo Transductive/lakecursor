@@ -89,6 +89,17 @@ impl Event {
         }
         let producer = !self.producer.is_empty();
         let consumer = !self.consumer.is_empty();
+        if self.run_started_ms.is_some_and(|start| {
+            !consumer
+                || !matches!(
+                    self.kind.as_str(),
+                    OBSERVE | PROGRESS | PROCESSED | CHECKPOINT
+                )
+                || start <= 0
+                || start > self.timestamp_ms.unwrap_or(now)
+        }) {
+            return Err("run_started_ms requires a reader report at or after the run start");
+        }
         if producer && consumer || (!consumer && !self.instance.is_empty()) {
             return Err("provide one reporter, instance belongs to a consumer");
         }
@@ -193,6 +204,8 @@ pub struct Branch {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_started_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_progress: Option<crate::protocol::SplitProgress>,
     pub engine: String,
     pub seen: i64,
@@ -210,6 +223,22 @@ pub struct Reader {
     pub work: crate::pace::Work,
 }
 impl Reader {
+    // Savepoints can resume far behind the last position. Never compare different
+    // executions for replay or carry a checkpoint forward into a new execution.
+    fn accept_run(&mut self, start: Option<i64>, time: i64) -> bool {
+        let Some(start) = start else {
+            return self.run_started_ms.is_none_or(|current| time >= current);
+        };
+        if Some(start) > self.run_started_ms && (self.run_started_ms.is_some() || time >= self.seen)
+        {
+            *self = Self {
+                run_started_ms: Some(start),
+                ..Self::default()
+            };
+        }
+        self.run_started_ms == Some(start)
+    }
+
     pub fn position(&self) -> &str {
         if self.processed.is_empty() {
             &self.checkpoint
@@ -484,7 +513,22 @@ impl Model {
             }
         }
         let b = d.refs.entry(e.reference.clone()).or_default();
-        if (matches!(e.kind.as_str(), COMMIT | UPDATE) || e.observed_head) && t >= b.updated {
+        // Delayed observations can fill metadata gaps without moving the head.
+        let reader_event = matches!(
+            e.kind.as_str(),
+            PROGRESS | PROCESSED | CHECKPOINT | HEARTBEAT
+        );
+        let key = (e.consumer.clone(), e.instance.clone());
+        let active = e.consumer.is_empty()
+            || (!reader_event && e.run_started_ms.is_none())
+            || b.readers
+                .entry(key.clone())
+                .or_default()
+                .accept_run(e.run_started_ms, t);
+        if active
+            && (matches!(e.kind.as_str(), COMMIT | UPDATE) || e.observed_head)
+            && t >= b.updated
+        {
             for reader in b.readers.values_mut() {
                 if reader.position() == e.revision {
                     reader.behind_since = 0;
@@ -503,16 +547,8 @@ impl Model {
             *w = (*w).max(t);
         }
         let mut processing = false;
-        if !e.consumer.is_empty()
-            && matches!(
-                e.kind.as_str(),
-                PROGRESS | PROCESSED | CHECKPOINT | HEARTBEAT
-            )
-        {
-            let r = b
-                .readers
-                .entry((e.consumer.clone(), e.instance.clone()))
-                .or_default();
+        if active && reader_event && !e.consumer.is_empty() {
+            let r = b.readers.get_mut(&key).expect("active reader");
             if t >= r.seen && !e.engine.is_empty() {
                 r.engine.clone_from(&e.engine);
             }

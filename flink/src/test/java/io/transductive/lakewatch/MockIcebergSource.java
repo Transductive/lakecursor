@@ -70,6 +70,16 @@ final class MockIcebergSource {
     }
 
     static IcebergSource<RowData> source(String location) {
+        return builder(location).build();
+    }
+
+    IcebergSource<RowData> limitedSource(String branch) {
+        table.manageSnapshots().createBranch(branch, table.currentSnapshot().snapshotId()).commit();
+        return builder(location).branch(branch).set("max-planning-snapshot-count", "1")
+                .monitorInterval(Duration.ofSeconds(2)).build();
+    }
+
+    private static IcebergSource.Builder<RowData> builder(String location) {
         return IcebergSource.forRowData()
                 .tableLoader(TableLoader.fromHadoopTable(location))
                 .streaming(true)
@@ -77,8 +87,7 @@ final class MockIcebergSource {
                 // Keep tiny files in separate splits. Use the default Iceberg assigner.
                 .splitSize(1_048_576L)
                 .splitOpenFileCost(1_048_576L)
-                .monitorInterval(Duration.ofMillis(300))
-                .build();
+                .monitorInterval(Duration.ofMillis(300));
     }
 
     static void deploy(StreamExecutionEnvironment env,

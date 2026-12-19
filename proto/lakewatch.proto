@@ -38,6 +38,8 @@ message Event {
   optional int64 duration_ms = 26;
   // Coordinator summary. Split numbers are 1-based within a plan, never file paths.
   optional SplitProgress split_progress = 27;
+  // Stable for one reader execution, including its metadata observations.
+  optional int64 run_started_ms = 28;
 }
 
 message SplitProgress {

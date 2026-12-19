@@ -110,6 +110,8 @@ Readers can include their `consumer` on metadata reports. Metadata alone creates
 
 ### Parallel sources
 
+The Flink client includes the optional `run_started_ms` on each report. It is the coordinator start time in Unix milliseconds. A newer run for the same consumer, instance, dataset and reference clears the previous run's live positions, worker details, replay marker and measured work. Historical reports and table ancestry follow normal retention. Delayed reports from earlier runs cannot move the current reader. Use synchronized clocks and one active coordinator per reader identity. Update Lakewatch before deploying clients that send this field.
+
 Keep `dataset`, `reference` and `consumer` stable for the logical source. The Flink wrapper sends one source-level position and omits the instance. An optional `split_progress` on `consumer.progress` or `consumer.processed` gives the revision, total splits, number finished and a list of workers. A worker reports its subtask index, currently assigned split number and revision, last finished split number and revision, and completion count since the coordinator started. A zero split number indicates no assignment. A new summary replaces the previous worker list. Completed checkpoints leave the worker view unchanged.
 
 Split numbers are display labels local to a plan. Neither the subtask index nor the split number is a durable reader identity. The source can be reading multiple snapshots concurrently. The source-level pointer advances only through consecutive finished plans. Lag, retention and telemetry use this single reader position.
@@ -127,7 +129,7 @@ The table starts with the largest known byte lag. Expand any row to see the proc
 - Byte sizes use decimal units (1 MB = 1,000,000 bytes). A dash means the value is unavailable. A measured zero displays as `0 B`.
 - Time lag compares commit times. Head seen measures the age of the last reference observation. Every reader may have stopped polling, so zero lag only describes the last observed head.
 - Pace compares logical bytes advanced at processing completions and bytes added at the head over a recent 30 second to 5 minute window. Catch-up time divides remaining bytes by positive net pace. Estimates are omitted for missing counts, replay, expired endpoints or a head or processing completion older than two minutes.
-- A processed position moving to a proven ancestor shows replay until the previous position is reached or passed. The indicator describes movement and makes no claim about intent.
+- Within a run, a processed position moving to a proven ancestor shows replay until the previous position is reached or passed. A new run starts fresh even when restoring an older savepoint.
 - The JSON API retains raw counts, milliseconds, and its existing status field for compatibility. The dashboard uses measurements and positions.
 
 ## Dataset revision graph
@@ -228,7 +230,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 ## Scope and testing
 
-This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID. See the [recovery note](flink/migration/README.md) for the earlier version 1001 development format.
+This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
