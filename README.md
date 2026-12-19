@@ -46,7 +46,7 @@ For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgr
 
 ## Watch a Flink reader
 
-With Lakewatch running locally, run `docker compose run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKEWATCH_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](flink/README.md) for the client contract, individual modes and runs up to five minutes.
+With Lakewatch running locally, run `docker compose run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKEWATCH_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](flink/README.md) for the client contract, individual modes and runs up to 20 minutes.
 
 ## Send two reports
 

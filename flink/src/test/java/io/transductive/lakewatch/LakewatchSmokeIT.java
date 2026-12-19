@@ -82,7 +82,7 @@ class LakewatchSmokeIT {
     @MethodSource("modes")
     void streamsToLakewatch(boolean checkpoints, @TempDir Path dir) throws Exception {
         int seconds = Integer.parseInt(System.getProperty("lakewatch.seconds", "30"));
-        assertTrue(seconds >= 30 && seconds <= 300, "lakewatch.seconds must be 30..300");
+        assertTrue(seconds >= 30 && seconds <= 1200, "lakewatch.seconds must be 30..1200");
         assertNull(reader());
         String name = checkpoints ? "flink-checkpointed" : "flink-incremental";
         var source = new MockIcebergSource(dir);

@@ -56,7 +56,7 @@ docker compose run --rm flink-smoke
 Remove-Item Env:LAKEWATCH_FLINK_MODE, Env:LAKEWATCH_FLINK_SECONDS
 ```
 
-The duration accepts whole seconds from 30 to 300 per job. The clock starts at RUNNING, after the optional rescale. Build time, cluster startup, savepoint preparation and cancellation are additional. The initial Maven download is cached in a Compose volume. JUnit removes the temporary table. Lakewatch retains the reports under normal retention.
+The duration accepts whole seconds from 30 to 1,200 per job. For a single 20-minute run with checkpoints, set `LAKEWATCH_FLINK_MODE=on` and `LAKEWATCH_FLINK_SECONDS=1200`. The clock starts at RUNNING, after the optional rescale. Build time, cluster startup, savepoint preparation and cancellation are additional. The initial Maven download is cached in a Compose volume. JUnit removes the temporary table. Lakewatch retains the reports under normal retention.
 
 With Maven and JDK 17, run from `flink/`. Ordinary unit tests use a local HTTP receiver and require no server. The streaming smoke tests require a running Lakewatch instance. The standalone restore test uses a local HTTP receiver.
 
