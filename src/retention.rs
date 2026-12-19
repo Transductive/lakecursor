@@ -8,7 +8,7 @@ use sqlx::{AnyConnection, Connection, Row};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::RwLock;
 
-const DAY: i64 = 1440 * MINUTE;
+pub(crate) const DAY: i64 = 1440 * MINUTE;
 #[derive(Serialize)]
 pub struct Policy {
     pub days: u32,
@@ -37,6 +37,9 @@ impl Policy {
             tables,
             budget_mb: 50,
         })
+    }
+    pub(crate) fn limit(&self) -> i64 {
+        i64::from(self.budget_mb) * 1_000_000
     }
     pub fn days_for(&self, dataset: &str, consumer: &str) -> u32 {
         self.tables
@@ -73,7 +76,7 @@ pub(crate) mod readers {
 }
 
 impl Model {
-    fn trim_history(&mut self, policy: &Policy, now: i64, floor: i64) {
+    pub(crate) fn trim_history(&mut self, policy: &Policy, now: i64, floor: i64) {
         for (name, d) in &mut self.datasets {
             let cutoff = (now - i64::from(policy.days_for(name, "")) * DAY).max(floor);
             let mut keep = HashSet::new();
@@ -162,7 +165,7 @@ pub struct Filter {
     pub older_than_days: u32,
 }
 impl Filter {
-    fn matches(&self, e: &Event) -> bool {
+    pub(crate) fn matches(&self, e: &Event) -> bool {
         (self.dataset.is_empty() || self.dataset == e.dataset)
             && (self.consumer.is_empty() || self.consumer == e.consumer)
             && (self.category == Category::All || self.category == category(e))
@@ -229,7 +232,7 @@ impl Capacity {
             allocated: 0,
             next: 1,
             names: HashMap::new(),
-            limit: i64::from(policy.budget_mb) * 1_000_000,
+            limit: policy.limit(),
         }
     }
     pub(crate) async fn refresh(&mut self, db: &mut AnyConnection) -> anyhow::Result<()> {
@@ -359,6 +362,7 @@ impl Capacity {
                 floor = floor.max(first);
                 model.rolled_reports = previously_rolled + (count - keep) as u64;
                 model.last_roll_ms = Some(now);
+                model.last_roll_count = (count - keep) as u64;
             }
             model.trim_history(policy, now, floor);
             save(db, model).await?;

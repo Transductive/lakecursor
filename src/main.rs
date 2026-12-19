@@ -17,11 +17,12 @@ struct Options {
     http: SocketAddr,
     #[arg(long, env = "LAKEWATCH_GRPC", default_value = "127.0.0.1:50051")]
     grpc: SocketAddr,
+    /// Use memory (Arrow + DataFusion), or pass a PostgreSQL or SQLite URL for persistence.
     #[arg(
         long,
         env = "LAKEWATCH_DATABASE_URL",
         hide_env_values = true,
-        default_value = "sqlite://lakewatch.db?mode=rwc"
+        default_value = "memory"
     )]
     database_url: String,
     /// OTLP/gRPC metrics collector. Export is disabled until configured.
@@ -37,9 +38,10 @@ struct Options {
     retention_days: u32,
     #[arg(long, env = "LAKEWATCH_RETENTION_RULES", default_value = "{}")]
     retention_rules: String,
+    /// Maximum retained storage in decimal MB. The oldest reports roll off first.
     #[arg(long, env="LAKEWATCH_STORAGE_BUDGET_MB", default_value_t=50, value_parser=clap::value_parser!(u32).range(1..))]
     storage_budget_mb: u32,
-    /// Run simulated activity in an isolated, temporary SQLite database.
+    /// Run simulated activity in an isolated Arrow store.
     #[arg(long)]
     demo: bool,
 }
@@ -54,13 +56,19 @@ async fn main() -> anyhow::Result<()> {
     retention.budget_mb = opts.storage_budget_mb;
     let store = Store::open_with_policy(
         if opts.demo {
-            "sqlite::memory:"
+            "memory"
         } else {
             &opts.database_url
         },
         retention,
     )
     .await?;
+    if opts.demo || opts.database_url == "memory" {
+        println!(
+            "Arrow + DataFusion | {} MB report budget | volatile, cleared on restart",
+            opts.storage_budget_mb
+        );
+    }
     if opts.demo {
         demo::start(store.clone()).await?;
     }

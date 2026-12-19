@@ -13,7 +13,7 @@ services:
       - LAKEWATCH_RETENTION_DAYS
       - LAKEWATCH_RETENTION_RULES
       - LAKEWATCH_STORAGE_BUDGET_MB
-      - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-sqlite:///data/lakewatch.db?mode=rwc}
+      - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-memory}
 
   demo:
     profiles: [demo]
@@ -25,6 +25,7 @@ services:
       - "127.0.0.1:50052:50052"
     environment:
       LAKEWATCH_GRPC: 0.0.0.0:50052
+      LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
 
 volumes:
   lakewatch-data:

@@ -9,7 +9,7 @@
 <div class="storage-facts">
 <div><small>Reports</small><strong id="reports"></strong></div>
 <div><small>Stored bodies</small><strong id="stored"></strong></div>
-<div><small>Saved state</small><strong id="saved"></strong></div>
+<div><small id="saved-label">Saved state</small><strong id="saved"></strong></div>
 </div>
 <div class="compression">
 <strong id="compression-summary"></strong>
@@ -21,7 +21,7 @@
 <div class="section-title"><h2>Available history</h2><small id="days"></small></div>
 <div class="allocation"><strong id="window"></strong><span id="ago"></span></div>
 <p id="oldest"></p>
-<p id="rollover"></p>
+<div class="compression"><strong id="evictions"></strong><small id="rollover"></small></div>
 <a id="browse-history" href="/?page=activity&amp;oldest=true">View oldest reports →</a>
 </section>
 </div>
@@ -44,13 +44,13 @@
 <p id="cleanup-status" role="status"></p>
 </section>
 <section class="panel rules"><h2>Storage by table</h2>
-<div class="scroll"><table><thead><tr><th>Table</th><th title="Uncompressed report bodies, event IDs and dataset keys">Before compression</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Table</th><th id="report-size" title="Uncompressed report bodies, event IDs and dataset keys">Before compression</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
 <p id="empty-rules" hidden>Tables appear when readers report their first positions.</p></section>
 </div>
 <dialog id="confirm-cleanup" aria-labelledby="confirm-title">
 <h2 id="confirm-title">Clear these reports?</h2>
 <p id="selection"></p><p id="impact"></p>
-<p>This cannot be undone. Retrying a cleared report ID counts as a new report. The database may reuse freed space without shrinking its files.</p>
+<p>This cannot be undone. Retrying a cleared report ID counts as a new report. <span id="reuse-note">The database may reuse freed space without shrinking its files.</span></p>
 <div class="confirm-buttons"><button id="cancel">Cancel</button><button id="clear-reports" class="primary">Clear reports</button></div>
 </dialog>
 </div>

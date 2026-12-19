@@ -41,7 +41,7 @@ async fn post(store: &Store, e: &Value, status: u16) -> String {
     String::from_utf8(to_bytes(r.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
 }
 async fn memory() -> Store {
-    Store::open("sqlite::memory:").await.unwrap()
+    Store::open("memory").await.unwrap()
 }
 fn event(id: &str, kind: &str, rev: &str) -> Event {
     Event {
@@ -962,4 +962,97 @@ async fn protobuf_migration_and_selective_cleanup_across_batches() {
         assert_eq!(reader["processed_bytes"], 1500);
     }
     assert!(!store.report(receipt(2)).await.unwrap().duplicate);
+}
+
+async fn usage(s: &Store) -> Value {
+    serde_json::from_str(&get(s, "/api/v1/storage").await).unwrap()
+}
+#[tokio::test]
+async fn arrow_eviction_preserves_readers_and_invalidates_previews() {
+    let mut policy = lakewatch::retention::Policy::new(7, "{}").unwrap();
+    policy.budget_mb = 1;
+    let s = Store::open_with_policy("memory", policy).await.unwrap();
+    let empty = usage(&s).await;
+    assert_eq!(empty["engine"], "DataFusion");
+    assert_eq!(empty["allocated_bytes"], 0);
+    let first = checkpoint("idle", "original");
+    s.report(first.clone()).await.unwrap();
+    let preview = storage_post(
+        &s,
+        "preview",
+        json!({"dataset":"","category":"all","consumer":"","older_than_days":0}),
+        200,
+    )
+    .await;
+    let report = |n: i64| Event {
+        consumer: "moving".into(),
+        engine: "x".repeat(200),
+        ..checkpoint(&format!("event-{n:0200}"), &format!("snapshot-{n:05}"))
+    };
+    for n in 1..=3200 {
+        s.report(report(n)).await.unwrap();
+        if n % 800 == 0 {
+            let info = usage(&s).await;
+            assert!(info["allocated_bytes"].as_i64().unwrap() <= 1_000_000);
+            assert_eq!(info["cap_bytes"], 1_000_000);
+            assert_eq!(
+                info["reports"].as_i64().unwrap() + info["rolled_reports"].as_i64().unwrap(),
+                n + 1
+            );
+        }
+    }
+    let info = usage(&s).await;
+    let rolled = info["rolled_reports"].as_i64().unwrap();
+    assert!(rolled > 1);
+    assert!(info["last_roll_count"].as_i64().unwrap() > 0);
+    assert!(info["last_roll_ms"].is_number());
+    assert_eq!(info["oldest_ms"], info["tables"][0]["oldest_ms"]);
+    assert!(info["arrow_batches"].as_i64().unwrap() > 1);
+    let oldest = get(&s, "/?page=activity&oldest=true").await;
+    assert!(oldest.contains(&format!("snapshot-{rolled:05}")));
+    assert!(!oldest.contains(&format!("snapshot-{:05}", rolled - 1)));
+    assert!(s.report(report(rolled)).await.unwrap().duplicate);
+    assert!(s.report(report(3200)).await.unwrap().duplicate);
+    storage_post(&s, "clear", preview["token"].clone(), 409).await;
+    let summary = overview(&s).await;
+    assert!(
+        summary["consumers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["checkpoint"] == "original")
+    );
+    assert!(!s.report(first).await.unwrap().duplicate);
+}
+
+#[tokio::test]
+async fn arrow_clear_rebuilds_partial_batches_and_recent_history() {
+    let s = memory().await;
+    let report = |n| Event {
+        dataset: if n % 2 == 0 { "orders" } else { "sales.café" }.into(),
+        ..checkpoint(&format!("r-{n}"), &format!("snapshot-{n:04}"))
+    };
+    for i in 0..1200 {
+        s.report(report(i)).await.unwrap();
+    }
+    let before = usage(&s).await;
+    assert_eq!(before["tables"][0]["reports"], 600);
+    assert_eq!(before["tables"][1]["reports"], 600);
+    tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+    let preview=storage_post(&s,"preview",json!({"dataset":"orders","category":"checkpoints","consumer":"reader","older_than_days":0}),200).await;
+    assert_eq!(preview["reports"], 600);
+    s.report(report(1200)).await.unwrap();
+    storage_post(&s, "clear", preview["token"].clone(), 200).await;
+    let after = usage(&s).await;
+    assert_eq!(after["reports"], 601);
+    assert_eq!(after["tables"][0]["reports"], 1);
+    assert!(
+        after["allocated_bytes"].as_i64().unwrap() < before["allocated_bytes"].as_i64().unwrap()
+    );
+    assert_eq!(after["rolled_reports"], 0);
+    let recent = get(&s, "/api/v1/events").await;
+    assert!(recent.contains("snapshot-1200") && !recent.contains("snapshot-1198"));
+    assert!(s.report(report(1)).await.unwrap().duplicate);
+    assert!(s.report(report(1200)).await.unwrap().duplicate);
+    assert!(!s.report(report(0)).await.unwrap().duplicate);
 }

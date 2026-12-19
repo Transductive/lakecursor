@@ -64,7 +64,10 @@ async function load() {
   const data = await api();
   const demo = $("storage").hasAttribute("data-demo");
   const ratio = data.allocated_bytes / data.cap_bytes;
-  $("db-engine").textContent = data.engine + (demo ? " · In memory" : "");
+  const memory = data.engine === "DataFusion";
+  $("db-engine").textContent = memory ? "Arrow · DataFusion" : data.engine;
+  $("reuse-note").hidden = memory;
+  $("saved-label").textContent = memory ? "Arrow batches" : "Saved state";
   $("allocated").textContent = bytes(data.allocated_bytes);
   $("budget").textContent = "of " + bytes(data.cap_bytes) + " cap";
   $("percentage").textContent = (ratio * 100).toFixed(1) + "%";
@@ -72,34 +75,45 @@ async function load() {
   $("used").classList.toggle("over", ratio >= 1);
   $("reports").textContent = count(data.reports);
   $("stored").textContent = bytes(data.stored_body_bytes);
-  const before = data.body_bytes;
-  const after = data.stored_body_bytes;
-  const change = before
-    ? Math.round((100 * Math.abs(before - after)) / before)
-    : 0;
-  const delta = change
-    ? " · " + change + (after < before ? "% smaller" : "% larger")
-    : "";
-  $("compression-summary").textContent = data.batches
-    ? "Report bodies " + bytes(before) + " → " + bytes(after) + delta
-    : "Report bodies are uncompressed";
-  $("batch-summary").textContent = data.batches
-    ? count(data.archived_reports) +
-      " reports in " +
-      count(data.batches) +
-      (data.batches === 1 ? " Zstd batch" : " Zstd batches") +
-      " · " +
-      count(data.reports - data.archived_reports) +
-      " uncompressed"
-    : "Lakewatch compresses groups of 100 once 100 newer reports arrive.";
-  $("saved").textContent = bytes(data.state_bytes);
-  $("allocation-note").textContent =
-    (demo
-      ? "Temporary demo database. "
-      : data.engine === "SQLite"
+  if (memory) {
+    $("report-size").textContent = "Report data";
+    $("report-size").title = "Arrow rows excluding shared batch offsets";
+    $("saved").textContent = count(data.arrow_batches);
+    $("compression-summary").textContent = demo
+      ? "In-memory demo · resets on restart"
+      : "In memory · reports and positions reset on restart";
+    $("batch-summary").textContent =
+      "The cap covers Arrow report data. Reader state, retry lookups and SQL queries use additional RAM.";
+    $("allocation-note").textContent =
+      "At capacity, the oldest batches roll off first. Current reader positions are preserved.";
+  } else {
+    const before = data.body_bytes;
+    const after = data.stored_body_bytes;
+    const change = before
+      ? Math.round((100 * Math.abs(before - after)) / before)
+      : 0;
+    const delta = change
+      ? " · " + change + (after < before ? "% smaller" : "% larger")
+      : "";
+    $("compression-summary").textContent = data.batches
+      ? "Report bodies " + bytes(before) + " → " + bytes(after) + delta
+      : "Report bodies are uncompressed";
+    $("batch-summary").textContent = data.batches
+      ? count(data.archived_reports) +
+        " reports in " +
+        count(data.batches) +
+        (data.batches === 1 ? " Zstd batch" : " Zstd batches") +
+        " · " +
+        count(data.reports - data.archived_reports) +
+        " uncompressed"
+      : "Lakewatch compresses groups of 100 once 100 newer reports arrive.";
+    $("saved").textContent = bytes(data.state_bytes);
+    $("allocation-note").textContent =
+      (data.engine === "SQLite"
         ? "SQLite file. "
         : "Lakewatch tables and indexes. ") +
-    "At capacity, the oldest reports roll off first. Current reader positions are preserved.";
+      "At capacity, the oldest reports roll off first. Current reader positions are preserved.";
+  }
   $("days").textContent = days(data.policy.days) + " default";
   $("window").textContent = data.oldest_ms
     ? age(data.as_of_ms - data.oldest_ms)
@@ -111,12 +125,17 @@ async function load() {
       "."
     : "History appears when readers start reporting.";
   $("browse-history").hidden = !data.oldest_ms;
+  $("evictions").textContent = data.rolled_reports
+    ? count(data.rolled_reports) + " reports evicted at capacity"
+    : "No capacity evictions";
   $("rollover").textContent = data.last_roll_ms
-    ? count(data.rolled_reports) +
-      " reports removed by the size cap. Last rollover " +
-      new Date(data.last_roll_ms).toLocaleString() +
-      "."
-    : "No reports removed by the size cap. Time limits are checked hourly.";
+    ? "Last eviction · " +
+      (data.last_roll_count
+        ? count(data.last_roll_count) + " reports · "
+        : "") +
+      new Date(data.last_roll_ms).toLocaleString()
+    : "Age limits are checked hourly.";
+
   options(
     table,
     "All tables",
@@ -179,7 +198,7 @@ $("scope").onsubmit = async (e) => {
       count(result.reports) +
       " raw reports · " +
       bytes(result.bytes) +
-      " before compression";
+      ($("reuse-note").hidden ? " of Arrow rows" : " before compression");
     statusLine.textContent = "";
     dialog.showModal();
   } catch (error) {

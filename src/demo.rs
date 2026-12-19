@@ -185,7 +185,8 @@ impl Simulation {
 pub async fn start(store: Store) -> anyhow::Result<()> {
     let mut sim = Simulation::default();
     let start = Utc::now().timestamp_millis();
-    for i in (0..=390).rev() {
+    // Seed enough reports to demonstrate oldest-first eviction at 1 MB.
+    for i in (0..=900).rev() {
         sim.tick(&store, start - i * 10_000, start).await?;
     }
     // Rewind one reader and explicitly confirm one expired checkpoint.

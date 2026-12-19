@@ -137,6 +137,8 @@ pub struct Model {
     pub rolled_reports: u64,
     #[serde(default)]
     pub last_roll_ms: Option<i64>,
+    #[serde(default)]
+    pub last_roll_count: u64,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Dataset {

@@ -2,11 +2,11 @@
 
 Lakewatch shows where streaming consumers are relative to the latest reported head of each dataset reference. Readers report the snapshots they discover, durable checkpoints and optional in-flight work. No producer integration or heartbeats are required. Lakewatch never opens table data or needs catalog credentials.
 
-The Rust binary serves the dashboard, embedded CSS and JavaScript, HTTP JSON API, and gRPC API. Axum and Tonic feed the same transactional report log. Askama renders the dashboard and SVG charts on the server. The browser refreshes the view every ten seconds while live.
+The Rust binary serves the dashboard, embedded CSS and JavaScript, HTTP JSON API, and gRPC API. Axum and Tonic feed the same single-writer report log. Askama renders the dashboard and SVG charts on the server. The browser refreshes the view every ten seconds while live.
 
 ## Run locally
 
-From the repository root with Docker Desktop running, start the persistent service and an optional simulator.
+From the repository root with Docker Desktop running, start Lakewatch and an optional simulator.
 
 ```sh
 docker compose --profile demo up -d --build
@@ -14,10 +14,14 @@ docker compose --profile demo up -d --build
 
 | Service | Dashboard and HTTP | gRPC | Storage |
 | --- | --- | --- | --- |
-| Lakewatch | [127.0.0.1:7878](http://127.0.0.1:7878/) | 127.0.0.1:50051 | SQLite volume `lakewatch-data` |
-| Demo | [127.0.0.1:7879](http://127.0.0.1:7879/) | 127.0.0.1:50052 | Isolated in-memory SQLite |
+| Lakewatch | [127.0.0.1:7878](http://127.0.0.1:7878/) | 127.0.0.1:50051 | Arrow + DataFusion by default |
+| Demo | [127.0.0.1:7879](http://127.0.0.1:7879/) | 127.0.0.1:50052 | Isolated Arrow + DataFusion |
 
-Use `docker compose up -d --build` to start only the persistent service. Stop both with `docker compose --profile demo down`. The volume survives shutdown.
+Use `docker compose up -d --build` to start only Lakewatch. Stop both with `docker compose --profile demo down`.
+
+**The new default is volatile.** With `LAKEWATCH_DATABASE_URL=memory`, reports, reader positions, totals and retry IDs reset when the process exits. Set a PostgreSQL URL for durability. Switching backends leaves existing databases untouched and starts a separate history.
+
+**Upgrading an existing SQLite installation?** Set `LAKEWATCH_DATABASE_URL=sqlite:///data/lakewatch.db?mode=rwc` before starting Compose to keep using the previous `lakewatch-data` volume. For the previous native file, use `sqlite://lakewatch.db?mode=rwc`. Compose still mounts the volume for compatibility.
 
 For native development use a current Rust toolchain and C linker. Windows MSVC needs the Visual Studio C++ build tools and Windows SDK. Cargo supplies the protobuf compiler.
 
@@ -31,13 +35,17 @@ cargo run --locked -- --demo
 | --- | --- | --- |
 | `--http` | `LAKEWATCH_HTTP` | `127.0.0.1:7878` |
 | `--grpc` | `LAKEWATCH_GRPC` | `127.0.0.1:50051` |
-| `--database-url` | `LAKEWATCH_DATABASE_URL` | `sqlite://lakewatch.db?mode=rwc` |
+| `--database-url` | `LAKEWATCH_DATABASE_URL` | `memory` |
+| `--storage-budget-mb` | `LAKEWATCH_STORAGE_BUDGET_MB` | `50` |
+| `--retention-days` | `LAKEWATCH_RETENTION_DAYS` | `7` |
+
+Compose reads `.env` from the project directory. Copy [the example](.env.example) if you need a starting point. The native executable accepts environment variables and command-line flags directly.
 
 For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create and manage its own tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
 
 ## Send two reports
 
-Run this PowerShell example against the persistent service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the checkpoint.
+Run this PowerShell example against the main service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the checkpoint.
 
 ```powershell
 $endpoint = "http://127.0.0.1:7878/api/v1/events"
@@ -135,9 +143,20 @@ New references default to branches. A tag can move through another explicit refe
 
 Open **Storage** to see the 50 MB cap, allocated bytes, the actual oldest report per table, and the last size-based rollover. **Activity** lets you start at either end and browse beyond the latest 100 reader reports. The available history uses receipt time. It can contain gaps after selective cleanup and can be shorter than the configured retention period.
 
-The cap covers all five Lakewatch tables and their indexes and TOAST in PostgreSQL, or the dedicated SQLite database file. It is measured in decimal MB. Allow extra space outside this cap for temporary copies during migration or repacking, database journals, WAL, and unrelated database objects. A 50 MB storage setting is not a quota for the whole PostgreSQL server.
+The storage budget is a positive integer in decimal MB. The backend determines what counts toward it.
 
-Set these environment variables for the persistent service, then restart it. For example, in PowerShell:
+- **Memory** counts the used Arrow buffers, including the open batch, sequence numbers, receipt times, event IDs, dataset names, Protobuf bodies and offsets. Rust keeps the reader projection and retry lookup separately. Allow extra RAM for those, reserved capacity, the executable and temporary SQL work. DataFusion queries a snapshot of the batches for the Storage panel. A batch closes at 512 reports or approximately 48 kB. At capacity the oldest complete batches are evicted until usage falls to 95% or less.
+- **PostgreSQL** counts all five Lakewatch tables, their indexes and TOAST. **SQLite** counts the dedicated database file. Allow extra space for temporary copies during migration or repacking, journals, WAL and unrelated database objects.
+
+### See eviction in the demo
+
+Set `LAKEWATCH_DEMO_STORAGE_BUDGET_MB=1` in the Compose `.env` and run `docker compose --profile demo up -d --build`. This override applies only to the simulator. Its initial reports exceed 1 MB. Open [Storage](http://127.0.0.1:7879/?page=storage) to see how many reports were evicted, the last eviction and how far back Activity can go. The time window starts at receipt, so the simulated history loaded at startup initially spans just a few seconds. Remove the override to inherit the main budget.
+
+`GET /api/v1/storage` exposes `engine`, `cap_bytes`, `allocated_bytes`, `oldest_ms`, `rolled_reports`, `last_roll_count` and `last_roll_ms`. Eviction counters exclude age expiry and manual cleanup. Memory mode also reports `arrow_batches`. Its per-table sizes exclude the three shared end offsets per batch (12 bytes).
+
+### Change the limits
+
+Set these environment variables before starting Lakewatch. In PowerShell use the following commands.
 
 ```powershell
 $env:LAKEWATCH_RETENTION_DAYS = "7"
@@ -147,8 +166,8 @@ docker compose up -d --build lakewatch
 ```
 
 - Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned snapshot metadata follows the table rule.
-- Lakewatch enforces the size limit on startup and during ingestion and cleanup. When allocation exceeds the limit it first reclaims unused space, then rolls off the oldest reports by receipt time and sequence in batches, targeting about 5% free space. The cap takes precedence over all age rules. A rollover cancels outstanding cleanup previews.
-- Age cleanup runs on startup and hourly. The writer saves a recovery snapshot and removes eligible reports in one transaction. Latest positions, branch/tag pointers, paths needed for known lag, cumulative totals and recent activity aggregates survive. A reader far behind can pin substantial history. If protected state plus the newest report cannot fit, the write fails with HTTP 507 or gRPC RESOURCE_EXHAUSTED. Increase the cap in that case.
+- For persistent storage, Lakewatch enforces the size limit on startup and during ingestion and cleanup. When allocation exceeds the limit it first reclaims unused space, then rolls off the oldest reports by receipt time and sequence in batches, targeting about 5% free space. The cap takes precedence over all age rules. A rollover cancels outstanding cleanup previews.
+- Age cleanup runs on startup and hourly. Persistent backends save a recovery snapshot and remove eligible reports in one transaction. Latest positions, branch/tag pointers, paths needed for known lag, cumulative totals and recent activity aggregates survive. A reader far behind can pin substantial history. If protected state plus the newest report cannot fit in the persistent database, the write fails with HTTP 507 or gRPC RESOURCE_EXHAUSTED. Increase the cap in that case.
 - **Preview cleanup** counts raw reports matching table, consumer, type and age. Confirming clears just those IDs. A newer preview, scheduled cleanup, restart or two-minute timeout invalidates the token. Manual cleanup leaves graph state intact. Freed pages can be reused and allocated size may stay flat or grow when state is first saved.
 - Clearing, rolling off or aging out an event removes its retry ID. Resubmitting it can count work twice. Size both limits for the retry horizon. Lakewatch never expires Iceberg snapshots itself.
 - `GET /api/v1/storage` returns usage. Limit access to the administrative `POST /api/v1/storage/preview` and `POST /api/v1/storage/clear` endpoints through a trusted gateway. The preview token prevents accidental selection changes and provides no authentication.
@@ -182,7 +201,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. Flink and Spark adapters are separate future work.
 
-Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
+For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
 ```sh
 cargo fmt --check
