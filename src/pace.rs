@@ -18,7 +18,8 @@ pub struct Work {
 #[derive(Clone, Serialize, Deserialize)]
 struct Sample {
     time: i64,
-    checkpoint: String,
+    #[serde(rename = "checkpoint")] // Retain the recovery format for legacy samples.
+    position: String,
     head: String,
 }
 
@@ -62,13 +63,13 @@ impl Work {
         {
             self.samples.pop_front();
         }
-        // Only the oldest sample is needed. Bound memory for frequent checkpoints.
+        // Only the oldest sample is needed. Bound memory for frequent completions.
         if head.is_empty() || self.samples.back().is_some_and(|s| time - s.time < 5000) {
             return;
         }
         self.samples.push_back(Sample {
             time,
-            checkpoint: e.revision.clone(),
+            position: e.revision.clone(),
             head: head.into(),
         });
     }
@@ -80,9 +81,9 @@ impl Dataset {
     }
     pub fn pace(&self, b: &Branch, r: &Reader, lag: &Lag, now: i64) -> Pace {
         let mut result = Pace::default();
-        if now - r.completed > STALE_MS
+        if now - r.position_ms() > STALE_MS
             || now - b.updated > STALE_MS
-            || self.expired(&r.checkpoint)
+            || self.expired(r.position())
             || self.expired(&b.head)
             || !r.replay_until.is_empty()
         {
@@ -92,12 +93,12 @@ impl Dataset {
             return result;
         };
         let span = now - start.time;
-        if span < 30_000 || start.time >= r.completed {
+        if span < 30_000 || start.time >= r.position_ms() {
             return result;
         }
         // Snapshot deltas measure logical progress. I/O counters can include retries
         // and filtered scans and therefore cannot determine time to head.
-        let advanced = self.lag(&r.checkpoint, &start.checkpoint).bytes;
+        let advanced = self.lag(r.position(), &start.position).bytes;
         let incoming = self.lag(&b.head, &start.head).bytes;
         let rate = |n: i64| (n as f64 * 1000.0 / span as f64).round() as i64;
         result.window_ms = Some(span);

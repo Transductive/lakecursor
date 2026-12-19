@@ -1,6 +1,6 @@
 use crate::{
     archive, disk,
-    model::{CHECKPOINT, HEARTBEAT, MINUTE, Model, PROGRESS, Reader},
+    model::{CHECKPOINT, HEARTBEAT, MINUTE, Model, PROCESSED, PROGRESS, Reader},
     protocol::Event,
 };
 use serde::{Deserialize, Serialize};
@@ -112,14 +112,18 @@ impl Model {
             let cutoff = now - i64::from(policy.days_for(name, "")) * DAY;
             let boundary = evicted.through.get(name);
             let heads: HashSet<_> = d.refs.values().map(|b| b.head.as_str()).collect();
-            let checkpoints: HashSet<_> = d
+            let positions: HashSet<_> = d
                 .refs
                 .values()
-                .flat_map(|b| b.readers.values().map(|r| r.checkpoint.as_str()))
+                .flat_map(|b| {
+                    b.readers
+                        .values()
+                        .flat_map(|r| [r.checkpoint.as_str(), r.processed.as_str()])
+                })
                 .collect();
             // The reader already owns its pointer. No reader or pace sample
             // retains a chain of revisions. Preserve source-confirmed expiry
-            // on a checkpoint even if its other metadata ages out.
+            // on a position even if its other metadata ages out.
             let mut removed = HashSet::new();
             d.revisions.retain(|id, r| {
                 let retain = heads.contains(id.as_str())
@@ -132,7 +136,7 @@ impl Model {
                 if r.evicted || r.observed.is_some() {
                     removed.insert(id.clone());
                 }
-                if r.expired && checkpoints.contains(id.as_str()) {
+                if r.expired && positions.contains(id.as_str()) {
                     *r = crate::model::Revision {
                         expired: true,
                         evicted: removed.contains(id),
@@ -159,6 +163,8 @@ impl Model {
                 node.evicted |= was_removed;
             }
         }
+        self.processed_minutes
+            .retain(|minute, _| *minute >= now / MINUTE - 1440);
         self.minutes
             .retain(|minute, _| *minute >= now / MINUTE - 1440);
     }
@@ -182,6 +188,7 @@ pub(crate) async fn recent(db: &mut AnyConnection, model: &mut Model) -> anyhow:
 pub enum Category {
     All,
     Progress,
+    Processed,
     Checkpoints,
     Metadata,
     Heartbeats,
@@ -189,6 +196,7 @@ pub enum Category {
 fn category(e: &Event) -> Category {
     match e.kind.as_str() {
         PROGRESS => Category::Progress,
+        PROCESSED => Category::Processed,
         CHECKPOINT => Category::Checkpoints,
         HEARTBEAT => Category::Heartbeats,
         _ => Category::Metadata,

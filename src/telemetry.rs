@@ -24,12 +24,12 @@ fn attr(key: &str, value: &str) -> KeyValue {
     }
 }
 
-fn collect(model: &Model, now: i64) -> ExportMetricsServiceRequest {
+fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServiceRequest {
     let mut metrics = BTreeMap::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
             for ((consumer, instance), r) in &b.readers {
-                if r.current.is_empty() && r.checkpoint.is_empty() {
+                if r.current.is_empty() && r.position().is_empty() {
                     continue;
                 }
                 let mut attrs = vec![
@@ -73,7 +73,7 @@ fn collect(model: &Model, now: i64) -> ExportMetricsServiceRequest {
                             _ => unreachable!(),
                         }
                     };
-                let lag = d.lag(&b.head, &r.checkpoint);
+                let (lag, durable) = d.reader_lag(&b.head, r, checkpoint_lag);
                 emit(
                     "processed.rate",
                     "By/s",
@@ -96,6 +96,38 @@ fn collect(model: &Model, now: i64) -> ExportMetricsServiceRequest {
                     None,
                 );
                 emit("lag.seconds", "s", lag.milliseconds.map(seconds), None);
+                if let Some(durable) = durable {
+                    emit(
+                        "checkpoint.lag.bytes",
+                        "By",
+                        durable.bytes.map(Value::AsInt),
+                        None,
+                    );
+                    emit(
+                        "checkpoint.lag.records",
+                        "{record}",
+                        durable.records.map(Value::AsInt),
+                        None,
+                    );
+                    emit(
+                        "checkpoint.lag.snapshots",
+                        "{snapshot}",
+                        durable.revisions.map(|n| Value::AsInt(n as i64)),
+                        None,
+                    );
+                    emit(
+                        "checkpoint.lag.seconds",
+                        "s",
+                        durable.milliseconds.map(seconds),
+                        None,
+                    );
+                }
+                emit(
+                    "processed.age",
+                    "s",
+                    (r.position_ms() > 0).then(|| seconds(now - r.position_ms())),
+                    None,
+                );
                 emit(
                     "head.age",
                     "s",
@@ -175,6 +207,15 @@ fn collect(model: &Model, now: i64) -> ExportMetricsServiceRequest {
 }
 
 pub fn start(store: Store, url: String, interval_ms: u64) -> anyhow::Result<()> {
+    start_with_options(store, url, interval_ms, true)
+}
+
+pub fn start_with_options(
+    store: Store,
+    url: String,
+    interval_ms: u64,
+    checkpoint_lag: bool,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         interval_ms >= 1000,
         "OTEL_METRIC_EXPORT_INTERVAL must be at least 1000 ms"
@@ -200,7 +241,11 @@ pub fn start(store: Store, url: String, interval_ms: u64) -> anyhow::Result<()> 
             ticker.tick().await;
             let batch = {
                 let model = store.view.read().await;
-                collect(&model, chrono::Utc::now().timestamp_millis())
+                collect(
+                    &model,
+                    chrono::Utc::now().timestamp_millis(),
+                    checkpoint_lag,
+                )
             };
             if batch.resource_metrics[0].scope_metrics[0]
                 .metrics
@@ -223,4 +268,65 @@ pub fn start(store: Store, url: String, interval_ms: u64) -> anyhow::Result<()> 
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        model::{CHECKPOINT, OBSERVE, PROCESSED},
+        protocol::Event,
+    };
+
+    fn gauges(model: &Model, enabled: bool) -> BTreeMap<String, Value> {
+        let request = collect(model, 1000, enabled);
+        request.resource_metrics[0].scope_metrics[0]
+            .metrics
+            .iter()
+            .filter_map(|m| {
+                let Data::Gauge(g) = m.data.as_ref()? else {
+                    return None;
+                };
+                Some((m.name.clone(), g.data_points[0].value?))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn processing_lag_and_optional_durable_lag_are_independent() {
+        let mut model = Model::default();
+        let event = |kind: &str, rev: &str| Event {
+            dataset: "orders".into(),
+            consumer: "reader".into(),
+            reference: "main".into(),
+            kind: kind.into(),
+            revision: rev.into(),
+            ..Default::default()
+        };
+        model.apply(
+            Event {
+                parent: "base".into(),
+                observed_head: true,
+                bytes: Some(1200),
+                ..event(OBSERVE, "head")
+            },
+            500,
+        );
+        model.apply(event(PROCESSED, "head"), 600);
+        let values = gauges(&model, true);
+        assert_eq!(values["lakewatch.reader.lag.bytes"], Value::AsInt(0));
+        assert!(!values.keys().any(|k| k.contains("checkpoint")));
+        model.apply(event(CHECKPOINT, "base"), 700);
+        let values = gauges(&model, true);
+        assert_eq!(values["lakewatch.reader.lag.bytes"], Value::AsInt(0));
+        assert_eq!(
+            values["lakewatch.reader.checkpoint.lag.bytes"],
+            Value::AsInt(1200)
+        );
+        assert!(
+            !gauges(&model, false)
+                .keys()
+                .any(|k| k.contains("checkpoint.lag."))
+        );
+    }
 }

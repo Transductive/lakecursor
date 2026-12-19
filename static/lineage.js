@@ -79,7 +79,7 @@ function start() {
   const fmt = (t) => new Date(t).toISOString().slice(11, 19);
   const clientKey = (c) =>
     JSON.stringify([c.reference, c.consumer, c.instance]);
-  const position = (c) => c.current || c.checkpoint;
+  const position = (c) => c.current || c.processed || c.checkpoint;
   const laneColor = (lane) =>
     ["var(--blue)", "var(--violet)", "var(--aqua)", "var(--gold)"][lane % 4];
   const clamp = (v, a, b) => Math.max(a, Math.min(v, b));
@@ -263,7 +263,7 @@ function start() {
         " · " +
         c.instance +
         " · " +
-        (c.current ? "Processing " : "Checkpoint ") +
+        (c.current ? "Processing " : "Processed ") +
         id;
       marker.button.setAttribute("aria-label", marker.button.title);
     }
@@ -475,10 +475,16 @@ function start() {
         el("p", null, [c.instance, c.reference].filter(Boolean).join(" · ")),
       );
       facts(box, [
-        ["Checkpoint", c.checkpoint, true],
-        ["Processing", c.current, true],
+        [
+          c.lag_source === "checkpoint"
+            ? "Processed (checkpoint)"
+            : "Processed",
+          c.processed,
+          true,
+        ],
+        ["In flight", c.current, true],
         ["Expected next", c.next, true],
-        ["Byte lag", c.history_evicted ? "Unknown" : c.byte_lag],
+        ["Processing lag", c.history_evicted ? "Unknown" : c.byte_lag],
         [
           "Head seen",
           c.head_observed_ms
@@ -488,6 +494,17 @@ function start() {
                 .replace("T", " ") + " UTC"
             : null,
         ],
+        ...(c.checkpoint_lag
+          ? [
+              ["Checkpoint", c.checkpoint, true],
+              [
+                "Checkpoint lag",
+                c.checkpoint_lag.history_evicted
+                  ? "Unknown"
+                  : c.checkpoint_byte_lag,
+              ],
+            ]
+          : []),
         ...(c.replay_until ? [["Replaying to", c.replay_until, true]] : []),
         [
           "Revisions behind",
@@ -511,7 +528,7 @@ function start() {
           ),
         );
       if (c.diverged)
-        box.append(el("p", null, "Checkpoint outside branch ancestry"));
+        box.append(el("p", null, "Processed revision outside branch ancestry"));
       if (!positions.has(position(c)))
         box.append(
           el(
@@ -599,7 +616,7 @@ function start() {
                 ? "Outside window"
                 : c.current
                   ? "Processing"
-                  : "Checkpoint",
+                  : "Processed",
           ]
             .filter(Boolean)
             .join(" · "),

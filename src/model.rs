@@ -7,6 +7,7 @@ pub const OBSERVE: &str = "revision.observed";
 pub const EXPIRE: &str = "revision.expired";
 pub const UPDATE: &str = "reference.updated";
 pub const PROGRESS: &str = "consumer.progress";
+pub const PROCESSED: &str = "consumer.processed";
 pub const CHECKPOINT: &str = "consumer.checkpoint";
 pub const HEARTBEAT: &str = "heartbeat";
 pub const STALE_MS: i64 = 120_000;
@@ -80,9 +81,11 @@ impl Event {
         ]
         .into_iter()
         .flatten()
-        .any(|n| self.kind != CHECKPOINT || n < 0)
+        .any(|n| !matches!(self.kind.as_str(), PROCESSED | CHECKPOINT) || n < 0)
         {
-            return Err("measured work must be nonnegative and belongs to a checkpoint");
+            return Err(
+                "measured work must be nonnegative and belongs to a processing completion or checkpoint",
+            );
         }
         let producer = !self.producer.is_empty();
         let consumer = !self.consumer.is_empty();
@@ -118,7 +121,7 @@ impl Event {
                 }
             }
             UPDATE | EXPIRE if !self.revision.is_empty() => (),
-            CHECKPOINT if consumer && !self.revision.is_empty() => (),
+            PROCESSED | CHECKPOINT if consumer && !self.revision.is_empty() => (),
             PROGRESS if consumer && !self.current.is_empty() && self.revision.is_empty() => (),
             HEARTBEAT if (producer || consumer) && self.revision.is_empty() => (),
             _ => return Err("unsupported event type or missing/invalid reporter or position"),
@@ -132,6 +135,8 @@ pub struct Model {
     pub datasets: BTreeMap<String, Dataset>,
     #[serde(skip)]
     pub recent: VecDeque<Event>,
+    #[serde(default)]
+    pub processed_minutes: BTreeMap<i64, u64>,
     pub minutes: BTreeMap<i64, [u64; 2]>,
     #[serde(default)]
     pub rolled_reports: u64,
@@ -164,6 +169,10 @@ pub struct Branch {
 pub struct Reader {
     pub engine: String,
     pub seen: i64,
+    #[serde(default)]
+    pub processed: String,
+    #[serde(default)]
+    pub processed_at: i64,
     pub checkpoint: String,
     pub completed: i64,
     pub behind_since: i64,
@@ -173,6 +182,32 @@ pub struct Reader {
     pub replay_until: String,
     pub work: crate::pace::Work,
 }
+impl Reader {
+    pub fn position(&self) -> &str {
+        if self.processed.is_empty() {
+            &self.checkpoint
+        } else {
+            &self.processed
+        }
+    }
+    pub fn position_ms(&self) -> i64 {
+        if self.processed.is_empty() {
+            self.completed
+        } else {
+            self.processed_at
+        }
+    }
+    pub fn lag_source(&self) -> Option<&'static str> {
+        if !self.processed.is_empty() {
+            Some("processed")
+        } else if !self.checkpoint.is_empty() {
+            Some("checkpoint")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Revision {
     pub(crate) parent: String,
@@ -192,7 +227,7 @@ pub struct Revision {
     pub(crate) evicted: bool,
     pub expired: bool,
 }
-#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Lag {
     pub revisions: Option<u64>,
     pub milliseconds: Option<i64>,
@@ -203,21 +238,40 @@ pub struct Lag {
     pub history_evicted: bool,
 }
 impl Dataset {
+    // Avoid a second ancestry walk when both positions match.
+    pub fn reader_lag(
+        &self,
+        head: &str,
+        reader: &Reader,
+        include_checkpoint: bool,
+    ) -> (Lag, Option<Lag>) {
+        let position = reader.position();
+        let processing = self.lag(head, position);
+        let durable = if !include_checkpoint || reader.checkpoint.is_empty() {
+            None
+        } else if reader.checkpoint == position {
+            Some(processing)
+        } else {
+            Some(self.lag(head, &reader.checkpoint))
+        };
+        (processing, durable)
+    }
+
     // Walk only the reported ancestry. Missing edges cannot prove divergence.
-    pub fn lag(&self, head: &str, checkpoint: &str) -> Lag {
-        if head.is_empty() || checkpoint.is_empty() {
+    pub fn lag(&self, head: &str, position: &str) -> Lag {
+        if head.is_empty() || position.is_empty() {
             return Lag::default();
         }
         let mut id = head;
         let mut counts = [Some(0_i64); 3];
         for depth in 0..=self.revisions.len() {
-            if id == checkpoint {
+            if id == position {
                 let time = |id: &str| self.revisions.get(id)?.timestamp;
                 let milliseconds = if depth == 0 {
                     Some(0)
                 } else {
                     time(head)
-                        .zip(time(checkpoint))
+                        .zip(time(position))
                         .map(|(h, c)| h - c)
                         .filter(|v| *v >= 0)
                 };
@@ -242,7 +296,7 @@ impl Dataset {
             }
             if node.root {
                 return Lag {
-                    diverged: self.revisions.contains_key(checkpoint),
+                    diverged: self.revisions.contains_key(position),
                     ..Lag::default()
                 };
             }
@@ -405,7 +459,7 @@ impl Model {
         let b = d.refs.entry(e.reference.clone()).or_default();
         if (matches!(e.kind.as_str(), COMMIT | UPDATE) || e.observed_head) && t >= b.updated {
             for reader in b.readers.values_mut() {
-                if reader.checkpoint == e.revision {
+                if reader.position() == e.revision {
                     reader.behind_since = 0;
                 } else if reader.behind_since == 0 {
                     reader.behind_since = t;
@@ -421,7 +475,13 @@ impl Model {
             let w = b.writers.entry(e.producer.clone()).or_default();
             *w = (*w).max(t);
         }
-        if !e.consumer.is_empty() && matches!(e.kind.as_str(), PROGRESS | CHECKPOINT | HEARTBEAT) {
+        let mut processing = false;
+        if !e.consumer.is_empty()
+            && matches!(
+                e.kind.as_str(),
+                PROGRESS | PROCESSED | CHECKPOINT | HEARTBEAT
+            )
+        {
             let r = b
                 .readers
                 .entry((e.consumer.clone(), e.instance.clone()))
@@ -430,16 +490,25 @@ impl Model {
                 r.engine.clone_from(&e.engine);
             }
             r.seen = r.seen.max(t);
-            if e.kind == PROGRESS && t >= r.progress && t >= r.completed {
+            if e.kind == PROGRESS && t >= r.progress && t >= r.position_ms() {
                 r.progress = t;
                 r.current.clone_from(&e.current);
                 r.next.clone_from(&e.next);
             }
-            if e.kind == CHECKPOINT {
+            processing = e.kind == PROCESSED || (e.kind == CHECKPOINT && r.processed.is_empty());
+            if processing {
                 r.work.record(&e, received);
             }
-            if e.kind == CHECKPOINT && t >= r.completed {
-                if !r.checkpoint.is_empty() && r.checkpoint != e.revision {
+            // A checkpoint is a conservative completion only for legacy readers.
+            // After the first explicit completion the two clocks are independent.
+            let previous_time = if e.kind == PROCESSED {
+                r.processed_at
+            } else {
+                r.completed
+            };
+            if processing && t >= previous_time {
+                let previous = r.position().to_owned();
+                if !previous.is_empty() && previous != e.revision {
                     let ancestor = |child: &str, parent: &str| {
                         let mut id = child;
                         while !id.is_empty() {
@@ -453,11 +522,11 @@ impl Model {
                         }
                         false
                     };
-                    if !ancestor(&e.revision, &r.checkpoint) {
+                    if !ancestor(&e.revision, &previous) {
                         r.work.reset_window();
-                        if ancestor(&r.checkpoint, &e.revision) {
+                        if ancestor(&previous, &e.revision) {
                             if r.replay_until.is_empty() {
-                                r.replay_until.clone_from(&r.checkpoint);
+                                r.replay_until.clone_from(&previous);
                             }
                         } else {
                             r.replay_until.clear();
@@ -468,7 +537,7 @@ impl Model {
                     }
                 }
                 r.work.sample(t, &e, &b.head);
-                if r.checkpoint != e.revision {
+                if previous != e.revision {
                     r.behind_since = if b.head.is_empty() || b.head == e.revision {
                         0
                     } else {
@@ -479,15 +548,31 @@ impl Model {
                         })
                     };
                 }
-                r.completed = t;
-                r.checkpoint.clone_from(&e.revision);
+                if e.kind == PROCESSED {
+                    r.processed.clone_from(&e.revision);
+                    r.processed_at = t;
+                }
                 if t >= r.progress {
                     r.current.clear();
                     r.next.clear();
                 }
             }
+            if e.kind == CHECKPOINT && t >= r.completed {
+                r.completed = t;
+                r.checkpoint.clone_from(&e.revision);
+            }
         }
         let cutoff = received / MINUTE - 1440;
+        if processing && t / MINUTE >= cutoff {
+            *self.processed_minutes.entry(t / MINUTE).or_default() += 1;
+            while self
+                .processed_minutes
+                .first_key_value()
+                .is_some_and(|(m, _)| *m < cutoff)
+            {
+                self.processed_minutes.pop_first();
+            }
+        }
         if (discovered || e.kind == CHECKPOINT) && t / MINUTE >= cutoff {
             self.minutes.entry(t / MINUTE).or_default()[usize::from(e.kind == CHECKPOINT)] += 1;
         }

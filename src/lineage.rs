@@ -51,6 +51,10 @@ struct Position {
     consumer: String,
     instance: String,
     reference: String,
+    processed: String,
+    lag_source: Option<&'static str>,
+    checkpoint_lag: Option<crate::model::Lag>,
+    checkpoint_byte_lag: Option<String>,
     checkpoint: String,
     current: String,
     next: String,
@@ -89,14 +93,18 @@ pub async fn get(
             });
         }
         for ((consumer, instance), r) in &branch.readers {
-            if r.current.is_empty() && r.checkpoint.is_empty() {
+            if r.current.is_empty() && r.position().is_empty() {
                 continue;
             }
-            let lag = dataset.lag(&branch.head, &r.checkpoint);
+            let (lag, checkpoint_lag) = dataset.reader_lag(&branch.head, r, true);
             consumers.push(Position {
                 consumer: consumer.clone(),
                 instance: instance.clone(),
                 reference: name.clone(),
+                processed: r.position().to_owned(),
+                lag_source: r.lag_source(),
+                checkpoint_byte_lag: checkpoint_lag.as_ref().map(|lag| format_bytes(lag.bytes)),
+                checkpoint_lag,
                 checkpoint: r.checkpoint.clone(),
                 current: r.current.clone(),
                 next: r.next.clone(),

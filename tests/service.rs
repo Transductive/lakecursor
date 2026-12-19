@@ -97,6 +97,11 @@ async fn http_and_grpc_share_the_same_durable_position() {
         .await
         .unwrap();
     let v = overview(&store).await;
+    assert_eq!(v["consumers"][0]["lag_source"], "checkpoint");
+    assert_eq!(
+        v["consumers"][0]["checkpoint_lag"],
+        v["consumers"][0]["lag"]
+    );
     assert_eq!(v["consumers"][0]["lag"]["revisions"], 1);
     assert_eq!(v["consumers"][0]["lag"]["records"], 55);
     assert_eq!(v["consumers"][0]["lag"]["bytes"], Value::Null);
@@ -653,6 +658,36 @@ async fn cleanup_restart(url: &str) {
     assert_eq!(row["lag"]["bytes"], 7000);
     assert!(s.report(newer).await.unwrap().duplicate);
     assert!(!get(&s, "/api/v1/events").await.contains(&format!("{id}-a")));
+    // Compact away all raw processing completions, then reload both pointers.
+    s.report(Event {
+        dataset: id.clone(),
+        kind: "consumer.processed".into(),
+        processed_bytes: Some(40),
+        ..checkpoint(&format!("{id}-d"), "head")
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let scope =
+        json!({"dataset":id,"consumer":"reader","category":"processed","older_than_days":0});
+    let preview = storage_post(&s, "preview", scope, 200).await;
+    assert_eq!(preview["reports"], 1);
+    storage_post(&s, "clear", preview["token"].clone(), 200).await;
+    drop(s);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let reopened = Store::open(url).await.unwrap();
+    let data = overview(&reopened).await;
+    let row = data["consumers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["dataset"] == id)
+        .unwrap();
+    assert_eq!(row["processed"], "head");
+    assert_eq!(row["checkpoint"], "base");
+    assert_eq!(row["lag"]["bytes"], 0);
+    assert_eq!(row["checkpoint_lag"]["bytes"], 7000);
+    assert_eq!(row["processed_bytes"], 100);
 }
 #[tokio::test]
 async fn scoped_cleanup_and_sqlite_recovery() {
@@ -695,7 +730,21 @@ async fn metrics_arrive_over_otlp_grpc() {
     .unwrap();
     s.report(Event {
         processed_records: Some(14),
+        kind: "consumer.processed".into(),
         ..checkpoint("b", "base")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        consumer: "with-checkpoint".into(),
+        kind: "consumer.processed".into(),
+        ..checkpoint("read-head", "head")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        consumer: "with-checkpoint".into(),
+        ..checkpoint("saved", "base")
     })
     .await
     .unwrap();
@@ -718,12 +767,23 @@ async fn metrics_arrive_over_otlp_grpc() {
             .iter()
             .find(|m| m.name == format!("lakewatch.reader.{name}"))
     };
-    assert!(find("lag.records").is_none());
+    assert!(find("checkpoint.lag.records").is_none());
     let Some(Data::Gauge(g)) = &find("lag.bytes").unwrap().data else {
         panic!()
     };
+    assert_eq!(g.data_points.len(), 2);
     assert_eq!(g.data_points[0].value, Some(Number::AsInt(600)));
+    assert_eq!(g.data_points[1].value, Some(Number::AsInt(0)));
     assert_eq!(g.data_points[0].attributes.len(), 3);
+    let Some(Data::Gauge(durable)) = &find("checkpoint.lag.bytes").unwrap().data else {
+        panic!()
+    };
+    assert_eq!(durable.data_points.len(), 1);
+    assert_eq!(
+        durable.data_points[0].attributes,
+        g.data_points[1].attributes
+    );
+    assert_eq!(durable.data_points[0].value, Some(Number::AsInt(600)));
     let Some(Data::Sum(sum)) = &find("processed.records").unwrap().data else {
         panic!()
     };
@@ -1205,4 +1265,73 @@ async fn postgres_ui_behavior() {
         assert!(url.starts_with("postgres"));
         view_priority(&url).await;
     }
+}
+
+#[tokio::test]
+async fn processing_advances_without_checkpoints_and_late_barriers_are_independent() {
+    let s = memory().await;
+    let now = Utc::now().timestamp_millis();
+    for (rev, parent, n) in [("b", "a", 200), ("c", "b", 300)] {
+        s.report(Event {
+            bytes: Some(n),
+            ..commit(rev, rev, parent)
+        })
+        .await
+        .unwrap();
+    }
+    let progress = |id: &str, current: &str, t| Event {
+        current: current.into(),
+        consumer: "reader".into(),
+        timestamp_ms: Some(t),
+        ..event(id, "consumer.progress", "")
+    };
+    s.report(progress("start", "b", now - 4)).await.unwrap();
+    let initial = overview(&s).await;
+    assert!(initial["consumers"][0]["lag"]["bytes"].is_null());
+    assert!(initial["consumers"][0]["lag_source"].is_null());
+    s.report(Event {
+        kind: "consumer.processed".into(),
+        timestamp_ms: Some(now - 3),
+        processed_bytes: Some(200),
+        ..checkpoint("done", "b")
+    })
+    .await
+    .unwrap();
+    let row = &overview(&s).await["consumers"][0];
+    assert_eq!(row["current"], "");
+    assert_eq!(row["lag_source"], "processed");
+    assert_eq!(row["lag"]["bytes"], 300);
+    assert!(row["checkpoint_lag"].is_null());
+    assert!(row["checkpoint_ms"].is_null());
+    let html = get(&s, "/?page=consumers").await;
+    assert!(html.contains("Processing lag"));
+    assert!(!html.contains("Checkpoint lag"));
+    s.report(progress("next", "c", now - 2)).await.unwrap();
+    s.report(Event {
+        timestamp_ms: Some(now),
+        processed_bytes: Some(200),
+        ..checkpoint("durable", "a")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        kind: "consumer.processed".into(),
+        timestamp_ms: Some(now - 5),
+        ..checkpoint("late", "a")
+    })
+    .await
+    .unwrap();
+    let row = &overview(&s).await["consumers"][0];
+    assert_eq!(row["processed"], "b");
+    assert_eq!(row["processed_bytes"], 200);
+    assert_eq!(row["lag"]["bytes"], 300);
+    assert_eq!(row["current"], "c");
+    assert_eq!(row["checkpoint_lag"]["bytes"], 500);
+    assert_eq!(row["replay_until"], "");
+    assert!(get(&s, "/?page=consumers").await.contains("Checkpoint lag"));
+    let pointer = &lineage(&s).await["consumers"][0];
+    assert_eq!(pointer["processed"], "b");
+    assert_eq!(pointer["checkpoint"], "a");
+    assert_eq!(pointer["revisions_behind"], 1);
+    assert_eq!(pointer["checkpoint_lag"]["revisions"], 2);
 }

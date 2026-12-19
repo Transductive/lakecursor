@@ -34,6 +34,14 @@ struct Options {
     otlp_endpoint: Option<String>,
     #[arg(long, env = "OTEL_METRIC_EXPORT_INTERVAL", default_value_t = 60000)]
     export_interval_ms: u64,
+    /// Also export durable lag for readers that have reported a checkpoint.
+    #[arg(
+        long,
+        env = "LAKEWATCH_OTEL_CHECKPOINT_LAG",
+        default_value_t = true,
+        action = clap::ArgAction::Set
+    )]
+    otel_checkpoint_lag: bool,
     #[arg(long, env = "LAKEWATCH_RETENTION_DAYS", default_value_t = 7)]
     retention_days: u32,
     #[arg(long, env = "LAKEWATCH_RETENTION_RULES", default_value = "{}")]
@@ -83,7 +91,12 @@ async fn main() -> anyhow::Result<()> {
         demo::start(store.clone()).await?;
     }
     if let Some(endpoint) = opts.otlp_endpoint.filter(|s| !s.is_empty()) {
-        lakewatch::telemetry::start(store.clone(), endpoint, opts.export_interval_ms)?;
+        lakewatch::telemetry::start_with_options(
+            store.clone(),
+            endpoint,
+            opts.export_interval_ms,
+            opts.otel_checkpoint_lag,
+        )?;
     }
     let app = App {
         store: store.clone(),

@@ -9,6 +9,7 @@ let page = 0,
 let live = sessionStorage.getItem("paused") !== "true";
 const hiddenSeries = new Set();
 const expanded = new Set();
+const expandedCheckpoints = new Set();
 
 // Explicit interactions only. Refreshing the DOM and restoring expanded
 // rows must not turn background polling into a retention signal.
@@ -38,6 +39,16 @@ function expandRow(row) {
   const cell = detail.insertCell();
   cell.colSpan = row.cells.length;
   cell.append($("template", row).content.cloneNode(true));
+  const checkpoint = $(".checkpoint-detail", cell);
+  if (checkpoint) {
+    const key = keyOf(row);
+    checkpoint.open = expandedCheckpoints.has(key);
+    checkpoint.ontoggle = () => {
+      if (!checkpoint.isConnected) return;
+      if (checkpoint.open) expandedCheckpoints.add(key);
+      else expandedCheckpoints.delete(key);
+    };
+  }
   row.after(detail);
   $(".inspect", row).setAttribute("aria-expanded", "true");
 }

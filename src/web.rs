@@ -29,6 +29,10 @@ struct ReaderRow {
     engine: String,
     dataset: String,
     reference: String,
+    processed: String,
+    processed_ms: Option<i64>,
+    lag_source: Option<&'static str>,
+    checkpoint_lag: Option<Lag>,
     checkpoint: String,
     current: String,
     next: String,
@@ -69,6 +73,7 @@ struct WriterRow {
 struct Bucket {
     start_ms: i64,
     commits: u64,
+    processed: u64,
     checkpoints: u64,
 }
 #[derive(Serialize)]
@@ -109,7 +114,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 consumers: b
                     .readers
                     .values()
-                    .filter(|r| !r.checkpoint.is_empty() || !r.current.is_empty())
+                    .filter(|r| !r.position().is_empty() || !r.current.is_empty())
                     .count(),
                 producers: b.writers.len(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
@@ -129,11 +134,11 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 });
             }
             for ((name, instance), r) in &b.readers {
-                if r.current.is_empty() && r.checkpoint.is_empty() {
+                if r.current.is_empty() && r.position().is_empty() {
                     continue;
                 }
                 readers.insert(name);
-                let lag = d.lag(&b.head, &r.checkpoint);
+                let (lag, checkpoint_lag) = d.reader_lag(&b.head, r, true);
                 let status = if lag.history_evicted {
                     "Unknown"
                 } else if now - r.seen > STALE_MS {
@@ -156,6 +161,10 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     engine: r.engine.clone(),
                     dataset: dataset.clone(),
                     reference: reference.clone(),
+                    processed: r.position().to_owned(),
+                    processed_ms: (r.position_ms() > 0).then(|| r.position_ms()),
+                    lag_source: r.lag_source(),
+                    checkpoint_lag,
                     checkpoint: r.checkpoint.clone(),
                     current: r.current.clone(),
                     next: r.next.clone(),
@@ -186,6 +195,11 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
             let mut bucket = Bucket {
                 start_ms: m * MINUTE,
                 commits: 0,
+                processed: model
+                    .processed_minutes
+                    .range(m..m + bucket_minutes)
+                    .map(|(_, v)| v)
+                    .sum(),
                 checkpoints: 0,
             };
             for (_, v) in model.minutes.range(m..m + bucket_minutes) {
@@ -232,7 +246,7 @@ impl Chart {
         let peak = data
             .activity
             .iter()
-            .map(|b| b.commits.max(b.checkpoints))
+            .map(|b| b.commits.max(b.processed))
             .max()
             .unwrap_or_default();
         let top = peak.max(4).div_ceil(4) * 4;
@@ -240,12 +254,12 @@ impl Chart {
         let ticks = (0..=5)
             .map(|i| clock(data.activity[i * max / 5].start_ms))
             .collect();
-        let paths = [false, true].map(|checks| {
+        let paths = [false, true].map(|processing| {
             let mut path = String::new();
             let mut last_y = 0.;
             for (i, b) in data.activity.iter().enumerate() {
                 let x = 1000. * i as f64 / max as f64;
-                let v = if checks { b.checkpoints } else { b.commits };
+                let v = if processing { b.processed } else { b.commits };
                 let y = 200. - 200. * v as f64 / top as f64;
                 if i == 0 {
                     path = format!("M0 {y:.2}");

@@ -1,6 +1,6 @@
 <dialog id="connect" aria-label="Connect a reader">
 <button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reader</h2>
-<p>Report snapshots discovered by your reader and checkpoint after durable processing. Use a unique event ID for each report and reuse it on retries.</p>
+<p>Report snapshots discovered by your reader and mark each fully processed snapshot. If checkpointing is enabled, also send <code>consumer.checkpoint</code> with the revision covered by a completed checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
 <h3>HTTP · POST</h3><code id="endpoint">/api/v1/events</code>
 <div class="sample"><strong>Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
@@ -18,10 +18,10 @@
   "records": 250000,
   "files": 2
 }</pre>
-<div class="sample"><strong>Consumer checkpoint</strong><button data-copy="checkpoint"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
-<pre id="checkpoint">{
+<div class="sample"><strong>Processing completion</strong><button data-copy="processed"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
+<pre id="processed">{
   "event_id": "read-001",
-  "type": "consumer.checkpoint",
+  "type": "consumer.processed",
   "dataset": "sales.orders",
   "consumer": "orders-rollup",
   "revision": "72036"

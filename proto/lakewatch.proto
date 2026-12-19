@@ -32,7 +32,7 @@ message Event {
   bool observed_head = 21; // revision.observed also reports the reference head
   optional int64 committed_at_ms = 22; // snapshot time, not discovery time
   string operation = 23; // append, replace, delete, overwrite
-  // Optional measured work for this durable checkpoint, not running totals.
+  // Optional deltas on consumer.processed or legacy consumer.checkpoint.
   optional int64 processed_bytes = 24;
   optional int64 processed_records = 25;
   optional int64 duration_ms = 26;

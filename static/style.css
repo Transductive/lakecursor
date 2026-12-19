@@ -410,7 +410,7 @@ select option {
   height: 9px;
   width: 9px;
 }
-.legend .checkpoints i {
+.legend .processed i {
   background: var(--teal);
 }
 .plot {
@@ -450,11 +450,11 @@ select option {
 .graph .commits {
   color: var(--blue);
 }
-.graph .checkpoints {
+.graph .processed {
   color: var(--teal);
 }
 .throughput:has(.commits[aria-pressed="false"]) g.commits,
-.throughput:has(.checkpoints[aria-pressed="false"]) g.checkpoints {
+.throughput:has(.processed[aria-pressed="false"]) g.processed {
   display: none;
 }
 .cursor,
@@ -1054,6 +1054,14 @@ dd {
 .reader-detail p {
   font-size: 12px;
   color: var(--sub);
+}
+.reader-detail .checkpoint-detail {
+  grid-column: 1/-1;
+  max-width: 420px;
+}
+.checkpoint-detail summary {
+  cursor: pointer;
+  font-weight: 600;
 }
 .reader-detail > p {
   grid-column: 1/-1;

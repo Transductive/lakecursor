@@ -153,7 +153,7 @@ impl Simulation {
                         i,
                         t,
                         Event {
-                            kind: CHECKPOINT.into(),
+                            kind: PROCESSED.into(),
                             revision: revision(i, done),
                             processed_bytes: Some(bytes),
                             processed_records: Some(records),
@@ -162,6 +162,21 @@ impl Simulation {
                         },
                     )
                     .await?;
+                    // Some readers have no durable checkpoints. Others
+                    // checkpoint every third processed snapshot.
+                    if j % 3 != 1 && done.is_multiple_of(3) {
+                        self.send(
+                            store,
+                            i,
+                            t,
+                            Event {
+                                kind: CHECKPOINT.into(),
+                                revision: revision(i, done),
+                                ..job.clone()
+                            },
+                        )
+                        .await?;
+                    }
                     if lag > 0 {
                         self.send(
                             store,
@@ -224,7 +239,7 @@ pub async fn start(store: Store) -> anyhow::Result<()> {
         3,
         start,
         Event {
-            kind: CHECKPOINT.into(),
+            kind: PROCESSED.into(),
             consumer: "inventory-sync".into(),
             instance: "worker-04".into(),
             revision: revision(3, sim.seq[3] - 18),

@@ -7,20 +7,20 @@
 <dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
 <dt>Instance</dt><dd>{{ self.value(r.instance) }}</dd>
 <dt>Head seen</dt><dd>{{ self.timestamp(*r.head_observed_ms) }}</dd>
-<dt>Checkpoint time</dt><dd>{{ self.timestamp(*r.checkpoint_ms) }}</dd>
+<dt>Processed at</dt><dd>{{ self.timestamp(*r.processed_ms) }}</dd>
 </dl>
 </section>
 <section>
 <h3>Revision positions</h3>
 <dl>
-<dt>Checkpoint</dt><dd><code>{{ self.value(r.checkpoint) }}</code></dd>
-<dt>Processing</dt><dd><code>{{ self.value(r.current) }}</code></dd>
+<dt>Processed</dt><dd><code>{{ self.value(r.processed) }}</code></dd>
+<dt>In flight</dt><dd><code>{{ self.value(r.current) }}</code></dd>
 <dt>Expected next</dt><dd><code>{{ self.value(r.next) }}</code></dd>
 <dt>Observed head</dt><dd><code>{{ self.value(r.head) }}</code></dd>
 </dl>
 </section>
 <section>
-<h3>Outstanding work</h3>
+<h3>Processing lag</h3>
 <dl>
 <dt>Byte lag</dt><dd><b>{{ self.bytes(*r.lag.bytes) }}</b>{% if r.lag.bytes.unwrap_or(0)>=1000 %}<small>{{ self.metric(*r.lag.bytes) }} bytes</small>{% endif %}</dd>
 <dt>Records</dt><dd>{{ self.metric(*r.lag.records) }}</dd>
@@ -35,17 +35,33 @@
 <dt>Advanced</dt><dd>{{ self.rate(*r.pace.advanced_bps) }}</dd>
 <dt>Incoming</dt><dd>{{ self.rate(*r.pace.incoming_bps) }}</dd>
 <dt title="Estimated time to drain the byte backlog at the recent net pace">Catch-up ETA</dt><dd>{{ self.duration(*r.pace.catch_up_ms) }}</dd>
-<dt title="Measured bytes divided by the latest checkpoint duration">Last throughput</dt><dd>{{ self.rate(*r.last_throughput_bps) }}</dd>
+<dt title="Measured bytes divided by the latest processing duration">Last throughput</dt><dd>{{ self.rate(*r.last_throughput_bps) }}</dd>
 <dt>Last duration</dt><dd>{{ self.duration(*r.duration_ms) }}</dd>
 <dt>Processed</dt><dd>{{ self.bytes(*r.processed_bytes) }}{% if r.processed_records.is_some() %}<small>{{ self.metric(*r.processed_records) }} records</small>{% endif %}</dd>
 </dl></section>
-{% if !r.replay_until.is_empty() %}<p>Replaying from an earlier checkpoint. Previous position <code>{{ r.replay_until }}</code></p>{% endif %}
+{% if !r.replay_until.is_empty() %}<p>Replaying from an earlier revision. Previous position <code>{{ r.replay_until }}</code></p>{% endif %}
 {% if r.checkpoint_expired %}<p>The checkpoint snapshot has expired. Resuming may require a new starting point.</p>{% endif %}
-{% if r.checkpoint.is_empty() %}<p>No durable checkpoint reported.</p>
+{% if let Some(lag)=r.checkpoint_lag %}
+<details class="checkpoint-detail">
+<summary>Checkpoint lag · {{ self.bytes(*lag.bytes) }}</summary>
+<dl>
+<dt>Checkpoint</dt><dd><code>{{ r.checkpoint }}</code></dd>
+<dt>Reported at</dt><dd>{{ self.timestamp(*r.checkpoint_ms) }}</dd>
+<dt>Records</dt><dd>{{ self.metric(*lag.records) }}</dd>
+<dt>Files</dt><dd>{{ self.metric(*lag.files) }}</dd>
+<dt>Revisions</dt><dd>{% if let Some(n)=lag.revisions %}{{ n }}{% else %}—{% endif %}</dd>
+<dt>Commit time gap</dt><dd>{{ self.duration(*lag.milliseconds) }}</dd>
+</dl>
+{% if lag.history_evicted %}<p>Checkpoint lag unknown. Part of the snapshot history was evicted.</p>
+{% else if lag.diverged %}<p>The checkpoint is outside the observed head’s ancestry.</p>{% endif %}
+</details>
+{% endif %}
+{% if r.lag_source == Some("checkpoint") %}<p>Processing lag uses the last checkpoint until this reader reports a processing completion.</p>{% endif %}
+{% if r.processed.is_empty() %}<p>No completed revision reported.</p>
 {% else if r.head.is_empty() %}<p>No head reported for this reference.</p>
-{% else if r.lag.history_evicted %}<p>Lag unknown. Lakewatch evicted part of the snapshot history between this checkpoint and the head. The last reported pointer is preserved.</p>
-{% else if r.lag.diverged %}<p>The checkpoint is outside the observed head’s ancestry.</p>
-{% else if r.lag.revisions.is_none() %}<p>The reported lineage does not yet connect this checkpoint to the observed head.</p>
+{% else if r.lag.history_evicted %}<p>Lag unknown. Lakewatch evicted part of the snapshot history between the processed revision and the head. The last reported pointer is preserved.</p>
+{% else if r.lag.diverged %}<p>The processed revision is outside the observed head’s ancestry.</p>
+{% else if r.lag.revisions.is_none() %}<p>The reported lineage does not yet connect the processed revision to the observed head.</p>
 {% else if r.lag.bytes.is_none() %}<p>At least one outstanding revision has no usable byte count.</p>{% endif %}
 </div>
 </template>

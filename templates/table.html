@@ -1,6 +1,6 @@
 <section class="panel list">
 <div class="section-title">
-<h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else %}Consumer lag{% endif %}</h2>
+<h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else %}Processing lag{% endif %}</h2>
 <div class="controls">
 <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {{ page }}…{% endif %}" aria-label="Filter rows"></label>
 {% if page=="overview" || page=="consumers" %}
@@ -18,12 +18,12 @@
 <thead><tr>
 <th>Consumer</th>
 <th>Dataset</th>
-<th class="position">Checkpoint <span>Observed head</span></th>
+<th class="position">Processed <span>Observed head</span></th>
 <th aria-sort="descending" class="num bytes"><button data-sort="bytes" title="Outstanding bytes, decimal units">Byte lag<span aria-hidden="true">↓</span></button></th>
 <th  class="num records"><button data-sort="records" title="Outstanding records">Records<span aria-hidden="true">↕</span></button></th>
-<th class="num pace"><button data-sort="pace" title="Logical data advanced per second over recent checkpoints">Pace<span aria-hidden="true">↕</span></button></th>
-<th  class="num revisions"><button data-sort="revisions" title="Parent links from observed head to checkpoint">Revisions<span aria-hidden="true">↕</span></button></th>
-<th  class="num milliseconds"><button data-sort="milliseconds" title="Commit time at head minus commit time at checkpoint">Time lag<span aria-hidden="true">↕</span></button></th>
+<th class="num pace"><button data-sort="pace" title="Logical data advanced per second over recent processing completions">Pace<span aria-hidden="true">↕</span></button></th>
+<th  class="num revisions"><button data-sort="revisions" title="Parent links from observed head to processed revision">Revisions<span aria-hidden="true">↕</span></button></th>
+<th  class="num milliseconds"><button data-sort="milliseconds" title="Commit time at head minus commit time at processed revision">Time lag<span aria-hidden="true">↕</span></button></th>
 <th  class="num seen"><button data-sort="seen" title="Time since the reference head was last observed">Head seen<span aria-hidden="true">↕</span></button></th>
 </tr></thead>
 <tbody>
@@ -43,7 +43,7 @@
 {% include "reader_detail.html" %}
 </td>
 <td class="source" title="{{ r.dataset }} · {{ r.reference }}">{{ r.dataset }}<small><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.reference }}</small></td>
-<td class="position"><code title="Checkpoint · {{ self.value(r.checkpoint) }}">{{ self.value(r.checkpoint) }}</code><code title="Observed head · {{ self.value(r.head) }}">{{ self.value(r.head) }}</code></td>
+<td class="position"><code title="Processed · {{ self.value(r.processed) }}">{{ self.value(r.processed) }}</code><code title="Observed head · {{ self.value(r.head) }}">{{ self.value(r.head) }}</code></td>
 <td class="num bytes" {% if r.lag.bytes.is_some() %}title="{{ self.metric(*r.lag.bytes) }} bytes"{% else %}title="No complete byte count for this position"{% endif %}>
 {% if r.lag.history_evicted %}<strong title="Lag unknown. Part of the snapshot history was evicted.">Unknown</strong>{% else %}<strong>{{ self.bytes(*r.lag.bytes) }}</strong>{% endif %}
 {% if r.lag.bytes.unwrap_or(0)>0 %}<span class="meter"><span style="width: {{ self.bar_width(*r.lag.bytes) }}%"></span></span>{% endif %}
