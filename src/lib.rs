@@ -1,6 +1,7 @@
 pub mod protocol {
     tonic::include_proto!("lakewatch.v1");
 }
+mod archive;
 pub mod demo;
 mod disk;
 mod lineage;

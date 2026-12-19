@@ -1360,6 +1360,19 @@ dd {
   display: block;
   font-size: 17px;
 }
+.compression {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.compression small {
+  font-size: 12px;
+  color: var(--sub);
+}
 #scope {
   display: grid;
   grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;

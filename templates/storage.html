@@ -7,9 +7,13 @@
 <div class="allocation"><strong id="allocated"></strong><span id="budget"></span><b id="percentage"></b></div>
 <div class="usage-track"><div id="used"></div></div>
 <div class="storage-facts">
-<div><small>Raw reports</small><strong id="reports"></strong></div>
-<div><small>Report data</small><strong id="raw"></strong></div>
+<div><small>Reports</small><strong id="reports"></strong></div>
+<div><small>Stored bodies</small><strong id="stored"></strong></div>
 <div><small>Saved state</small><strong id="saved"></strong></div>
+</div>
+<div class="compression">
+<strong id="compression-summary"></strong>
+<small id="batch-summary"></small>
 </div>
 <p id="allocation-note"></p>
 </section>
@@ -40,7 +44,7 @@
 <p id="cleanup-status" role="status"></p>
 </section>
 <section class="panel rules"><h2>Storage by table</h2>
-<div class="scroll"><table><thead><tr><th>Table</th><th>Report data</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Table</th><th title="Uncompressed report bodies, event IDs and dataset keys">Before compression</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
 <p id="empty-rules" hidden>Tables appear when readers report their first positions.</p></section>
 </div>
 <dialog id="confirm-cleanup" aria-labelledby="confirm-title">

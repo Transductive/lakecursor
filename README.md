@@ -33,7 +33,7 @@ cargo run --locked -- --demo
 | `--grpc` | `LAKEWATCH_GRPC` | `127.0.0.1:50051` |
 | `--database-url` | `LAKEWATCH_DATABASE_URL` | `sqlite://lakewatch.db?mode=rwc` |
 
-For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create its two tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
+For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create and manage its own tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
 
 ## Send two reports
 
@@ -135,7 +135,7 @@ New references default to branches. A tag can move through another explicit refe
 
 Open **Storage** to see the 50 MB cap, allocated bytes, the actual oldest report per table, and the last size-based rollover. **Activity** lets you start at either end and browse beyond the latest 100 reader reports. The available history uses receipt time. It can contain gaps after selective cleanup and can be shorter than the configured retention period.
 
-The cap covers the two Lakewatch tables and their indexes and TOAST in PostgreSQL, or the dedicated SQLite database file. It is measured in decimal MB. Allow extra space outside this cap for temporary copies during migration or repacking, database journals, WAL, and unrelated database objects. A 50 MB storage setting is not a quota for the whole PostgreSQL server.
+The cap covers all five Lakewatch tables and their indexes and TOAST in PostgreSQL, or the dedicated SQLite database file. It is measured in decimal MB. Allow extra space outside this cap for temporary copies during migration or repacking, database journals, WAL, and unrelated database objects. A 50 MB storage setting is not a quota for the whole PostgreSQL server.
 
 Set these environment variables for the persistent service, then restart it. For example, in PowerShell:
 
@@ -155,9 +155,13 @@ docker compose up -d --build lakewatch
 
 ### On disk
 
-The Rust service stores each event as a Protobuf message in a standard PostgreSQL `BYTEA` column or SQLite `BLOB`. The event ID and dataset name stay in separate text columns, omitted from the binary body and restored at read time. Sequence and receipt time are integers. SQL can group by dataset without a Protobuf decoder. The recovery snapshot uses Zstd-compressed JSON. Rust performs the encoding and compression. HTTP and gRPC clients keep the same contracts.
+Lakewatch stores each dataset name once in `lakewatch_datasets`. Each row in `lakewatch_events` holds a four-byte dataset key, a unique event ID, sequence, receipt time and original body length. SQL can count reports by table and look up retry IDs without decoding report bodies.
 
-On first startup Lakewatch converts the previous JSON schema transactionally. Back up both tables together before upgrading. The database role must own the tables for migration and be able to create temporary tables and truncate its own two tables for PostgreSQL rollover. Repacking holds an exclusive lock while copying back the retained window. Older releases cannot open this format. Use a dedicated SQLite file with full auto-vacuum, which Lakewatch enables at startup.
+Rust writes each new Protobuf body to `lakewatch_hot`. Once at least 100 newer reports exist, Lakewatch moves a group of 100 older bodies into a Zstd-compressed batch in `lakewatch_payloads`. A batch can span datasets. Cleanup drops fully selected batches and rewrites only affected partial batches. On PostgreSQL, every 500th sequence also rebuilds the small recent-report table in the same transaction to reclaim space. The recovery snapshot in `lakewatch_state` uses Zstd-compressed JSON. These binary values use ordinary PostgreSQL `BYTEA` or SQLite `BLOB` columns. No database extension or client change is required.
+
+**Storage** shows the actual allocation against the cap. The compression comparison covers report bodies only (`body_bytes` → `stored_body_bytes`), including bodies still stored individually. The table breakdown and cleanup previews count uncompressed bodies, event IDs and dataset keys (`report_bytes`). Shared compression, index pages and database overhead make disk savings different from those counts.
+
+Back up all Lakewatch tables together before upgrading. First startup converts either the old JSON schema or the individual Protobuf schema in a transaction. Older releases cannot open the new format. Allow space for both versions during migration. The PostgreSQL role must own the tables for migration and be able to create temporary tables and truncate Lakewatch tables. Repacking holds an exclusive lock on the affected tables while copying back retained data. Use a dedicated SQLite file with full auto-vacuum, which Lakewatch enables at startup.
 
 ## OpenTelemetry
 
@@ -178,7 +182,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. Flink and Spark adapters are separate future work.
 
-Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up both tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
+Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
 ```sh
 cargo fmt --check

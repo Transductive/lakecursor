@@ -71,7 +71,27 @@ async function load() {
   $("used").style.width = Math.min(100, ratio * 100) + "%";
   $("used").classList.toggle("over", ratio >= 1);
   $("reports").textContent = count(data.reports);
-  $("raw").textContent = bytes(data.report_bytes);
+  $("stored").textContent = bytes(data.stored_body_bytes);
+  const before = data.body_bytes;
+  const after = data.stored_body_bytes;
+  const change = before
+    ? Math.round((100 * Math.abs(before - after)) / before)
+    : 0;
+  const delta = change
+    ? " · " + change + (after < before ? "% smaller" : "% larger")
+    : "";
+  $("compression-summary").textContent = data.batches
+    ? "Report bodies " + bytes(before) + " → " + bytes(after) + delta
+    : "Report bodies are uncompressed";
+  $("batch-summary").textContent = data.batches
+    ? count(data.archived_reports) +
+      " reports in " +
+      count(data.batches) +
+      (data.batches === 1 ? " Zstd batch" : " Zstd batches") +
+      " · " +
+      count(data.reports - data.archived_reports) +
+      " uncompressed"
+    : "Lakewatch compresses groups of 100 once 100 newer reports arrive.";
   $("saved").textContent = bytes(data.state_bytes);
   $("allocation-note").textContent =
     (demo
@@ -159,7 +179,7 @@ $("scope").onsubmit = async (e) => {
       count(result.reports) +
       " raw reports · " +
       bytes(result.bytes) +
-      " of report data";
+      " before compression";
     statusLine.textContent = "";
     dialog.showModal();
   } catch (error) {

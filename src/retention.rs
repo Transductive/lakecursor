@@ -1,11 +1,11 @@
 use crate::{
-    disk,
+    archive, disk,
     model::{CHECKPOINT, HEARTBEAT, MINUTE, Model, PROGRESS, Reader},
     protocol::Event,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{AnyConnection, Connection, Row};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::RwLock;
 
 const DAY: i64 = 1440 * MINUTE;
@@ -125,14 +125,13 @@ impl Model {
 
 pub(crate) async fn recent(db: &mut AnyConnection, model: &mut Model) -> anyhow::Result<()> {
     model.recent.clear();
-    for row in
-        sqlx::query("SELECT received,event_id,dataset,payload FROM lakewatch_events ORDER BY seq DESC LIMIT 100")
-            .fetch_all(db)
-            .await?
-    {
-        let mut e=disk::decode(&row)?;
-        e.timestamp_ms.get_or_insert(row.try_get("received")?);
-        model.recent.push_back(e);
+    let rows = sqlx::query(&format!("{} ORDER BY seq DESC LIMIT 100", archive::SELECT))
+        .fetch_all(&mut *db)
+        .await?;
+    for report in archive::read(db, rows).await? {
+        let mut event = report.event;
+        event.timestamp_ms.get_or_insert(report.received);
+        model.recent.push_back(event);
     }
     Ok(())
 }
@@ -186,22 +185,28 @@ pub async fn scan(
     let mut plan = Plan::default();
     let mut seq = 0i64;
     loop {
-        let rows=sqlx::query("SELECT seq,received,dataset,event_id,payload FROM lakewatch_events WHERE received < $1 AND seq > $2 ORDER BY seq LIMIT 1024").bind(cutoff).bind(seq).fetch_all(&mut *db).await?;
+        let rows = sqlx::query(&format!(
+            "{} WHERE received < $1 AND seq > $2 ORDER BY seq LIMIT 1024",
+            archive::SELECT
+        ))
+        .bind(cutoff)
+        .bind(seq)
+        .fetch_all(&mut *db)
+        .await?;
         if rows.is_empty() {
             break;
         }
-        for row in rows {
-            seq = row.try_get("seq")?;
-            let received: i64 = row.try_get("received")?;
-            let e = disk::decode(&row)?;
+        for report in archive::read(db, rows).await? {
+            seq = report.seq;
+            let received = report.received;
+            let e = report.event;
             let eligible = match filter {
                 Some(f) => f.matches(&e),
                 None => received < now - DAY * i64::from(policy.days_for(&e.dataset, &e.consumer)),
             };
             if eligible {
                 plan.ids.push(seq);
-                plan.bytes +=
-                    e.event_id.len() + e.dataset.len() + row.try_get::<&[u8], _>("payload")?.len();
+                plan.bytes += report.size;
             }
         }
     }
@@ -214,15 +219,35 @@ pub struct Capacity {
     pub sqlite: bool,
     pub allocated: i64,
     pub limit: i64,
+    pub(crate) names: HashMap<String, i32>,
+    pub(crate) next: i64,
 }
 impl Capacity {
     pub fn new(sqlite: bool, policy: &Policy) -> Self {
         Self {
             sqlite,
             allocated: 0,
+            next: 1,
+            names: HashMap::new(),
             limit: i64::from(policy.budget_mb) * 1_000_000,
         }
     }
+    pub(crate) async fn refresh(&mut self, db: &mut AnyConnection) -> anyhow::Result<()> {
+        self.next =
+            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(seq),0) FROM lakewatch_events")
+                .fetch_one(&mut *db)
+                .await?
+                + 1;
+        self.names.clear();
+        for row in sqlx::query("SELECT id,name FROM lakewatch_datasets")
+            .fetch_all(db)
+            .await?
+        {
+            self.names.insert(row.try_get("name")?, row.try_get("id")?);
+        }
+        Ok(())
+    }
+
     pub async fn sweep(
         &mut self,
         db: &mut AnyConnection,
@@ -230,6 +255,7 @@ impl Capacity {
         policy: &Policy,
         now: i64,
     ) -> anyhow::Result<()> {
+        self.refresh(db).await?;
         self.allocated = disk::allocation(db, self.sqlite).await?;
         let plan = scan(db, policy, now, None).await?;
         self.compact(db, view, plan, policy, Some(now)).await
@@ -261,6 +287,7 @@ impl Capacity {
             return Ok(());
         }
         let mut tx = db.begin().await?;
+        archive::remove(&mut tx, &plan.ids.iter().copied().collect()).await?;
         for chunk in plan.ids.chunks(500) {
             let ids = chunk
                 .iter()
@@ -273,6 +300,7 @@ impl Capacity {
             .execute(&mut *tx)
             .await?;
         }
+        sqlx::query("DELETE FROM lakewatch_datasets WHERE id NOT IN (SELECT dataset_id FROM lakewatch_events)").execute(&mut *tx).await?;
         save(&mut tx, &model).await?;
         let mut allocated = disk::allocation(&mut tx, self.sqlite).await?;
         if allocated > self.limit {
@@ -287,6 +315,7 @@ impl Capacity {
         }
         recent(&mut tx, &mut model).await?;
         tx.commit().await?;
+        self.refresh(db).await?;
         self.allocated = allocated;
         *view.write().await = model;
         Ok(())
@@ -301,33 +330,27 @@ impl Capacity {
         policy: &Policy,
         now: i64,
     ) -> anyhow::Result<i64> {
-        sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events")
-            .execute(&mut *db)
-            .await?;
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lakewatch_window")
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lakewatch_events")
             .fetch_one(&mut *db)
             .await?;
         let previously_rolled = model.rolled_reports;
         let mut keep = count;
+        let mut remaining = count;
         let mut floor = 0;
         // First recover dead space. If live data still exceeds the cap, cut
         // an oldest-first batch with ~5% headroom to amortize the rewrite.
         loop {
-            if self.sqlite {
-                sqlx::query("DELETE FROM lakewatch_events")
-                    .execute(&mut *db)
-                    .await?;
-                sqlx::query("DELETE FROM lakewatch_state")
-                    .execute(&mut *db)
-                    .await?;
-            } else {
-                sqlx::query("TRUNCATE lakewatch_events, lakewatch_state")
-                    .execute(&mut *db)
-                    .await?;
+            if keep < remaining {
+                let oldest = sqlx::query_scalar::<_, i64>(
+                    "SELECT seq FROM lakewatch_events ORDER BY received,seq LIMIT $1",
+                )
+                .bind(remaining - keep)
+                .fetch_all(&mut *db)
+                .await?;
+                archive::remove(db, &oldest.into_iter().collect::<BTreeSet<_>>()).await?;
             }
-            sqlx::query("INSERT INTO lakewatch_events SELECT * FROM
-                (SELECT * FROM lakewatch_window ORDER BY received DESC,seq DESC LIMIT $1) w ORDER BY seq")
-                .bind(keep).execute(&mut *db).await?;
+            repack(db, self.sqlite, keep).await?;
+            remaining = keep;
             if keep < count {
                 let first: i64 =
                     sqlx::query_scalar("SELECT COALESCE(MIN(received),0) FROM lakewatch_events")
@@ -341,9 +364,6 @@ impl Capacity {
             save(db, model).await?;
             let bytes = disk::allocation(db, self.sqlite).await?;
             if bytes <= self.limit {
-                sqlx::query("DROP TABLE lakewatch_window")
-                    .execute(&mut *db)
-                    .await?;
                 return Ok(bytes);
             }
             if keep > 1 {
@@ -357,6 +377,53 @@ impl Capacity {
             }
         }
     }
+}
+
+// All tables belong to the same transaction. Stage only the surviving
+// payloads so that deleted pages do not count toward the next allocation.
+async fn repack(db: &mut AnyConnection, sqlite: bool, keep: i64) -> anyhow::Result<()> {
+    if !sqlite {
+        archive::reclaim(db).await?;
+    }
+    sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events ORDER BY received DESC,seq DESC LIMIT $1")
+        .bind(keep).execute(&mut *db).await?;
+    sqlx::query("CREATE TEMP TABLE lakewatch_names AS SELECT * FROM lakewatch_datasets WHERE id IN (SELECT dataset_id FROM lakewatch_window)").execute(&mut *db).await?;
+    sqlx::query("CREATE TEMP TABLE lakewatch_frames AS SELECT * FROM lakewatch_payloads")
+        .execute(&mut *db)
+        .await?;
+    if sqlite {
+        for name in [
+            "lakewatch_events",
+            "lakewatch_datasets",
+            "lakewatch_payloads",
+            "lakewatch_state",
+        ] {
+            sqlx::query(&format!("DELETE FROM {name}"))
+                .execute(&mut *db)
+                .await?;
+        }
+    } else {
+        sqlx::query(
+            "TRUNCATE lakewatch_events,lakewatch_datasets,lakewatch_payloads,lakewatch_state",
+        )
+        .execute(&mut *db)
+        .await?;
+    }
+    for (target, source) in [
+        ("lakewatch_datasets", "lakewatch_names"),
+        ("lakewatch_events", "lakewatch_window"),
+        ("lakewatch_payloads", "lakewatch_frames"),
+    ] {
+        sqlx::query(&format!(
+            "INSERT INTO {target} SELECT * FROM {source} ORDER BY 1"
+        ))
+        .execute(&mut *db)
+        .await?;
+        sqlx::query(&format!("DROP TABLE {source}"))
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -391,6 +458,7 @@ mod tests {
         let mut db = AnyConnection::connect("sqlite::memory:").await.unwrap();
         disk::initialize(&mut db, true).await.unwrap();
         let mut cap = Capacity::new(true, &policy);
+        disk::dataset_id(&mut db, "orders").await.unwrap();
         let now = 20 * DAY;
         let mut model = Model::default();
         for (i, (id, parent, consumer)) in [
@@ -423,9 +491,9 @@ mod tests {
             event.normalize(now).unwrap();
             let received = now - 8 * DAY;
             let body = disk::encode(&mut event);
-            sqlx::query("INSERT INTO lakewatch_events(received,payload,event_id,dataset) VALUES ($1,$2,$3,$4)")
-                .bind(received).bind(body).bind(&event.event_id).bind(&event.dataset)
-                .execute(&mut db)
+            sqlx::query("INSERT INTO lakewatch_events(received,body_bytes,event_id,dataset_id) VALUES ($1,$2,$3,1)")
+                .bind(received).bind(body.len() as i32).bind(&event.event_id).execute(&mut db).await.unwrap();
+            archive::migrate_page(&mut db, vec![(i as i64 + 1, body)], false)
                 .await
                 .unwrap();
             model.apply(event, received);

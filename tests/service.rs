@@ -880,3 +880,86 @@ async fn activity_browses_the_retained_log_beyond_the_recent_window() {
     assert!(last.contains("snap-101") && !last.contains("snap-100"));
     assert!(!last.contains("Newer reports"));
 }
+
+#[tokio::test]
+async fn protobuf_migration_and_selective_cleanup_across_batches() {
+    use prost::Message;
+    use sqlx::{AnyConnection, Connection};
+
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/old.db?mode=rwc", dir.path().display());
+    let now = Utc::now().timestamp_millis();
+    let receipt = |n: i64| Event {
+        dataset: if n % 2 == 0 {
+            "sales.orders"
+        } else {
+            "sales.café"
+        }
+        .into(),
+        processed_bytes: Some(10),
+        ..checkpoint(&format!("receipt-{n}"), &format!("snap-{n:03}"))
+    };
+    sqlx::any::install_default_drivers();
+    let mut db = AnyConnection::connect(&url).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    sqlx::query("CREATE TABLE lakewatch_events(seq INTEGER PRIMARY KEY, received BIGINT NOT NULL, event_id TEXT UNIQUE NOT NULL, dataset TEXT NOT NULL, payload BLOB NOT NULL)")
+        .execute(&mut *tx).await.unwrap();
+    for n in 1..=299 {
+        let mut e = receipt(n);
+        e.normalize(now).unwrap();
+        let id = std::mem::take(&mut e.event_id);
+        let dataset = std::mem::take(&mut e.dataset);
+        sqlx::query("INSERT INTO lakewatch_events VALUES($1,$2,$3,$4,$5)")
+            .bind(n)
+            .bind(now)
+            .bind(id)
+            .bind(dataset)
+            .bind(e.encode_to_vec())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    db.close().await.unwrap();
+
+    let store = Store::open(&url).await.unwrap();
+    let stats: Value = serde_json::from_str(&get(&store, "/api/v1/storage").await).unwrap();
+    assert_eq!(stats["reports"], 299);
+    assert_eq!(stats["archived_reports"], 100);
+    assert_eq!(stats["batches"], 1);
+    assert!(stats["stored_body_bytes"].as_i64().unwrap() < stats["body_bytes"].as_i64().unwrap());
+    assert!(store.report(receipt(2)).await.unwrap().duplicate);
+    let changed = Event {
+        dataset: "new.table".into(),
+        ..receipt(2)
+    };
+    assert!(matches!(
+        store.report(changed).await,
+        Err(Error::Conflict(_))
+    ));
+
+    let preview = storage_post(&store,"preview",
+        json!({"category":"checkpoints","dataset":"sales.orders","consumer":"reader","older_than_days":0}),200).await;
+    assert_eq!(preview["reports"], 149);
+    // The new receipt seals another batch after the preview. It must survive.
+    store.report(receipt(300)).await.unwrap();
+    let cleared = storage_post(&store, "clear", preview["token"].clone(), 200).await;
+    assert_eq!(cleared["cleared"], 149);
+    drop(store);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let store = Store::open(&url).await.unwrap();
+    let after: Value = serde_json::from_str(&get(&store, "/api/v1/storage").await).unwrap();
+    assert_eq!(after["reports"], 151);
+    assert_eq!(after["archived_reports"], 100);
+    assert_eq!(after["batches"], 2);
+    let history = get(&store, "/?page=activity&oldest=true").await;
+    assert!(history.contains("snap-001") && history.contains("snap-199"));
+    assert!(!history.contains("snap-002"));
+    for n in [1, 101, 299, 300] {
+        assert!(store.report(receipt(n)).await.unwrap().duplicate);
+    }
+    for reader in overview(&store).await["consumers"].as_array().unwrap() {
+        assert_eq!(reader["processed_bytes"], 1500);
+    }
+    assert!(!store.report(receipt(2)).await.unwrap().duplicate);
+}

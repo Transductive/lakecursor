@@ -1,5 +1,5 @@
 use crate::{
-    disk,
+    archive, disk,
     model::Model,
     protocol::{Event, Receipt},
     retention::{self, Capacity, CapacityExceeded, Filter, Plan, Policy},
@@ -44,19 +44,21 @@ async fn history_page(
     };
     let mut cursor = start.unwrap_or(if oldest { 0 } else { i64::MAX });
     loop {
-        let rows=sqlx::query(&format!("SELECT seq,received,event_id,dataset,payload FROM lakewatch_events WHERE {order} LIMIT 101"))
-            .bind(cursor).fetch_all(&mut *db).await?;
+        let rows = sqlx::query(&format!("{} WHERE {order} LIMIT 101", archive::SELECT))
+            .bind(cursor)
+            .fetch_all(&mut *db)
+            .await?;
         let more = rows.len() == 101;
-        for row in rows {
-            let event = disk::decode(&row)?;
+        for report in archive::read(db, rows).await? {
+            let event = report.event;
             if event.kind != crate::model::HEARTBEAT && event.producer.is_empty() {
                 if page.reports.len() == 100 {
                     page.cursor = Some(cursor);
                     return Ok(page);
                 }
-                page.reports.push((row.try_get("received")?, event));
+                page.reports.push((report.received, event));
             }
-            cursor = row.try_get("seq")?;
+            cursor = report.seq;
         }
         if !more {
             return Ok(page);
@@ -120,14 +122,19 @@ impl Store {
             (Model::default(), 0i64)
         };
         loop {
-            let rows=sqlx::query("SELECT seq,received,dataset,event_id,payload FROM lakewatch_events WHERE seq > $1 ORDER BY seq LIMIT 1024").bind(seq).fetch_all(&mut db).await?;
+            let rows = sqlx::query(&format!(
+                "{} WHERE seq > $1 ORDER BY seq LIMIT 1024",
+                archive::SELECT
+            ))
+            .bind(seq)
+            .fetch_all(&mut db)
+            .await?;
             if rows.is_empty() {
                 break;
             }
-            for row in rows {
-                seq = row.try_get("seq")?;
-                let event = disk::decode(&row)?;
-                model.apply(event, row.try_get("received")?);
+            for report in archive::read(&mut db, rows).await? {
+                seq = report.seq;
+                model.apply(report.event, report.received);
             }
         }
         retention::recent(&mut db, &mut model).await?;
@@ -258,38 +265,70 @@ async fn append(
     if conflict.is_none() {
         let body = disk::encode(&mut event);
         let now = Utc::now().timestamp_millis();
-        let insert = "INSERT INTO lakewatch_events(seq,received,event_id,dataset,payload)
-          VALUES ((SELECT COALESCE(MAX(seq),0)+1 FROM lakewatch_events),$1,$2,$3,$4)
-          ON CONFLICT(event_id) DO NOTHING";
-        // A bounded report can only split a few pages. Reserve 32 standard
-        // PostgreSQL pages for the heap, TOAST and index changes on the fast path.
-        let guarded = cap.sqlite || cap.allocated + 262144 >= cap.limit;
-        let sql = if cap.sqlite {
-            format!("{insert} RETURNING seq")
-        } else {
-            format!("{insert} RETURNING {}", disk::PG_SIZE)
-        };
-        let query = sqlx::query_scalar::<_, i64>(&sql)
-            .bind(now)
-            .bind(&event_id)
-            .bind(&event.dataset)
-            .bind(body);
+        let seq = cap.next;
+        let seal = seq % (archive::BATCH as i64) == 0;
+        let known = cap.names.get(&event.dataset).copied();
+        let guarded = cap.sqlite || known.is_none() || seal || cap.allocated + 262144 >= cap.limit;
         let mut transaction;
         let mut candidate = None;
+        let mut registered = None;
         let inserted = if guarded {
             let mut tx = db.begin().await?;
-            let result = query.fetch_optional(&mut *tx).await?;
-            let bytes = if cap.sqlite && result.is_some() {
-                Some(disk::allocation(&mut tx, true).await?)
+            let id = if let Some(id) = known {
+                id
             } else {
-                result
+                let id = disk::dataset_id(&mut tx, &event.dataset).await?;
+                registered = Some(id);
+                id
+            };
+            let added = sqlx::query(
+                "INSERT INTO lakewatch_events(seq,received,dataset_id,body_bytes,event_id)
+                VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
+            )
+            .bind(seq)
+            .bind(now)
+            .bind(id)
+            .bind(body.len() as i32)
+            .bind(&event_id)
+            .execute(&mut *tx)
+            .await?;
+            let result = if added.rows_affected() == 1 {
+                sqlx::query("INSERT INTO lakewatch_hot(seq,payload) VALUES($1,$2)")
+                    .bind(seq)
+                    .bind(body)
+                    .execute(&mut *tx)
+                    .await?;
+                if seal {
+                    archive::seal(
+                        &mut tx,
+                        !cap.sqlite && seq % (5 * archive::BATCH as i64) == 0,
+                    )
+                    .await?;
+                }
+                Some(disk::allocation(&mut tx, cap.sqlite).await?)
+            } else {
+                None
             };
             transaction = Some(tx);
-            bytes
+            result
         } else {
-            let result = query.fetch_optional(&mut *db).await?;
-            // A background maintenance operation can change allocation since
-            // the previous observation. Recheck even on the usual fast path.
+            // The PostgreSQL fast path writes both rows or neither in one statement.
+            let result = sqlx::query_scalar::<_, i64>(&format!(
+                "WITH added AS (
+                INSERT INTO lakewatch_events(seq,received,dataset_id,body_bytes,event_id)
+                VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING RETURNING seq)
+                INSERT INTO lakewatch_hot(seq,payload)
+                SELECT seq,$6 FROM added RETURNING {}",
+                disk::PG_SIZE
+            ))
+            .bind(seq)
+            .bind(now)
+            .bind(known)
+            .bind(body.len() as i32)
+            .bind(&event_id)
+            .bind(body)
+            .fetch_optional(&mut *db)
+            .await?;
             transaction = if result.is_some_and(|bytes| bytes > cap.limit) {
                 Some(db.begin().await?)
             } else {
@@ -307,12 +346,19 @@ async fn append(
                     .context("rollover requires a transaction")?;
                 bytes = cap.roll(conn, &mut next, policy, now).await?;
                 retention::recent(conn, &mut next).await?;
+                cap.refresh(conn).await?;
                 candidate = Some(next);
             }
             if let Some(tx) = transaction {
                 tx.commit().await?;
             }
             cap.allocated = bytes;
+            if candidate.is_none() {
+                cap.next += 1;
+                if let Some(id) = registered {
+                    cap.names.insert(event.dataset.clone(), id);
+                }
+            }
             let mut model = view.write().await;
             if let Some(next) = candidate {
                 *model = next;
@@ -326,13 +372,12 @@ async fn append(
         }
     }
     // Preserve idempotence even if a previously valid event would now conflict.
-    let row =
-        sqlx::query("SELECT event_id,dataset,payload FROM lakewatch_events WHERE event_id=$1")
-            .bind(&event_id)
-            .fetch_optional(db)
-            .await?;
-    if let Some(row) = row {
-        if disk::decode(&row)? == event {
+    let rows = sqlx::query(&format!("{} WHERE event_id=$1", archive::SELECT))
+        .bind(&event_id)
+        .fetch_all(&mut *db)
+        .await?;
+    if let Some(report) = archive::read(db, rows).await?.pop() {
+        if report.event == event {
             return Ok(Ok(Receipt {
                 event_id,
                 duplicate: true,
@@ -359,23 +404,22 @@ async fn admin(
     match action {
         Action::Usage => {
             let allocated = disk::allocation(db, cap.sqlite).await?;
-            let (engine, bytes, raw_size) = if cap.sqlite {
-                (
-                    "SQLite",
-                    "length",
-                    "length(payload)+length(CAST(event_id AS BLOB))+length(CAST(dataset AS BLOB))",
-                )
+            let (engine, bytes, id_size) = if cap.sqlite {
+                ("SQLite", "length", "length(CAST(event_id AS BLOB))")
             } else {
-                (
-                    "PostgreSQL",
-                    "octet_length",
-                    "octet_length(payload)+octet_length(event_id)+octet_length(dataset)",
-                )
+                ("PostgreSQL", "octet_length", "octet_length(event_id)")
             };
             let rows=sqlx::query(&format!(
-                "SELECT dataset, COUNT(*) AS reports, CAST(SUM({raw_size}) AS BIGINT) AS raw,
-                MIN(received) AS oldest, MAX(received) AS newest FROM lakewatch_events GROUP BY dataset"
+                "SELECT d.name AS dataset, COUNT(*) AS reports, CAST(SUM(e.body_bytes+4+{id_size}) AS BIGINT) AS raw,
+                MIN(received) AS oldest, MAX(received) AS newest,CAST(SUM(e.body_bytes) AS BIGINT) AS body
+                FROM lakewatch_events e JOIN lakewatch_datasets d ON e.dataset_id=d.id GROUP BY d.name"
             )).fetch_all(&mut *db).await?;
+            let storage=sqlx::query(&format!(
+                "SELECT CAST(COALESCE(SUM({bytes}(payload)),0)+(SELECT COALESCE(SUM({bytes}(payload)),0) FROM lakewatch_hot) AS BIGINT) AS stored,
+                CAST(COALESCE(SUM(CASE WHEN entries>1 THEN entries ELSE 0 END),0) AS BIGINT) AS archived,
+                COUNT(CASE WHEN entries>1 THEN 1 END) AS batches FROM lakewatch_payloads"
+            )).fetch_one(&mut *db).await?;
+            let mut body_bytes = 0i64;
             let mut newest = None;
             let mut totals = std::collections::BTreeMap::new();
             let mut oldest = None;
@@ -385,6 +429,7 @@ async fn admin(
                 let reports: i64 = row.try_get("reports")?;
                 let raw: i64 = row.try_get("raw")?;
                 let first: i64 = row.try_get("oldest")?;
+                body_bytes += row.try_get::<i64, _>("body")?;
                 report_count += reports;
                 report_bytes += raw;
                 oldest = Some(oldest.map_or(first, |t: i64| t.min(first)));
@@ -422,7 +467,8 @@ async fn admin(
             Ok(Ok(json!({
                 "engine":engine,"allocated_bytes":allocated,"cap_bytes":cap.limit,
                 "last_roll_ms":model.last_roll_ms,"rolled_reports":model.rolled_reports,"as_of_ms":now,"newest_ms":newest,"reports":report_count,
-                "report_bytes":report_bytes,"oldest_ms":oldest,"state_bytes":saved,
+                "report_bytes":report_bytes,"body_bytes":body_bytes,"stored_body_bytes":storage.try_get::<i64,_>("stored")?,
+                "archived_reports":storage.try_get::<i64,_>("archived")?,"batches":storage.try_get::<i64,_>("batches")?,"oldest_ms":oldest,"state_bytes":saved,
                 "tables":tables,"policy":policy
             })))
         }
