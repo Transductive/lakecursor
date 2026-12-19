@@ -64,9 +64,9 @@
 <th>Consumers</th>
 <th>Head updated</th></tr></thead>
 <tbody>
-{% for r in data.datasets %}<tr><td><b>{{ r.name }}</b></td>
+{% for r in data.datasets %}<tr><td><button class="open-lineage" data-dataset="{{ r.name }}" data-ref="{{ r.reference }}"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.name }}</button></td>
 <td>{{ self.value(r.format) }}</td>
-<td>{{ r.reference }}</td>
+<td>{{ r.reference }} <small>{{ r.reference_type }}</small></td>
 <td><code>{{ self.value(r.head) }}</code></td>
 <td>{{ r.producers }}</td>
 <td>{{ r.consumers }}</td>

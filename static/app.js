@@ -221,6 +221,7 @@ function chart() {
 }
 
 function indicate(error = false) {
+  if (!$("#live")) return;
   $("#live span").textContent = error ? "Offline" : live ? "Live" : "Paused";
   $("#live").title = live
     ? "Pause automatic refresh"
@@ -267,23 +268,28 @@ async function refresh() {
     }
   }
 }
-$("#live").onclick = () => {
-  live = !live;
-  sessionStorage.setItem("paused", String(!live));
-  indicate();
-  if (live) refresh();
-};
-$("#refresh").onclick = refresh;
-setInterval(() => {
-  if (
-    live &&
-    !document.hidden &&
-    !$(
-      "dialog[open], .graph:hover, #panels :focus-visible, tbody :focus-visible",
+if ($("#live")) {
+  $("#live").onclick = () => {
+    live = !live;
+    sessionStorage.setItem("paused", String(!live));
+    indicate();
+    if (live) refresh();
+  };
+  $("#refresh").onclick = refresh;
+  setInterval(() => {
+    if (
+      live &&
+      !document.hidden &&
+      !$(
+        "dialog[open], .graph:hover, #panels :focus-visible, tbody :focus-visible",
+      )
     )
-  )
-    refresh();
-}, 10000);
-indicate();
+      refresh();
+  }, 10000);
+  indicate();
+} else {
+  $("#refresh").onclick = () => location.reload();
+  document.addEventListener("lineage-updated", refresh);
+}
 chart();
 showRows();

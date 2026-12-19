@@ -38,6 +38,7 @@ struct ReaderRow {
 }
 #[derive(Serialize)]
 struct DatasetRow {
+    reference_type: &'static str,
     name: String,
     format: String,
     reference: String,
@@ -90,6 +91,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
             datasets.push(DatasetRow {
+                reference_type: if b.tag { "tag" } else { "branch" },
                 name: dataset.clone(),
                 format: d.format.clone(),
                 reference: reference.clone(),
@@ -241,7 +243,7 @@ fn clock(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-fn grouped(n: i64) -> String {
+pub(crate) fn grouped(n: i64) -> String {
     let raw = n.to_string();
     let mut text = String::new();
     for (i, c) in raw.chars().enumerate() {
@@ -254,7 +256,7 @@ fn grouped(n: i64) -> String {
 }
 
 // SI units, rounded to three significant digits, with promotion at unit boundaries.
-fn format_bytes(n: Option<i64>) -> String {
+pub(crate) fn format_bytes(n: Option<i64>) -> String {
     let Some(bytes) = n else { return "—".into() };
     let units = ["B", "kB", "MB", "GB", "TB", "PB", "EB"];
     let mut size = bytes as f64;
@@ -309,6 +311,7 @@ fn format_duration(ms: Option<i64>) -> String {
 struct Dashboard {
     data: Overview,
     events: Vec<Event>,
+    names: Vec<String>,
     chart: Chart,
     max_bytes: Option<i64>,
     demo: bool,
@@ -376,6 +379,11 @@ pub async fn page(
     } else {
         vec![]
     };
+    let names = if page == "datasets" {
+        model.datasets.keys().cloned().collect()
+    } else {
+        vec![]
+    };
     drop(model);
     // Keep the JSON API in name order. Render the biggest known backlogs first.
     data.consumers
@@ -383,6 +391,7 @@ pub async fn page(
     let max_bytes = data.consumers.first().and_then(|r| r.lag.bytes);
     let chart = Chart::new(&data);
     let view = Dashboard {
+        names,
         data,
         events,
         chart,

@@ -38,6 +38,7 @@ const JOBS: [(&str, &str, usize, usize); 12] = [
 struct Simulation {
     seq: [usize; 6],
     id: u64,
+    last_fork: [usize; 6],
 }
 fn revision(i: usize, n: usize) -> String {
     format!(
@@ -63,7 +64,7 @@ impl Simulation {
         for (i, writer) in WRITERS.iter().enumerate() {
             let wave = (slot as f64 / 17.).sin() * 0.14 + (slot as f64 / 6.).cos() * 0.12;
             let x = ((slot * 397 + i as i64 * 313 + slot / 6 * 97) % 1009) as f64 / 1009.;
-            let commit = self.seq[i] == 0 || x < 0.41 + wave;
+            let commit = self.seq[i] == 0 || x < 0.41 + wave || (t >= start && i == 1);
             let n = self.seq[i];
             if commit {
                 self.seq[i] += 1;
@@ -96,6 +97,47 @@ impl Simulation {
                     Event {
                         kind: HEARTBEAT.into(),
                         producer: writer.to_string(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            }
+            // The demo's QA branch periodically rebases onto a recent main
+            // snapshot. Report the actual edges and a separate release tag.
+            let head = self.seq[i];
+            if t >= start && head >= 5 && head >= self.last_fork[i] + 3 {
+                self.last_fork[i] = head;
+                let mut parent = revision(i, head - 2);
+                for step in 1..=2 {
+                    let id = format!("{}", 9_100_000_000u64 + head as u64 * 10 + step);
+                    self.send(
+                        store,
+                        i,
+                        t,
+                        Event {
+                            kind: COMMIT.into(),
+                            reference: "qa".into(),
+                            producer: "qa-replay".into(),
+                            revision: id.clone(),
+                            parent,
+                            records: Some(104_000 * step as i64),
+                            bytes: Some(37_500_000 * step as i64),
+                            files: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+                    parent = id;
+                }
+                self.send(
+                    store,
+                    i,
+                    t,
+                    Event {
+                        kind: UPDATE.into(),
+                        reference: "release".into(),
+                        reference_type: "tag".into(),
+                        revision: revision(i, head - 1),
                         ..Default::default()
                     },
                 )
@@ -163,7 +205,7 @@ pub async fn start(store: Store) -> anyhow::Result<()> {
     }
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(10)).await;
+            tokio::time::sleep(Duration::from_secs(6)).await;
             if let Err(e) = sim.tick(&store, Utc::now().timestamp_millis(), start).await {
                 eprintln!("{e}");
                 break;

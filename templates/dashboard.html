@@ -6,6 +6,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
+{% if page=="datasets" %}
+<link rel="stylesheet" href="/lineage.css">
+<script type="module" src="/lineage.js"></script>
+{% endif %}
 </head>
 <body>
 {% include "icons.html" %}
@@ -23,7 +27,7 @@
 <a href="/?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a></nav>
 <div class="tools">
 {% if demo %}<span class="demo" title="Isolated simulated traffic">Demo</span>{% endif %}
-<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>
+{% if page!="datasets" %}<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>{% endif %}
 <button id="refresh" title="Refresh now" aria-label="Refresh now"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
 <button id="theme" title="Toggle theme" aria-label="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
 </div>
@@ -39,6 +43,7 @@
 {% include "overview.html" %}
 {% endif %}
 </div>
+{% if page=="datasets" %}{% include "lineage.html" %}{% endif %}
 {% include "table.html" %}
 {% if page=="overview" %}
 {% include "activity_chart.html" %}

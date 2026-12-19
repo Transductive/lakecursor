@@ -26,6 +26,8 @@ message Event {
   optional int64 records = 16;
   optional int64 bytes = 17;
   optional int64 files = 18;
+  string reference_type = 19; // "branch" or "tag" on reference.updated
+  string revision_type = 20; // optional display name, e.g. "snapshot" or "manifest"
 }
 
 message Receipt {

@@ -1,6 +1,6 @@
 use crate::protocol::Event;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub const COMMIT: &str = "revision.committed";
 pub const OBSERVE: &str = "revision.observed";
@@ -29,6 +29,7 @@ impl Event {
             &self.parent,
             &self.current,
             &self.next,
+            &self.revision_type,
         ] {
             if s.len() > 256 || s.trim() != s || s.chars().any(char::is_control) {
                 return Err(
@@ -44,6 +45,14 @@ impl Event {
             .is_some_and(|t| t <= 0 || t > now + 30_000)
         {
             return Err("invalid timestamp_ms or clock more than 30s ahead");
+        }
+        if !self.reference_type.is_empty()
+            && (self.kind != UPDATE || !matches!(self.reference_type.as_str(), "branch" | "tag"))
+        {
+            return Err("reference_type must be branch or tag on reference.updated");
+        }
+        if !self.revision_type.is_empty() && !matches!(self.kind.as_str(), COMMIT | OBSERVE) {
+            return Err("revision_type belongs to a revision event");
         }
         let producer = !self.producer.is_empty();
         let consumer = !self.consumer.is_empty();
@@ -97,11 +106,14 @@ pub struct Model {
 #[derive(Default)]
 pub struct Dataset {
     pub format: String,
+    // Indexed by event time, then first-seen order. Placeholders are not reports.
+    pub(crate) timeline: BTreeSet<(i64, usize, String)>,
     pub revisions: HashMap<String, Revision>,
     pub refs: BTreeMap<String, Branch>,
 }
 #[derive(Default)]
 pub struct Branch {
+    pub tag: bool,
     pub head: String,
     pub updated: i64,
     pub readers: BTreeMap<(String, String), Reader>,
@@ -120,10 +132,15 @@ pub struct Reader {
 }
 #[derive(Default)]
 pub struct Revision {
-    parent: String,
-    root: bool,
-    timestamp: Option<i64>,
-    counts: [Option<i64>; 3],
+    pub(crate) parent: String,
+    pub(crate) root: bool,
+    pub(crate) timestamp: Option<i64>,
+    pub(crate) counts: [Option<i64>; 3],
+    pub(crate) observed: Option<i64>,
+    pub(crate) ordinal: usize,
+    pub(crate) producer: String,
+    pub(crate) kind: String,
+    pub(crate) children: usize,
 }
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Lag {
@@ -186,10 +203,26 @@ impl Dataset {
         if !self.format.is_empty() && !e.format.is_empty() && self.format != e.format {
             return Err("dataset format conflicts with previous reports");
         }
+        if let Some(reference) = self.refs.get(&e.reference)
+            && reference.updated > 0
+        {
+            if e.kind == COMMIT && reference.tag {
+                return Err("commits cannot advance a tag");
+            }
+            if e.kind == UPDATE
+                && !e.reference_type.is_empty()
+                && reference.tag != (e.reference_type == "tag")
+            {
+                return Err("reference type conflicts with previous reports");
+            }
+        }
         if !matches!(e.kind.as_str(), COMMIT | OBSERVE) {
             return Ok(());
         }
         if let Some(old) = self.revisions.get(&e.revision) {
+            if !old.kind.is_empty() && !e.revision_type.is_empty() && old.kind != e.revision_type {
+                return Err("conflicting revision type");
+            }
             if (!old.parent.is_empty()
                 && (e.root || (!e.parent.is_empty() && old.parent != e.parent)))
                 || (old.root && !e.parent.is_empty())
@@ -236,10 +269,27 @@ impl Model {
             d.format.clone_from(&e.format);
         }
         if matches!(e.kind.as_str(), COMMIT | OBSERVE) {
-            if !e.parent.is_empty() {
-                d.revisions.entry(e.parent.clone()).or_default();
+            if !e.parent.is_empty()
+                && d.revisions
+                    .get(&e.revision)
+                    .is_none_or(|r| r.parent.is_empty())
+            {
+                d.revisions.entry(e.parent.clone()).or_default().children += 1;
             }
             let rev = d.revisions.entry(e.revision.clone()).or_default();
+            if let Some(previous) = rev.timestamp.or(rev.observed) {
+                d.timeline
+                    .remove(&(previous, rev.ordinal, e.revision.clone()));
+            } else {
+                rev.ordinal = d.timeline.len();
+            }
+            rev.observed = Some(rev.observed.map_or(t, |old| old.min(t)));
+            if !e.revision_type.is_empty() {
+                rev.kind.clone_from(&e.revision_type);
+            }
+            if !e.producer.is_empty() && (rev.producer.is_empty() || e.kind == COMMIT) {
+                rev.producer.clone_from(&e.producer);
+            }
             if !e.parent.is_empty() {
                 rev.parent.clone_from(&e.parent);
             }
@@ -247,6 +297,11 @@ impl Model {
             if e.kind == COMMIT {
                 rev.timestamp = Some(rev.timestamp.map_or(t, |old| old.min(t)));
             }
+            d.timeline.insert((
+                rev.timestamp.or(rev.observed).unwrap_or(t),
+                rev.ordinal,
+                e.revision.clone(),
+            ));
             for (x, n) in rev.counts.iter_mut().zip([e.records, e.bytes, e.files]) {
                 *x = x.or(n);
             }
@@ -259,6 +314,9 @@ impl Model {
                 } else if reader.behind_since == 0 {
                     reader.behind_since = t;
                 }
+            }
+            if !e.reference_type.is_empty() {
+                b.tag = e.reference_type == "tag";
             }
             b.head.clone_from(&e.revision);
             b.updated = t;

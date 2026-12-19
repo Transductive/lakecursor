@@ -62,6 +62,25 @@ pub fn router(app: App) -> Router {
         )
         .route("/api/v1/events", post(report).get(web::events))
         .route("/api/v1/overview", get(web::overview))
+        .route("/api/v1/lineage", get(crate::lineage::get))
+        .route(
+            "/lineage.js",
+            get(async || {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../static/lineage.js"),
+                )
+            }),
+        )
+        .route(
+            "/lineage.css",
+            get(async || {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("../static/lineage.css"),
+                )
+            }),
+        )
         .route(
             "/lakewatch.proto",
             get(async || include_str!("../proto/lakewatch.proto")),

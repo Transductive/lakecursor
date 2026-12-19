@@ -388,3 +388,128 @@ async fn dashboard_ranks_unrounded_bytes_and_distinguishes_missing_counts() {
     assert_eq!(api["consumers"][3]["lag"]["bytes"], 1_230_000_001);
     assert!(api["consumers"][0]["lag"]["bytes"].is_null());
 }
+
+async fn lineage(s: &Store) -> Value {
+    serde_json::from_str(&get(s, "/api/v1/lineage?dataset=sales.orders").await).unwrap()
+}
+
+#[tokio::test]
+async fn lineage_tracks_verified_edges_tags_and_pointer_changes_only() {
+    let s = memory().await;
+    s.report(Event {
+        format: "Iceberg".into(),
+        root: true,
+        ..commit("1", "base", "")
+    })
+    .await
+    .unwrap();
+    s.report(commit("2", "843", "base")).await.unwrap();
+    s.report(Event {
+        reference: "qa".into(),
+        ..commit("3", "77", "base")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        parent: "base".into(),
+        ..event("4", "revision.observed", "77")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        reference: "release".into(),
+        reference_type: "tag".into(),
+        ..event("5", "reference.updated", "base")
+    })
+    .await
+    .unwrap();
+    let bad = Event {
+        reference: "release".into(),
+        ..commit("tag-commit", "new", "base")
+    };
+    assert!(matches!(s.report(bad).await, Err(Error::Conflict(_))));
+    s.report(checkpoint("6", "base")).await.unwrap();
+    s.report(Event {
+        consumer: "reader".into(),
+        current: "843".into(),
+        next: "pending".into(),
+        ..event("7", "consumer.progress", "")
+    })
+    .await
+    .unwrap();
+    let before = lineage(&s).await;
+    assert_eq!(before["total"], 3);
+    let root = before["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "base")
+        .unwrap();
+    assert_eq!(root["children"], 2);
+    assert_eq!(root["kind"], "snapshot");
+    assert_eq!(
+        before["references"][2],
+        json!({"kind":"tag","head":"base","name":"release"})
+    );
+    assert_eq!(before["references"][1]["head"], "77");
+    let reader = &before["consumers"][0];
+    assert_eq!(reader["checkpoint"], "base");
+    assert_eq!(reader["current"], "843");
+    assert_eq!(reader["next"], "pending");
+    for name in ["reader", "only-heartbeats"] {
+        s.report(Event {
+            consumer: name.into(),
+            ..event(name, "heartbeat", "")
+        })
+        .await
+        .unwrap();
+    }
+    let after = lineage(&s).await;
+    assert_eq!(after["consumers"], before["consumers"]);
+    assert_eq!(after["revisions"], before["revisions"]);
+    s.report(checkpoint("8", "843")).await.unwrap();
+    let moved = lineage(&s).await;
+    assert_eq!(moved["consumers"][0]["checkpoint"], "843");
+    assert_eq!(moved["consumers"][0]["current"], "");
+}
+
+#[tokio::test]
+async fn revision_window_uses_event_time_and_counts_unique_reported_nodes() {
+    let s = memory().await;
+    let t = Utc::now().timestamp_millis() - 10_000;
+    for i in (1..=105).rev() {
+        s.report(Event {
+            timestamp_ms: Some(t + i),
+            revision_type: "manifest".into(),
+            ..commit(
+                &format!("e-{i}"),
+                &format!("r-{i}"),
+                &format!("r-{}", i - 1),
+            )
+        })
+        .await
+        .unwrap();
+    }
+    s.report(event("repeat", "revision.observed", "r-1"))
+        .await
+        .unwrap();
+    let data = lineage(&s).await;
+    assert_eq!(data["total"], 105);
+    assert_eq!(data["revisions"].as_array().unwrap().len(), 100);
+    assert_eq!(data["revisions"][0]["id"], "r-105");
+    assert_eq!(data["revisions"][99]["parent"], "r-5");
+    assert_eq!(data["revisions"][99]["kind"], "manifest");
+    let small: Value =
+        serde_json::from_str(&get(&s, "/api/v1/lineage?dataset=sales.orders&limit=10").await)
+            .unwrap();
+    assert_eq!(small["revisions"].as_array().unwrap().len(), 10);
+    for n in [0, 501] {
+        let req = Request::get(format!("/api/v1/lineage?dataset=sales.orders&limit={n}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(api(s.clone()).oneshot(req).await.unwrap().status(), 400);
+    }
+    let html = get(&s, "/?page=datasets").await;
+    assert!(html.contains("Go live") && html.contains("Last 100"));
+    assert!(!html.contains("id=\"live\""));
+}
