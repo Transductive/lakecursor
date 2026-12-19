@@ -24,6 +24,8 @@ pub struct Options {
 
 #[derive(Serialize)]
 struct ReaderRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spark_batch: Option<crate::protocol::SparkBatch>,
     split_progress: Option<crate::protocol::SplitProgress>,
     name: String,
     instance: String,
@@ -50,6 +52,17 @@ struct ReaderRow {
     last_throughput_bps: Option<i64>,
     duration_ms: Option<i64>,
     pace: crate::pace::Pace,
+}
+impl ReaderRow {
+    fn has_pace(&self) -> bool {
+        self.pace.advanced_bps.is_some()
+            || self.pace.incoming_bps.is_some()
+            || self.pace.catch_up_ms.is_some()
+            || self.last_throughput_bps.is_some()
+            || self.duration_ms.is_some()
+            || self.processed_bytes.is_some()
+            || self.processed_records.is_some()
+    }
 }
 #[derive(Serialize)]
 struct DatasetRow {
@@ -157,6 +170,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     }
                 };
                 consumers.push(ReaderRow {
+                    spark_batch: r.spark_batch.clone(),
                     split_progress: r.split_progress.clone(),
                     name: name.clone(),
                     instance: instance.clone(),
@@ -381,6 +395,15 @@ impl Dashboard {
     }
     fn metric(&self, n: Option<i64>) -> String {
         n.map(grouped).unwrap_or_else(|| "—".into())
+    }
+    fn rows_per_second(&self, n: f64) -> String {
+        if n >= 1000.0 {
+            format!("{} rows/s", grouped(n.round() as i64))
+        } else if n > 0.0 && n < 0.01 {
+            "<0.01 rows/s".to_owned()
+        } else {
+            format!("{n:.2} rows/s")
+        }
     }
     fn bytes(&self, n: Option<i64>) -> String {
         format_bytes(n)

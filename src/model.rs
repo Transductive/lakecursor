@@ -115,6 +115,35 @@ impl Event {
         if self.kind != PROGRESS && (!self.current.is_empty() || !self.next.is_empty()) {
             return Err("current and next belong to consumer.progress");
         }
+        if let Some(p) = &self.spark_batch {
+            let matches_position = match self.kind.as_str() {
+                PROGRESS => {
+                    p.revision == self.current && p.added_files.is_none_or(|n| p.file_position < n)
+                }
+                PROCESSED => {
+                    p.revision == self.revision
+                        && p.added_files == Some(p.file_position)
+                        && p.file_position > 0
+                }
+                _ => false,
+            };
+            if self.engine != "Spark"
+                || self.split_progress.is_some()
+                || !matches_position
+                || p.batch_id < 0
+                || p.file_position < 0
+                || [p.input_rows, p.duration_ms]
+                    .into_iter()
+                    .flatten()
+                    .any(|n| n < 0)
+                || [p.input_rows_per_second, p.processed_rows_per_second]
+                    .into_iter()
+                    .flatten()
+                    .any(|n| !n.is_finite() || n < 0.0)
+            {
+                return Err("invalid Spark batch or Iceberg file position");
+            }
+        }
         if let Some(p) = &self.split_progress {
             let valid = match self.kind.as_str() {
                 PROCESSED => p.revision == self.revision && p.finished == p.total,
@@ -122,7 +151,8 @@ impl Event {
                 _ => false,
             };
             let mut ids = BTreeSet::new();
-            if !valid
+            if self.engine == "Spark"
+                || !valid
                 || p.workers.len() > 1024
                 || p.workers.iter().any(|w| {
                     !ids.insert(w.subtask)
@@ -203,6 +233,8 @@ pub struct Branch {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spark_batch: Option<crate::protocol::SparkBatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_started_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -554,6 +586,7 @@ impl Model {
             }
             r.seen = r.seen.max(t);
             if e.kind == PROGRESS && t >= r.progress && t >= r.position_ms() {
+                r.spark_batch.clone_from(&e.spark_batch);
                 r.split_progress.clone_from(&e.split_progress);
                 r.progress = t;
                 r.current.clone_from(&e.current);
@@ -617,6 +650,7 @@ impl Model {
                     r.processed_at = t;
                 }
                 if t >= r.progress {
+                    r.spark_batch.clone_from(&e.spark_batch);
                     r.split_progress.clone_from(&e.split_progress);
                     r.current.clear();
                     r.next.clear();
@@ -625,6 +659,12 @@ impl Model {
             if e.kind == CHECKPOINT && t >= r.completed {
                 r.completed = t;
                 r.checkpoint.clone_from(&e.revision);
+            }
+            // A stable reader name can move to a different engine.
+            if r.engine == "Spark" {
+                r.split_progress = None;
+            } else {
+                r.spark_batch = None;
             }
         }
         let cutoff = received / MINUTE - 1440;

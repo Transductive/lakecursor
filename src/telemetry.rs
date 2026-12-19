@@ -82,6 +82,44 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                 );
                 let pace = d.pace(b, r, &lag, now);
                 let seconds = |ms: i64| Value::AsDouble(ms.max(0) as f64 / 1000.);
+                if let Some(batch) = &r.spark_batch {
+                    emit(
+                        "spark.batch.input.rows",
+                        "{row}",
+                        batch.input_rows.map(Value::AsInt),
+                        None,
+                    );
+                    emit(
+                        "spark.batch.duration",
+                        "s",
+                        batch.duration_ms.map(seconds),
+                        None,
+                    );
+                    emit(
+                        "spark.batch.input.rate",
+                        "{row}/s",
+                        batch.input_rows_per_second.map(Value::AsDouble),
+                        None,
+                    );
+                    emit(
+                        "spark.batch.processed.rate",
+                        "{row}/s",
+                        batch.processed_rows_per_second.map(Value::AsDouble),
+                        None,
+                    );
+                    emit(
+                        "spark.batch.file.position",
+                        "{file}",
+                        Some(Value::AsInt(batch.file_position)),
+                        None,
+                    );
+                    emit(
+                        "spark.batch.files",
+                        "{file}",
+                        batch.added_files.map(Value::AsInt),
+                        None,
+                    );
+                }
                 emit("lag.bytes", "By", lag.bytes.map(Value::AsInt), None);
                 emit(
                     "lag.records",
@@ -290,6 +328,46 @@ mod tests {
                 Some((m.name.clone(), g.data_points[0].value?))
             })
             .collect()
+    }
+
+    #[test]
+    fn spark_gauges_require_a_reported_value() {
+        let mut model = Model::default();
+        let mut event = Event {
+            kind: PROCESSED.into(),
+            dataset: "orders".into(),
+            reference: "main".into(),
+            consumer: "reader".into(),
+            engine: "Flink".into(),
+            revision: "1".into(),
+            ..Default::default()
+        };
+        model.apply(event.clone(), 100);
+        assert!(
+            !gauges(&model, true)
+                .keys()
+                .any(|key| key.contains("spark."))
+        );
+        event.engine = "Spark".into();
+        event.spark_batch = Some(crate::protocol::SparkBatch {
+            revision: "1".into(),
+            file_position: 2,
+            added_files: Some(2),
+            input_rows: Some(0),
+            duration_ms: Some(125),
+            ..Default::default()
+        });
+        model.apply(event, 200);
+        let values = gauges(&model, true);
+        assert_eq!(
+            values["lakewatch.reader.spark.batch.input.rows"],
+            Value::AsInt(0)
+        );
+        assert_eq!(
+            values["lakewatch.reader.spark.batch.duration"],
+            Value::AsDouble(0.125)
+        );
+        assert!(!values.contains_key("lakewatch.reader.spark.batch.processed.rate"));
     }
 
     #[test]

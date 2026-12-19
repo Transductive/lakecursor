@@ -587,8 +587,8 @@ function start() {
           c.processed,
           true,
         ],
-        ["In flight", c.current, true],
-        ["Expected next", c.next, true],
+        ["In flight", c.current || null, true],
+        ["Expected next", c.next || null, true],
         ["Processing lag", c.history_evicted ? "Unknown" : c.byte_lag],
         [
           "Head seen",
@@ -616,6 +616,28 @@ function start() {
           c.revisions_behind?.toLocaleString("en-US") ?? "—",
         ],
       ]);
+      if (c.spark_batch) {
+        const b = c.spark_batch;
+        const batch = section("Spark micro-batch", b.batch_id);
+        const rate = (n) =>
+          n == null
+            ? null
+            : n.toLocaleString("en-US", { maximumSignificantDigits: 4 }) + " rows/s";
+        facts(batch, [
+          ["End snapshot", b.revision, true],
+          [
+            "File position",
+            b.file_position + (b.added_files == null ? "" : " of " + b.added_files),
+          ],
+          ["Input rows", b.input_rows?.toLocaleString("en-US")],
+          [
+            "Trigger duration",
+            b.duration_ms == null ? null : b.duration_ms.toLocaleString("en-US") + " ms",
+          ],
+          ["Input rate", rate(b.input_rows_per_second)],
+          ["Processing rate", rate(b.processed_rows_per_second)],
+        ]);
+      }
       if (c.split_progress) {
         const p = c.split_progress;
         const workers = section(

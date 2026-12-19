@@ -1,7 +1,19 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = tonic_prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    tonic_prost_build::configure()
+    let mut builder = tonic_prost_build::configure();
+    for field in [
+        "Event.spark_batch",
+        "SparkBatch.added_files",
+        "SparkBatch.input_rows",
+        "SparkBatch.duration_ms",
+        "SparkBatch.input_rows_per_second",
+        "SparkBatch.processed_rows_per_second",
+    ] {
+        builder =
+            builder.field_attribute(field, "#[serde(skip_serializing_if = \"Option::is_none\")]");
+    }
+    builder
         .message_attribute(".", "#[derive(serde::Serialize, serde::Deserialize)]")
         .message_attribute("Event", "#[serde(default, deny_unknown_fields)]")
         .field_attribute("Event.kind", "#[serde(rename = \"type\")]")

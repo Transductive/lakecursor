@@ -1,5 +1,6 @@
 /target/
 /flink/target/
+/spark/target/
 *.db
 *.db-*
 *.sqlite*

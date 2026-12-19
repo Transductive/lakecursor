@@ -39,7 +39,8 @@
 {% else %}<span class="engine"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg></span>{% endif %}
 
 <span class="job">{{ r.name }}{% if r.checkpoint_expired %}<small class="expired-note">Checkpoint expired</small>{% else if !r.replay_until.is_empty() %}<small class="replay-note">Replaying</small>{% endif %}{% if !r.instance.is_empty() %}<small>{{ r.instance }}</small>{% endif %}
-{% if let Some(p)=r.split_progress %}<small>{% if !p.workers.is_empty() %}{{ p.workers.len() }} workers · {% endif %}{{ p.finished }}/{{ p.total }} splits</small>{% endif %}</span>
+{% if let Some(p)=r.split_progress %}<small>{% if !p.workers.is_empty() %}{{ p.workers.len() }} workers · {% endif %}{{ p.finished }}/{{ p.total }} splits</small>{% endif %}
+{% if let Some(p)=r.spark_batch %}<small>Batch {{ p.batch_id }} · {{ p.file_position }}{% if let Some(n)=p.added_files %}/{{ n }}{% endif %} files</small>{% endif %}</span>
 </button>
 {% include "reader_detail.html" %}
 </td>

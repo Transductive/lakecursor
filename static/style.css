@@ -1062,6 +1062,10 @@ dd {
 .worker-detail {
   grid-column: 1/-1;
 }
+.spark-detail {
+  grid-column: 1/-1;
+  max-width: 420px;
+}
 .worker-detail span {
   font-size: 12px;
   font-weight: 500;

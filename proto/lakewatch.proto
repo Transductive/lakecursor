@@ -40,6 +40,20 @@ message Event {
   optional SplitProgress split_progress = 27;
   // Stable for one reader execution, including its metadata observations.
   optional int64 run_started_ms = 28;
+  optional SparkBatch spark_batch = 29;
+}
+
+// A successful Structured Streaming micro-batch. File position is the
+// exclusive end offset within revision. Row counts cover the whole batch.
+message SparkBatch {
+  int64 batch_id = 1;
+  string revision = 2;
+  int64 file_position = 3;
+  optional int64 added_files = 4;
+  optional int64 input_rows = 5;
+  optional int64 duration_ms = 6;
+  optional double input_rows_per_second = 7;
+  optional double processed_rows_per_second = 8;
 }
 
 message SplitProgress {

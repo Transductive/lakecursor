@@ -30,6 +30,26 @@ services:
       LAKEWATCH_EVICTION_POLICY: ${LAKEWATCH_DEMO_EVICTION_POLICY:-${LAKEWATCH_EVICTION_POLICY:-OLDEST_FIRST}}
       LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
 
+  spark-smoke:
+    profiles: [smoke]
+    image: maven:3.9-eclipse-temurin-17
+    depends_on: [lakewatch]
+    working_dir: /work
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+    volumes:
+      - ./spark/pom.xml:/work/pom.xml:ro
+      - ./spark/src:/work/src:ro
+      - spark-maven:/root/.m2
+    command:
+      - mvn
+      - -B
+      - -ntp
+      - -Psmoke
+      - -Dlakewatch.url=http://lakewatch:7878
+      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
+      - verify
+
   flink-smoke:
     profiles: [smoke]
     image: maven:3.9-eclipse-temurin-17
@@ -51,5 +71,6 @@ services:
       - verify
 
 volumes:
+  spark-maven:
   flink-maven:
   lakewatch-data:

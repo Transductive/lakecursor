@@ -48,6 +48,12 @@ For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgr
 
 With Lakewatch running locally, run `docker compose run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKEWATCH_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](flink/README.md) for the client contract, individual modes and runs up to 20 minutes.
 
+## Watch a Spark reader
+
+The [Spark Structured Streaming add-on](spark/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `docker compose run --rm spark-smoke` against an updated Lakewatch server to exercise plain Spark, a monitored restore and a final restore after removal.
+
+Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
+
 ## Send two reports
 
 Run this PowerShell example against the main service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the processed snapshot.
@@ -229,6 +235,9 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 | `advance.rate`, `incoming.rate`, `catch_up.duration` | Logical bytes/s advanced and added, estimated seconds to head |
 | `processed.age`, `checkpoint.age`, `head.age` | Seconds since processing completion, checkpoint report and head observation |
 | `replaying`, `checkpoint.expiration_confirmed` | 1 when observed, otherwise 0. An unconfirmed expiration does not prove availability. |
+| `spark.batch.input.rows`, `spark.batch.duration` | Reported micro-batch input rows and duration in seconds |
+| `spark.batch.input.rate`, `spark.batch.processed.rate` | Spark input and processing rates in rows per second |
+| `spark.batch.file.position`, `spark.batch.files` | Exclusive file offset and added file count of the ending snapshot |
 
 ## Scope and testing
 
