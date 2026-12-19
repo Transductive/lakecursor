@@ -1,4 +1,5 @@
 use crate::{
+    disk,
     model::{CHECKPOINT, HEARTBEAT, MINUTE, Model, PROGRESS, Reader},
     protocol::Event,
 };
@@ -72,9 +73,9 @@ pub(crate) mod readers {
 }
 
 impl Model {
-    fn trim_history(&mut self, policy: &Policy, now: i64) {
+    fn trim_history(&mut self, policy: &Policy, now: i64, floor: i64) {
         for (name, d) in &mut self.datasets {
-            let cutoff = now - i64::from(policy.days_for(name, "")) * DAY;
+            let cutoff = (now - i64::from(policy.days_for(name, "")) * DAY).max(floor);
             let mut keep = HashSet::new();
             for b in d.refs.values() {
                 keep.insert(b.head.clone());
@@ -125,11 +126,11 @@ impl Model {
 pub(crate) async fn recent(db: &mut AnyConnection, model: &mut Model) -> anyhow::Result<()> {
     model.recent.clear();
     for row in
-        sqlx::query("SELECT received,payload FROM lakewatch_events ORDER BY seq DESC LIMIT 100")
+        sqlx::query("SELECT received,event_id,dataset,payload FROM lakewatch_events ORDER BY seq DESC LIMIT 100")
             .fetch_all(db)
             .await?
     {
-        let mut e: Event = serde_json::from_str(&row.try_get::<String, _>("payload")?)?;
+        let mut e=disk::decode(&row)?;
         e.timestamp_ms.get_or_insert(row.try_get("received")?);
         model.recent.push_back(e);
     }
@@ -185,82 +186,194 @@ pub async fn scan(
     let mut plan = Plan::default();
     let mut seq = 0i64;
     loop {
-        let rows=sqlx::query("SELECT seq,received,payload FROM lakewatch_events WHERE received < $1 AND seq > $2 ORDER BY seq LIMIT 1024").bind(cutoff).bind(seq).fetch_all(&mut *db).await?;
+        let rows=sqlx::query("SELECT seq,received,dataset,event_id,payload FROM lakewatch_events WHERE received < $1 AND seq > $2 ORDER BY seq LIMIT 1024").bind(cutoff).bind(seq).fetch_all(&mut *db).await?;
         if rows.is_empty() {
             break;
         }
         for row in rows {
             seq = row.try_get("seq")?;
             let received: i64 = row.try_get("received")?;
-            let raw: String = row.try_get("payload")?;
-            let e: Event = serde_json::from_str(&raw)?;
+            let e = disk::decode(&row)?;
             let eligible = match filter {
                 Some(f) => f.matches(&e),
                 None => received < now - DAY * i64::from(policy.days_for(&e.dataset, &e.consumer)),
             };
             if eligible {
                 plan.ids.push(seq);
-                plan.bytes += raw.len();
+                plan.bytes +=
+                    e.event_id.len() + e.dataset.len() + row.try_get::<&[u8], _>("payload")?.len();
             }
         }
     }
     Ok(plan)
 }
 
-pub async fn sweep(
-    db: &mut AnyConnection,
-    view: &RwLock<Model>,
-    policy: &Policy,
-    now: i64,
-) -> anyhow::Result<()> {
-    let plan = scan(db, policy, now, None).await?;
-    compact(db, view, plan, Some((policy, now))).await
+/// The writer tracks allocated bytes, including index pages, independently
+/// from the report payload size shown in the table breakdown.
+pub struct Capacity {
+    pub sqlite: bool,
+    pub allocated: i64,
+    pub limit: i64,
+}
+impl Capacity {
+    pub fn new(sqlite: bool, policy: &Policy) -> Self {
+        Self {
+            sqlite,
+            allocated: 0,
+            limit: i64::from(policy.budget_mb) * 1_000_000,
+        }
+    }
+    pub async fn sweep(
+        &mut self,
+        db: &mut AnyConnection,
+        view: &RwLock<Model>,
+        policy: &Policy,
+        now: i64,
+    ) -> anyhow::Result<()> {
+        self.allocated = disk::allocation(db, self.sqlite).await?;
+        let plan = scan(db, policy, now, None).await?;
+        self.compact(db, view, plan, policy, Some(now)).await
+    }
+
+    // Age cleanup, manual cleanup, and size-based rollover share one checkpoint.
+    pub async fn compact(
+        &mut self,
+        db: &mut AnyConnection,
+        view: &RwLock<Model>,
+        plan: Plan,
+        policy: &Policy,
+        sweep: Option<i64>,
+    ) -> anyhow::Result<()> {
+        let mut model = view.read().await.clone();
+        let before: usize = model.datasets.values().map(|d| d.timeline.len()).sum();
+        if let Some(now) = sweep {
+            model.trim_history(policy, now, 0);
+        }
+        if self.allocated <= self.limit
+            && plan.ids.is_empty()
+            && before
+                == model
+                    .datasets
+                    .values()
+                    .map(|d| d.timeline.len())
+                    .sum::<usize>()
+        {
+            return Ok(());
+        }
+        let mut tx = db.begin().await?;
+        for chunk in plan.ids.chunks(500) {
+            let ids = chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            sqlx::query(&format!(
+                "DELETE FROM lakewatch_events WHERE seq IN ({ids})"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        save(&mut tx, &model).await?;
+        let mut allocated = disk::allocation(&mut tx, self.sqlite).await?;
+        if allocated > self.limit {
+            allocated = self
+                .roll(
+                    &mut tx,
+                    &mut model,
+                    policy,
+                    chrono::Utc::now().timestamp_millis(),
+                )
+                .await?;
+        }
+        recent(&mut tx, &mut model).await?;
+        tx.commit().await?;
+        self.allocated = allocated;
+        *view.write().await = model;
+        Ok(())
+    }
+
+    // Run inside the writer's transaction. DELETE alone leaves the physical
+    // high-water mark unchanged in PostgreSQL. Repack only under pressure.
+    pub async fn roll(
+        &self,
+        db: &mut AnyConnection,
+        model: &mut Model,
+        policy: &Policy,
+        now: i64,
+    ) -> anyhow::Result<i64> {
+        sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events")
+            .execute(&mut *db)
+            .await?;
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lakewatch_window")
+            .fetch_one(&mut *db)
+            .await?;
+        let previously_rolled = model.rolled_reports;
+        let mut keep = count;
+        let mut floor = 0;
+        // First recover dead space. If live data still exceeds the cap, cut
+        // an oldest-first batch with ~5% headroom to amortize the rewrite.
+        loop {
+            if self.sqlite {
+                sqlx::query("DELETE FROM lakewatch_events")
+                    .execute(&mut *db)
+                    .await?;
+                sqlx::query("DELETE FROM lakewatch_state")
+                    .execute(&mut *db)
+                    .await?;
+            } else {
+                sqlx::query("TRUNCATE lakewatch_events, lakewatch_state")
+                    .execute(&mut *db)
+                    .await?;
+            }
+            sqlx::query("INSERT INTO lakewatch_events SELECT * FROM
+                (SELECT * FROM lakewatch_window ORDER BY received DESC,seq DESC LIMIT $1) w ORDER BY seq")
+                .bind(keep).execute(&mut *db).await?;
+            if keep < count {
+                let first: i64 =
+                    sqlx::query_scalar("SELECT COALESCE(MIN(received),0) FROM lakewatch_events")
+                        .fetch_one(&mut *db)
+                        .await?;
+                floor = floor.max(first);
+                model.rolled_reports = previously_rolled + (count - keep) as u64;
+                model.last_roll_ms = Some(now);
+            }
+            model.trim_history(policy, now, floor);
+            save(db, model).await?;
+            let bytes = disk::allocation(db, self.sqlite).await?;
+            if bytes <= self.limit {
+                sqlx::query("DROP TABLE lakewatch_window")
+                    .execute(&mut *db)
+                    .await?;
+                return Ok(bytes);
+            }
+            if keep > 1 {
+                let target = self.limit * 95 / 100;
+                keep = ((keep as i128 * target as i128 / bytes as i128) as i64).clamp(1, keep - 1);
+            } else if floor != i64::MAX {
+                // Even a single receipt timestamp can span many revisions.
+                floor = i64::MAX;
+            } else {
+                return Err(CapacityExceeded.into());
+            }
+        }
+    }
 }
 
-// Only the single writer may call this. The state and pruned log change atomically.
-// Store the remaining high watermark because SQLite may reuse a deleted last rowid.
-pub async fn compact(
-    db: &mut AnyConnection,
-    view: &RwLock<Model>,
-    plan: Plan,
-    sweep: Option<(&Policy, i64)>,
-) -> anyhow::Result<()> {
-    let mut model = view.read().await.clone();
-    let before: usize = model.datasets.values().map(|d| d.timeline.len()).sum();
-    if let Some((policy, now)) = sweep {
-        model.trim_history(policy, now);
+#[derive(Debug)]
+pub struct CapacityExceeded;
+impl std::fmt::Display for CapacityExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The storage cap cannot fit the protected reader state. Increase LAKEWATCH_STORAGE_BUDGET_MB.")
     }
-    if plan.ids.is_empty()
-        && before
-            == model
-                .datasets
-                .values()
-                .map(|d| d.timeline.len())
-                .sum::<usize>()
-    {
-        return Ok(());
-    }
-    let state = serde_json::to_string(&model)?;
-    let mut tx = db.begin().await?;
-    for chunk in plan.ids.chunks(500) {
-        // All ids are integers selected directly from this log.
-        let ids = chunk
-            .iter()
-            .map(i64::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        sqlx::query(&format!(
-            "DELETE FROM lakewatch_events WHERE seq IN ({ids})"
-        ))
-        .execute(&mut *tx)
-        .await?;
-    }
+}
+impl std::error::Error for CapacityExceeded {}
+
+// Checkpoint through the last retained sequence. New rows use MAX(seq)+1
+// under the exclusive writer lock, including after clearing the entire log.
+async fn save(db: &mut AnyConnection, model: &Model) -> anyhow::Result<()> {
     sqlx::query("INSERT INTO lakewatch_state (id,watermark,payload) VALUES (1,(SELECT COALESCE(MAX(seq),0) FROM lakewatch_events),$1)
         ON CONFLICT (id) DO UPDATE SET watermark=excluded.watermark,payload=excluded.payload")
-        .bind(state).execute(&mut *tx).await?;
-    recent(&mut tx, &mut model).await?;
-    tx.commit().await?;
-    *view.write().await = model;
+        .bind(disk::pack(model)?).execute(db).await?;
     Ok(())
 }
 
@@ -276,18 +389,8 @@ mod tests {
         assert!(Policy::new(7, r#"{"orders":{"days":0}}"#).is_err());
         sqlx::any::install_default_drivers();
         let mut db = AnyConnection::connect("sqlite::memory:").await.unwrap();
-        sqlx::query(
-            "CREATE TABLE lakewatch_events(seq INTEGER PRIMARY KEY,received BIGINT,payload TEXT)",
-        )
-        .execute(&mut db)
-        .await
-        .unwrap();
-        sqlx::query(
-            "CREATE TABLE lakewatch_state(id INTEGER PRIMARY KEY,watermark BIGINT,payload TEXT)",
-        )
-        .execute(&mut db)
-        .await
-        .unwrap();
+        disk::initialize(&mut db, true).await.unwrap();
+        let mut cap = Capacity::new(true, &policy);
         let now = 20 * DAY;
         let mut model = Model::default();
         for (i, (id, parent, consumer)) in [
@@ -319,16 +422,16 @@ mod tests {
             };
             event.normalize(now).unwrap();
             let received = now - 8 * DAY;
-            sqlx::query("INSERT INTO lakewatch_events(received,payload) VALUES ($1,$2)")
-                .bind(received)
-                .bind(serde_json::to_string(&event).unwrap())
+            let body = disk::encode(&mut event);
+            sqlx::query("INSERT INTO lakewatch_events(received,payload,event_id,dataset) VALUES ($1,$2,$3,$4)")
+                .bind(received).bind(body).bind(&event.event_id).bind(&event.dataset)
                 .execute(&mut db)
                 .await
                 .unwrap();
             model.apply(event, received);
         }
         let view = RwLock::new(model);
-        sweep(&mut db, &view, &policy, now).await.unwrap();
+        cap.sweep(&mut db, &view, &policy, now).await.unwrap();
         {
             let model = view.read().await;
             assert_eq!(model.recent.len(), 1);
@@ -337,13 +440,15 @@ mod tests {
             assert_eq!(d.timeline.len(), 3);
             assert_eq!(d.lag("head", "base").bytes, Some(20));
         }
-        sweep(&mut db, &view, &policy, now + 3 * DAY).await.unwrap();
+        cap.sweep(&mut db, &view, &policy, now + 3 * DAY)
+            .await
+            .unwrap();
         assert!(view.read().await.recent.is_empty());
-        let payload: String = sqlx::query_scalar("SELECT payload FROM lakewatch_state")
+        let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM lakewatch_state")
             .fetch_one(&mut db)
             .await
             .unwrap();
-        let restored: Model = serde_json::from_str(&payload).unwrap();
+        let restored = disk::unpack(&payload).unwrap();
         assert_eq!(
             restored.datasets["orders"].refs["main"].readers
                 [&("quiet".to_string(), "".to_string())]

@@ -24,6 +24,10 @@ impl IntoResponse for Error {
         let (code, message) = match self {
             Error::Invalid(s) => (StatusCode::BAD_REQUEST, s),
             Error::Conflict(s) => (StatusCode::CONFLICT, s),
+            Error::Full => (
+                StatusCode::INSUFFICIENT_STORAGE,
+                "storage cap cannot fit protected reader state",
+            ),
             Error::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "event log unavailable"),
         };
         (code, Json(serde_json::json!({"error":message}))).into_response()
@@ -43,6 +47,9 @@ impl Ingestion for Store {
             .map_err(|err| match err {
                 Error::Invalid(s) => Status::invalid_argument(s),
                 Error::Conflict(s) => Status::already_exists(s),
+                Error::Full => {
+                    Status::resource_exhausted("storage cap cannot fit protected reader state")
+                }
                 Error::Unavailable => Status::unavailable("event log unavailable"),
             })
     }

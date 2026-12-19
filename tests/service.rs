@@ -731,3 +731,152 @@ async fn metrics_arrive_over_otlp_grpc() {
     assert!(sum.is_monotonic);
     task.abort();
 }
+
+async fn pressure(url: &str) {
+    use lakewatch::retention::Policy;
+    use sqlx::{AnyConnection, Connection};
+    // Start from the previous release's schema with an already saved projection
+    // and one report newer than its watermark.
+    sqlx::any::install_default_drivers();
+    let mut db = AnyConnection::connect(url).await.unwrap();
+    sqlx::query("CREATE TABLE lakewatch_events(seq BIGINT PRIMARY KEY,event_id TEXT UNIQUE NOT NULL,received BIGINT NOT NULL,payload TEXT NOT NULL)").execute(&mut db).await.unwrap();
+    sqlx::query("CREATE TABLE lakewatch_state(id INTEGER PRIMARY KEY,watermark BIGINT NOT NULL,payload TEXT NOT NULL)").execute(&mut db).await.unwrap();
+    let t = Utc::now().timestamp_millis() - 3600000;
+    let mut head = Event {
+        observed_head: true,
+        bytes: Some(142),
+        parent: "start".into(),
+        ..event("first", "revision.observed", "head")
+    };
+    head.normalize(t).unwrap();
+    let mut model = lakewatch::model::Model::default();
+    model.apply(head, t);
+    sqlx::query("INSERT INTO lakewatch_state VALUES (1,1,$1)")
+        .bind(serde_json::to_string(&model).unwrap())
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let mut quiet = Event {
+        processed_bytes: Some(24),
+        ..checkpoint("second", "start")
+    };
+    quiet.normalize(t).unwrap();
+    sqlx::query("INSERT INTO lakewatch_events VALUES(2,'second',$1,$2)")
+        .bind(t)
+        .bind(serde_json::to_string(&quiet).unwrap())
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+
+    let rules = || {
+        let mut p = Policy::new(7, "{}").unwrap();
+        p.budget_mb = 1;
+        p
+    };
+    let store = Store::open_with_policy(url, rules()).await.unwrap();
+    assert!(store.report(quiet).await.unwrap().duplicate);
+    let stats = |s: Store| async move {
+        serde_json::from_str::<Value>(&get(&s, "/api/v1/storage").await).unwrap()
+    };
+    assert_eq!(stats(store.clone()).await["oldest_ms"], t);
+    let preview = storage_post(
+        &store,
+        "preview",
+        json!({"category":"all","dataset":"","consumer":"","older_than_days":0}),
+        200,
+    )
+    .await;
+    let progress = |n: i64| Event {
+        consumer: "fast".into(),
+        current: format!("{n:0240}"),
+        next: "X".repeat(253),
+        engine: "a".repeat(240),
+        ..event(&format!("report-{n:0210}"), "consumer.progress", "")
+    };
+    for n in 0..1600 {
+        store.report(progress(n)).await.unwrap();
+        if n % 25 == 0 {
+            assert!(
+                stats(store.clone()).await["allocated_bytes"]
+                    .as_i64()
+                    .unwrap()
+                    <= 1_000_000
+            );
+        }
+    }
+    let info = stats(store.clone()).await;
+    eprintln!("storage after pressure: {info}");
+    assert!(info["rolled_reports"].as_u64().unwrap() > 0);
+    assert_eq!(
+        info["reports"].as_u64().unwrap() + info["rolled_reports"].as_u64().unwrap(),
+        1601
+    );
+    assert!(info["oldest_ms"].as_i64().unwrap() > t);
+    assert_eq!(info["oldest_ms"], info["tables"][0]["oldest_ms"]);
+    assert_eq!(info["tables"][0]["newest_ms"], info["newest_ms"]);
+    storage_post(&store, "clear", preview["token"].clone(), 409).await;
+    drop(store);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let store = Store::open_with_policy(url, rules()).await.unwrap();
+    assert!(store.report(progress(1599)).await.unwrap().duplicate);
+    let rows = overview(&store).await;
+    assert_eq!(rows["consumers"][0]["current"], progress(1599).current);
+    assert_eq!(rows["consumers"][1]["checkpoint"], "start");
+    assert_eq!(rows["consumers"][1]["lag"]["bytes"], 142);
+    assert_eq!(rows["consumers"][1]["processed_bytes"], 24);
+    let after = stats(store.clone()).await;
+    assert_eq!(after["rolled_reports"], info["rolled_reports"]);
+    assert!(after["allocated_bytes"].as_i64().unwrap() <= 1_000_000);
+    assert_eq!(after["oldest_ms"], info["oldest_ms"]);
+    if url.starts_with("sqlite:") {
+        assert!(
+            std::fs::metadata(
+                url.trim_start_matches("sqlite://")
+                    .split('?')
+                    .next()
+                    .unwrap()
+            )
+            .unwrap()
+            .len()
+                <= 1_000_000
+        );
+    }
+}
+#[tokio::test]
+async fn sqlite_migration_and_rollover() {
+    let dir = tempfile::tempdir().unwrap();
+    pressure(&format!(
+        "sqlite://{}/cap.db?mode=rwc",
+        dir.path().display()
+    ))
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires an empty disposable PostgreSQL database"]
+async fn postgres_migration_and_rollover() {
+    if let Ok(url) = std::env::var("LAKEWATCH_TEST_CAP_POSTGRES") {
+        assert!(url.starts_with("postgres"));
+        pressure(&url).await;
+    }
+}
+
+#[tokio::test]
+async fn activity_browses_the_retained_log_beyond_the_recent_window() {
+    let store = memory().await;
+    for n in 1..=105 {
+        store
+            .report(checkpoint(&format!("event-{n}"), &format!("snap-{n:03}")))
+            .await
+            .unwrap();
+    }
+    let latest = get(&store, "/?page=activity").await;
+    assert!(latest.contains("snap-105") && !latest.contains("snap-001"));
+    let oldest = get(&store, "/?page=activity&oldest=true").await;
+    assert!(oldest.contains("snap-001") && !oldest.contains("snap-105"));
+    assert!(oldest.contains("cursor=100"));
+    let last = get(&store, "/?page=activity&oldest=true&cursor=100").await;
+    assert!(last.contains("snap-101") && !last.contains("snap-100"));
+    assert!(!last.contains("Newer reports"));
+}

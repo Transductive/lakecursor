@@ -133,6 +133,10 @@ pub struct Model {
     #[serde(skip)]
     pub recent: VecDeque<Event>,
     pub minutes: BTreeMap<i64, [u64; 2]>,
+    #[serde(default)]
+    pub rolled_reports: u64,
+    #[serde(default)]
+    pub last_roll_ms: Option<i64>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Dataset {

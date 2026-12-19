@@ -18,6 +18,8 @@ use std::collections::BTreeSet;
 pub struct Options {
     page: Option<String>,
     range: Option<u32>,
+    oldest: Option<bool>,
+    cursor: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -333,7 +335,7 @@ fn format_duration(ms: Option<i64>) -> String {
 #[template(path = "dashboard.html")]
 struct Dashboard {
     data: Overview,
-    events: Vec<Event>,
+    history: crate::store::History,
     names: Vec<String>,
     chart: Chart,
     max_bytes: Option<i64>,
@@ -399,18 +401,15 @@ pub async fn page(
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
     };
+    let history = if page == "activity" {
+        app.store
+            .history(opts.oldest.unwrap_or(false), opts.cursor)
+            .await?
+    } else {
+        Default::default()
+    };
     let model = app.store.view.read().await;
     let mut data = snapshot(&model, minutes);
-    let events = if page == "activity" {
-        model
-            .recent
-            .iter()
-            .filter(|e| e.kind != crate::model::HEARTBEAT && e.producer.is_empty())
-            .cloned()
-            .collect()
-    } else {
-        vec![]
-    };
     let names = if page == "datasets" {
         model.datasets.keys().cloned().collect()
     } else {
@@ -425,7 +424,7 @@ pub async fn page(
     let view = Dashboard {
         names,
         data,
-        events,
+        history,
         chart,
         max_bytes,
         demo: app.demo,

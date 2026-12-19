@@ -7,6 +7,18 @@ $("refresh").onclick = () => location.reload();
 const dialog = $("confirm-cleanup");
 const count = (n) => n.toLocaleString("en-US");
 const days = (n) => n + (n === 1 ? " day" : " days");
+function age(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60),
+    h = Math.floor(m / 60),
+    d = Math.floor(h / 24);
+  return d
+    ? d + "d " + (h % 24) + "h"
+    : h
+      ? h + "h " + (m % 60) + "m"
+      : m + "m " + (s % 60) + "s";
+}
 function bytes(n) {
   const i = Math.min(5, Math.floor(Math.log10(Math.max(n, 1)) / 3));
   return (
@@ -26,6 +38,10 @@ async function api(path = "", body) {
         }
       : {}),
   });
+  if (response.status === 507)
+    throw Error(
+      "Protected state cannot fit. Increase the storage cap and try again.",
+    );
   if (!response.ok)
     throw Error(
       response.status === 409
@@ -47,11 +63,10 @@ function options(select, label, items) {
 async function load() {
   const data = await api();
   const demo = $("storage").hasAttribute("data-demo");
-  const ratio = data.allocated_bytes / (data.policy.budget_mb * 1e6);
+  const ratio = data.allocated_bytes / data.cap_bytes;
   $("db-engine").textContent = data.engine + (demo ? " · In memory" : "");
   $("allocated").textContent = bytes(data.allocated_bytes);
-  $("budget").textContent =
-    "of " + bytes(data.policy.budget_mb * 1e6) + " budget";
+  $("budget").textContent = "of " + bytes(data.cap_bytes) + " cap";
   $("percentage").textContent = (ratio * 100).toFixed(1) + "%";
   $("used").style.width = Math.min(100, ratio * 100) + "%";
   $("used").classList.toggle("over", ratio >= 1);
@@ -62,13 +77,26 @@ async function load() {
     (demo
       ? "Temporary demo database. "
       : data.engine === "SQLite"
-        ? "SQLite file including reusable pages. "
-        : "Lakewatch tables and indexes only. ") +
-    "The budget is a guide. Ingestion continues above it.";
-  $("days").textContent = days(data.policy.days);
+        ? "SQLite file. "
+        : "Lakewatch tables and indexes. ") +
+    "At capacity, the oldest reports roll off first. Current reader positions are preserved.";
+  $("days").textContent = days(data.policy.days) + " default";
+  $("window").textContent = data.oldest_ms
+    ? age(data.as_of_ms - data.oldest_ms)
+    : "No reports";
+  $("ago").textContent = data.oldest_ms ? "back" : "";
   $("oldest").textContent = data.oldest_ms
-    ? "Oldest report received " + new Date(data.oldest_ms).toLocaleString()
-    : "No reports stored";
+    ? "Oldest report received " +
+      new Date(data.oldest_ms).toLocaleString() +
+      "."
+    : "History appears when readers start reporting.";
+  $("browse-history").hidden = !data.oldest_ms;
+  $("rollover").textContent = data.last_roll_ms
+    ? count(data.rolled_reports) +
+      " reports removed by the size cap. Last rollover " +
+      new Date(data.last_roll_ms).toLocaleString() +
+      "."
+    : "No reports removed by the size cap. Time limits are checked hourly.";
   options(
     table,
     "All tables",
@@ -93,6 +121,7 @@ async function load() {
       bytes(t.report_bytes),
       count(t.reports),
       count(t.revisions),
+      t.oldest_ms ? new Date(t.oldest_ms).toLocaleString() : "—",
       days(t.days),
       consumers.join("  /  ") || "—",
     ])

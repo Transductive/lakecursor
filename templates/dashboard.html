@@ -40,7 +40,14 @@
 </div></div>
 {% if page=="storage" %}{% include "storage.html" %}{% else %}
 <div id="panels">
-{% if page=="overview" %}
+{% if page=="activity" %}
+<div class="panel history-links">
+<span>{% if history.oldest %}Oldest first{% else %}Newest first{% endif %} · Up to 100 reports per batch</span>
+<a href="/?page=activity">Latest</a>
+<a href="/?page=activity&amp;oldest=true">Oldest</a>
+{% if let Some(cursor)=history.cursor %}<a href="/?page=activity&amp;oldest={{ history.oldest }}&amp;cursor={{ cursor }}">{% if history.oldest %}Newer{% else %}Older{% endif %} reports →</a>{% endif %}
+</div>
+{% else if page=="overview" %}
 {% include "overview.html" %}
 {% endif %}
 </div>

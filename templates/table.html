@@ -1,6 +1,6 @@
 <section class="panel list">
 <div class="section-title">
-<h2>{% if page=="activity" %}Recent reports{% else if page=="datasets" %}Dataset references{% else %}Consumer lag{% endif %}</h2>
+<h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else %}Consumer lag{% endif %}</h2>
 <div class="controls">
 <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {{ page }}…{% endif %}" aria-label="Filter rows"></label>
 {% if page=="overview" || page=="consumers" %}
@@ -71,14 +71,14 @@
 <td>{% if let Some(t)=r.updated_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td></tr>
 {% endfor %}
 {% else %}
-<thead><tr><th>Reported at</th>
+<thead><tr><th>Received</th><th>Reported at</th>
 <th>Event</th>
 <th>Dataset</th>
 <th>Reference</th>
 <th>Reporter</th>
 <th>Revision</th></tr></thead>
 <tbody>
-{% for e in events %}<tr><td>{{ self.timestamp(*e.timestamp_ms) }}</td>
+{% for (received,e) in history.reports %}<tr><td>{{ self.timestamp(Some(**received)) }}</td><td>{{ self.timestamp(*e.timestamp_ms) }}</td>
 <td><code>{{ e.kind }}</code></td>
 <td>{{ e.dataset }}</td>
 <td>{{ e.reference }}</td>

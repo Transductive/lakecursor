@@ -133,7 +133,9 @@ New references default to branches. A tag can move through another explicit refe
 
 ## Retention and storage
 
-Open **Storage** to see Lakewatch's allocated space, raw JSON payload sizes by table, report counts, saved state and effective retention. PostgreSQL usage includes the two Lakewatch tables, their indexes and TOAST. SQLite shows allocated pages in its database file. Neither measurement includes WAL or server-wide free space. A 50 MB budget is a display threshold. It never blocks ingestion or forces early deletion.
+Open **Storage** to see the 50 MB cap, allocated bytes, the actual oldest report per table, and the last size-based rollover. **Activity** lets you start at either end and browse beyond the latest 100 reader reports. The available history uses receipt time. It can contain gaps after selective cleanup and can be shorter than the configured retention period.
+
+The cap covers the two Lakewatch tables and their indexes and TOAST in PostgreSQL, or the dedicated SQLite database file. It is measured in decimal MB. Allow extra space outside this cap for temporary copies during migration or repacking, database journals, WAL, and unrelated database objects. A 50 MB storage setting is not a quota for the whole PostgreSQL server.
 
 Set these environment variables for the persistent service, then restart it. For example, in PowerShell:
 
@@ -145,10 +147,17 @@ docker compose up -d --build lakewatch
 ```
 
 - Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned snapshot metadata follows the table rule.
-- Cleanup runs on startup and hourly. The writer saves a recovery snapshot and removes eligible reports in one transaction. Latest positions, branch/tag pointers, paths needed for known lag, cumulative totals and recent activity aggregates survive. A reader far behind can pin substantial history.
+- Lakewatch enforces the size limit on startup and during ingestion and cleanup. When allocation exceeds the limit it first reclaims unused space, then rolls off the oldest reports by receipt time and sequence in batches, targeting about 5% free space. The cap takes precedence over all age rules. A rollover cancels outstanding cleanup previews.
+- Age cleanup runs on startup and hourly. The writer saves a recovery snapshot and removes eligible reports in one transaction. Latest positions, branch/tag pointers, paths needed for known lag, cumulative totals and recent activity aggregates survive. A reader far behind can pin substantial history. If protected state plus the newest report cannot fit, the write fails with HTTP 507 or gRPC RESOURCE_EXHAUSTED. Increase the cap in that case.
 - **Preview cleanup** counts raw reports matching table, consumer, type and age. Confirming clears just those IDs. A newer preview, scheduled cleanup, restart or two-minute timeout invalidates the token. Manual cleanup leaves graph state intact. Freed pages can be reused and allocated size may stay flat or grow when state is first saved.
-- Clearing or aging out an event removes its retry ID. Resubmitting it can count work twice. Set retention longer than the retry horizon. Lakewatch never expires Iceberg snapshots itself.
+- Clearing, rolling off or aging out an event removes its retry ID. Resubmitting it can count work twice. Size both limits for the retry horizon. Lakewatch never expires Iceberg snapshots itself.
 - `GET /api/v1/storage` returns usage. Limit access to the administrative `POST /api/v1/storage/preview` and `POST /api/v1/storage/clear` endpoints through a trusted gateway. The preview token prevents accidental selection changes and provides no authentication.
+
+### On disk
+
+The Rust service stores each event as a Protobuf message in a standard PostgreSQL `BYTEA` column or SQLite `BLOB`. The event ID and dataset name stay in separate text columns, omitted from the binary body and restored at read time. Sequence and receipt time are integers. SQL can group by dataset without a Protobuf decoder. The recovery snapshot uses Zstd-compressed JSON. Rust performs the encoding and compression. HTTP and gRPC clients keep the same contracts.
+
+On first startup Lakewatch converts the previous JSON schema transactionally. Back up both tables together before upgrading. The database role must own the tables for migration and be able to create temporary tables and truncate its own two tables for PostgreSQL rollover. Repacking holds an exclusive lock while copying back the retained window. Older releases cannot open this format. Use a dedicated SQLite file with full auto-vacuum, which Lakewatch enables at startup.
 
 ## OpenTelemetry
 
@@ -175,6 +184,7 @@ Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses 
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-# With LAKEWATCH_TEST_POSTGRES set to a disposable PostgreSQL database
+# Set LAKEWATCH_TEST_POSTGRES to a disposable PostgreSQL database and
+# LAKEWATCH_TEST_CAP_POSTGRES to a separate empty disposable database for the migration test.
 cargo test --locked -- --include-ignored
 ```

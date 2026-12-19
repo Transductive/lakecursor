@@ -14,10 +14,11 @@
 <p id="allocation-note"></p>
 </section>
 <section class="panel">
-<h2>Default retention</h2>
-<div class="allocation"><strong id="days"></strong></div>
-<p>Lakewatch checks for old reports every hour. Reader rules override table rules. Current pointers and the history needed to calculate lag stay available.</p>
+<div class="section-title"><h2>Available history</h2><small id="days"></small></div>
+<div class="allocation"><strong id="window"></strong><span id="ago"></span></div>
 <p id="oldest"></p>
+<p id="rollover"></p>
+<a id="browse-history" href="/?page=activity&amp;oldest=true">View oldest reports →</a>
 </section>
 </div>
 <section class="panel cleanup">
@@ -39,7 +40,7 @@
 <p id="cleanup-status" role="status"></p>
 </section>
 <section class="panel rules"><h2>Storage by table</h2>
-<div class="scroll"><table><thead><tr><th>Table</th><th>Report data</th><th>Reports</th><th>Snapshots</th><th>Report retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Table</th><th>Report data</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
 <p id="empty-rules" hidden>Tables appear when readers report their first positions.</p></section>
 </div>
 <dialog id="confirm-cleanup" aria-labelledby="confirm-title">

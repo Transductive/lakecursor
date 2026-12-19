@@ -1437,3 +1437,30 @@ dd {
     flex-wrap: wrap;
   }
 }
+
+.history-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 14px 20px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.history-links span {
+  margin-right: auto;
+}
+.history-links a,
+#browse-history {
+  color: var(--blue);
+  font-weight: 600;
+}
+#browse-history {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 13px;
+}
+#storage .rules td:nth-child(5) {
+  min-width: 145px;
+}
