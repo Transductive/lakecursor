@@ -28,6 +28,14 @@
 <button data-action="out" aria-label="Zoom out" title="Zoom out">−</button>
 <button data-action="normal" title="Actual size" aria-label="Actual size">100%</button>
 <button data-action="in" aria-label="Zoom in" title="Zoom in">+</button>
+<details id="consumer-picker">
+<summary title="Find a consumer on the graph"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumer<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+<div class="consumer-menu">
+<input type="search" id="consumer-search" aria-label="Find a consumer" placeholder="Find a consumer or branch" autocomplete="off">
+<div id="consumer-options" role="group" aria-label="Consumer positions"></div>
+<p id="consumer-empty" role="status">No consumer positions</p>
+</div>
+</details>
 <button data-action="fit" title="Fit all revisions">Fit</button>
 <button data-action="recent" title="Focus latest revisions">Latest</button>
 <button data-action="reset" title="Reset layout" aria-label="Reset layout"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>

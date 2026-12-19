@@ -5,6 +5,9 @@ if (board) start();
 
 function start() {
   const picker = $("#dataset"),
+    chooser = $("#consumer-picker"),
+    search = $("#consumer-search"),
+    list = $("#consumer-options"),
     windowSize = $("#window-size"),
     world = $("#world"),
     mini = $("#minimap"),
@@ -174,6 +177,7 @@ function start() {
     positions = layout(old);
     if (selectedClient) {
       const c = data.consumers.find((r) => clientKey(r) === selectedClient);
+      if (!c) selectedClient = "";
       selection = c && positions.has(position(c)) ? position(c) : "";
     }
     if (
@@ -411,6 +415,97 @@ function start() {
     bounds = positions.size ? { left, top, right, bottom } : null;
     minimap();
   }
+  // Reuse the buttons so a live refresh preserves keyboard focus and scrolling.
+  const choices = new Map();
+  function renderChoices() {
+    if (!chooser.open) return;
+    const query = search.value.trim().toLowerCase();
+    const removed = new Set(choices.keys());
+    let visible = 0;
+    for (const c of data?.consumers || []) {
+      const key = clientKey(c);
+      removed.delete(key);
+      let button = choices.get(key);
+      if (!button) {
+        button = el("button", "consumer-option");
+        button.onclick = () => {
+          closeChoices();
+          focusClient(key);
+        };
+        choices.set(key, button);
+        list.append(button);
+      }
+      const id = position(c);
+      const name = [c.consumer, c.instance].filter(Boolean).join(" · ");
+      const state = c.current
+        ? "Processing"
+        : c.lag_source === "checkpoint"
+          ? "Checkpoint"
+          : "Processed";
+      const lag = c.diverged
+        ? "Diverged"
+        : c.revisions_behind == null
+          ? "Lag unknown"
+          : c.revisions_behind === 0
+            ? "At head"
+            : c.revisions_behind.toLocaleString("en-US") + " behind";
+      const details = [
+        c.reference,
+        state + " " + id,
+        !positions.has(id) && "Outside window",
+      ].filter(Boolean).join(" · ");
+      button.title = name + " · " + details + " · " + lag;
+      button.setAttribute("aria-pressed", String(key === selectedClient));
+      button.hidden = !button.title.toLowerCase().includes(query);
+      if (!button.hidden) visible++;
+      button.replaceChildren(
+        el("b", null, name),
+        el("span", null, lag),
+        el("small", null, details),
+      );
+    }
+    for (const key of removed) {
+      choices.get(key).remove();
+      choices.delete(key);
+    }
+    const empty = $("#consumer-empty");
+    empty.hidden = visible > 0;
+    empty.textContent = !data?.consumers.length ? "No consumer positions" : "No matches";
+  }
+  function closeChoices() {
+    chooser.open = false;
+    chooser.querySelector("summary").focus({ preventScroll: true });
+  }
+  chooser.ontoggle = () => {
+    if (!chooser.open) return;
+    search.value = "";
+    renderChoices();
+    list.scrollTop = 0;
+    search.focus({ preventScroll: true });
+  };
+  search.oninput = renderChoices;
+  chooser.onkeydown = (e) => {
+    if (!chooser.open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeChoices();
+    } else if (e.key === "Enter" && e.target === search) {
+      e.preventDefault();
+      list.querySelector("button:not([hidden])")?.click();
+    } else if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+      e.preventDefault();
+      const items = [search, ...list.querySelectorAll("button:not([hidden])")];
+      const index = items.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+      items[clamp(index, 0, items.length - 1)].focus();
+    }
+  };
+  for (const event of ["pointerdown", "focusin"]) {
+    document.addEventListener(event, (e) => {
+      if (!chooser.contains(e.target)) chooser.open = false;
+    });
+  }
+
   function focusClient(key) {
     const c = data.consumers.find((c) => clientKey(c) === key);
     if (!c) return;
@@ -419,6 +514,17 @@ function start() {
     selectedClient = key;
     const id = position(c);
     selection = positions.has(id) ? id : "";
+    if (
+      !selection &&
+      id &&
+      data.total > positions.size &&
+      windowSize.value !== "500"
+    ) {
+      windowSize.value = "500";
+      updateUrl();
+      load(true, key);
+      return;
+    }
     if (selection) center(id);
     follow = false;
     inspect();
@@ -438,6 +544,7 @@ function start() {
   }
 
   function inspect() {
+    renderChoices();
     for (const [id, p] of positions)
       p.element.setAttribute("aria-pressed", String(id === selection));
     for (const [key, m] of clients)
@@ -758,6 +865,9 @@ function start() {
     if (name === "out") zoom(0.8);
     if (name === "normal") zoom(1 / scale);
     if (name === "fit" && bounds) {
+      clearTimeout(soon);
+      selectedClient = "";
+      inspect();
       scale = Math.min(
         1.3,
         (board.clientWidth - 44) / (bounds.right - bounds.left),
@@ -850,6 +960,7 @@ function start() {
   board.addEventListener(
     "wheel",
     (e) => {
+      if (chooser.contains(e.target)) return;
       e.preventDefault();
       const rect = board.getBoundingClientRect();
       zoom(
@@ -861,6 +972,7 @@ function start() {
     { passive: false },
   );
   board.onkeydown = (e) => {
+    if (chooser.contains(e.target)) return;
     const delta = {
       ArrowLeft: [-20, 0],
       ArrowRight: [20, 0],
@@ -901,7 +1013,8 @@ function start() {
     if (mini.hasPointerCapture(e.pointerId)) seek(e);
   };
   $(".zoom-strip").onclick = (e) => {
-    if (data) action(e.target.closest("button")?.dataset.action);
+    const name = e.target.closest("[data-action]")?.dataset.action;
+    if (data && name) action(name);
   };
   new ResizeObserver(() => {
     if (data) {
@@ -926,13 +1039,15 @@ function start() {
     url.searchParams.delete("ref");
     history.replaceState(null, "", url);
   }
-  async function load(reset = false) {
+  async function load(reset = false, focus = "") {
     if (request && !reset) return;
     request?.abort();
     if (reset) {
       clearTimeout(soon);
-      follow = true;
-      selection = selectedClient = anchor = "";
+      chooser.open = false;
+      follow = !focus;
+      selection = anchor = "";
+      selectedClient = focus;
       positions = new Map();
       revisionKey = null;
       data = null;
@@ -970,6 +1085,7 @@ function start() {
       data = snapshot;
       if (key !== revisionKey) {
         build();
+        if (focus && selection) center(selection);
         revisionKey = key;
         document.dispatchEvent(new Event("lineage-updated"));
       }

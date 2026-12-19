@@ -138,7 +138,9 @@ Open **Datasets** and choose a dataset. The graph opens on a static view of the 
 
 Select a revision for metadata or a branch or tag to jump to its pointer. Arrows follow reported parent relationships. A fork means multiple distinct children share a parent. A dashed incoming line means the parent is outside the loaded window or lacks a revision report. Unlinked nodes have no reported parent. Lakewatch does not infer edges from IDs or timestamps.
 
-Select a consumer marker to inspect its position. The marker follows `current` when available and otherwise the last processed position. In-flight and expected next revisions do not reduce processing lag. The graph ignores heartbeat-only readers and does not show liveness. **Go live** polls every 1.5 seconds in the foreground and animates reported changes. **Pause** freezes this view. If reports arrive faster than polling, the graph may skip intermediate positions.
+Use **Consumer** beside **Fit** to search readers by name, instance, branch or snapshot ID. Selecting a reader centers its marker and opens its details. If the pointer falls outside the loaded window, the graph expands to the last 500 revisions. Older pointers remain available in the inspector. **Fit** shows all loaded revisions and **Latest** returns to the newest ones.
+
+The marker follows `current` when available and otherwise the last processed position. In-flight and expected next revisions do not reduce processing lag. The graph ignores heartbeat-only readers and does not show liveness. **Go live** polls every 1.5 seconds in the foreground and animates reported changes. **Pause** freezes this view. If reports arrive faster than polling, the graph may skip intermediate positions.
 
 Use `GET /api/v1/lineage?dataset=sales.orders&limit=100` to read the same window. The limit is 1–500, ordered by commit time or earliest observation when no commit has been reported. References and consumers outside the window remain listed. Send optional `revision_type` on a commit or observation to label a node, for example `manifest`. Iceberg defaults to `snapshot`, other formats to `revision`.
 
