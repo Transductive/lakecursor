@@ -2,7 +2,7 @@
 set -eu
 run=$(mktemp -d /tmp/mixed_XXXXXXXX)
 run_test() {
-    mvn -B -ntp -f "$1/pom.xml" "-Dmaven.repo.local=/cache/$1/repository" \
+    mvn -B -ntp -f "$1/pom.xml" "-Dmaven.repo.local=${LAKEWATCH_MAVEN_CACHE:-/cache}/$1/repository" \
         -Psmoke -Dit.test=MixedReadersIT "-Dlakewatch.mixed=$run" \
         "-Dlakewatch.url=$LAKEWATCH_URL" "-Dlakewatch.snapshots=$LAKEWATCH_MIXED_SNAPSHOTS" verify
 }
