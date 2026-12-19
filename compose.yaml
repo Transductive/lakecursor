@@ -47,6 +47,7 @@ services:
       - -Dlakewatch.url=http://lakewatch:7878
       - -Dlakewatch.mode=${LAKEWATCH_FLINK_MODE:-both}
       - -Dlakewatch.seconds=${LAKEWATCH_FLINK_SECONDS:-30}
+      - -Dlakewatch.backlog=${LAKEWATCH_FLINK_BACKLOG:-100}
       - verify
 
 volumes:

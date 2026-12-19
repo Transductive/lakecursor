@@ -19,6 +19,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -36,8 +37,8 @@ class LakewatchSmokeIT {
         return switch (System.getProperty("lakewatch.mode", "both")) {
             case "both" -> Stream.of(false, true);
             case "off" -> Stream.of(false);
-            case "on", "rescale" -> Stream.of(true);
-            default -> throw new IllegalArgumentException("lakewatch.mode must be both, on, off or rescale");
+            case "on", "rescale", "catchup" -> Stream.of(true);
+            default -> throw new IllegalArgumentException("lakewatch.mode must be both, on, off, rescale or catchup");
         };
     }
 
@@ -71,7 +72,9 @@ class LakewatchSmokeIT {
         env.setParallelism(parallelism);
         if (checkpoints) env.enableCheckpointing(2000);
         var reader = new LakewatchClient.Config(endpoint, dataset, name, "main");
-        MockIcebergSource.deploy(env, LakewatchIceberg.wrap(source.source(), reader));
+        var iceberg = "catchup".equals(System.getProperty("lakewatch.mode"))
+                ? source.catchUpSource() : source.source();
+        MockIcebergSource.deploy(env, LakewatchIceberg.wrap(iceberg, reader));
         var graph = env.getStreamGraph();
         graph.setJobName("Lakewatch " + name);
         if (savepoint != null) graph.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(savepoint));
@@ -88,9 +91,20 @@ class LakewatchSmokeIT {
         var source = new MockIcebergSource(dir);
         String first = source.append();
         boolean rescale = "rescale".equals(System.getProperty("lakewatch.mode"));
-        String head = rescale ? first : source.append();
+        boolean catchUp = "catchup".equals(System.getProperty("lakewatch.mode"));
+        int backlog = catchUp ? Integer.parseInt(System.getProperty("lakewatch.backlog", "100")) : 1;
+        assertTrue(backlog > 0, "lakewatch.backlog must be a positive snapshot count");
+        if (catchUp) name = "flink-catchup";
         if (rescale) name = "flink-rescaled";
         System.out.printf("Watch %s for %ds at %s/?page=consumers%n", dataset, seconds, endpoint);
+        // One real baseline completion leaves exactly the requested number of snapshots.
+        var revisions = new ArrayList<String>();
+        revisions.add(first);
+        if (!rescale) {
+            for (int n = 0; n < backlog; n++) revisions.add(source.append());
+        }
+        String head = revisions.get(revisions.size() - 1);
+        if (catchUp) System.out.printf("Seeded baseline plus %d snapshots through %s%n", backlog, head);
         String restoredFrom = null;
         if (rescale) {
             var original = deploy(source, name, true, 3, null);
@@ -101,7 +115,10 @@ class LakewatchSmokeIT {
                     running(original);
                     assertTrue(System.nanoTime() < deadline, "No in-flight work before savepoint");
                     var row = reader();
-                    if (row != null && first.equals(head) && first.equals(row.path("processed").asText())) head = source.append();
+                    if (row != null && first.equals(head) && first.equals(row.path("processed").asText())) {
+                        head = source.append();
+                        revisions.add(head);
+                    }
                     if (row != null && first.equals(row.path("processed").asText())
                             && head.equals(row.path("current").asText())
                             && row.at("/split_progress/workers").size() == 3) break;
@@ -135,16 +152,17 @@ class LakewatchSmokeIT {
             }
             long start = System.nanoTime();
             int nextAppend = 3;
-            int snapshots = 2;
             var positions = new HashSet<String>();
             boolean parallel = false;
+            long peakLag = 0;
+            boolean narrowed = false;
             while (true) {
                 assertTrue(running(job));
                 long elapsed = Duration.ofNanos(System.nanoTime() - start).toSeconds();
                 if (elapsed >= seconds) break;
                 if (elapsed >= nextAppend && elapsed < seconds - 6) {
                     head = source.append();
-                    snapshots++;
+                    revisions.add(head);
                     nextAppend += 3;
                 }
                 var row = reader();
@@ -157,6 +175,12 @@ class LakewatchSmokeIT {
                     }
                     parallel |= open.size() >= 2;
                     String position = row.required("processed").asText();
+                    if (catchUp && row.at("/lag/revisions").isIntegralNumber()) {
+                        int distance = revisions.indexOf(row.required("head").asText()) - revisions.indexOf(position);
+                        assertEquals(distance, row.at("/lag/revisions").asInt());
+                        narrowed |= distance < peakLag;
+                        peakLag = Math.max(peakLag, distance);
+                    }
                     if (!position.isEmpty() && positions.add(position)) {
                         System.out.printf("%s processed=%s lag=%s snapshots checkpoint=%s%n",
                                 dataset, position, row.at("/lag/revisions"), row.required("checkpoint"));
@@ -176,7 +200,17 @@ class LakewatchSmokeIT {
             assertEquals(name, last.required("name").asText());
             assertEquals("processed", last.required("lag_source").asText());
             assertEquals(head, last.required("head").asText());
-            assertEquals(head, last.required("processed").asText());
+            int snapshots = revisions.size();
+            int remaining = last.at("/lag/revisions").asInt(-1);
+            if (catchUp) {
+                assertTrue(narrowed, "Expected processing lag to shrink while the head advances");
+                assertTrue(remaining >= 0 && remaining < peakLag, "Expected a smaller measured backlog");
+                assertEquals(revisions.get(snapshots - 1 - remaining), last.required("processed").asText());
+                int durable = revisions.indexOf(last.required("checkpoint").asText());
+                assertTrue(durable >= 0, "Missing checkpoint");
+                assertEquals(snapshots - 1 - durable, last.at("/checkpoint_lag/revisions").asInt(-1));
+                System.out.printf("%s peak lag %d, remaining %d snapshots%n", dataset, peakLag, remaining);
+            }
             var workers = last.at("/split_progress/workers");
             assertEquals(parallelism, workers.size());
             long completed = 0;
@@ -184,6 +218,13 @@ class LakewatchSmokeIT {
                 assertTrue(worker.required("completed").asLong() > 0);
                 completed += worker.required("completed").asLong();
             }
+            if (catchUp && remaining > 0) {
+                // A short observation window can end while workers are still catching up.
+                assertTrue(completed >= (long) (snapshots - remaining) * MockIcebergSource.FILES);
+                assertTrue(completed < (long) snapshots * MockIcebergSource.FILES);
+                return;
+            }
+            assertEquals(head, last.required("processed").asText());
             if (rescale) {
                 // Only fresh plans are counted after a restore. Iceberg owns all previous work.
                 assertEquals((long) (snapshots - 2) * MockIcebergSource.FILES, completed);

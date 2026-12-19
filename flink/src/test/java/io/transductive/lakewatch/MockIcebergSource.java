@@ -69,6 +69,11 @@ final class MockIcebergSource {
         return source(location);
     }
 
+    IcebergSource<RowData> catchUpSource() {
+        // Keep each poll small even when the branch has a large backlog.
+        return builder(location).set("max-planning-snapshot-count", "1").build();
+    }
+
     static IcebergSource<RowData> source(String location) {
         return builder(location).build();
     }
