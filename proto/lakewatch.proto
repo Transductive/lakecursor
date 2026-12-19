@@ -28,6 +28,14 @@ message Event {
   optional int64 files = 18;
   string reference_type = 19; // "branch" or "tag" on reference.updated
   string revision_type = 20; // optional display name, e.g. "snapshot" or "manifest"
+  // Metadata discovered by a reader, independent of its own progress.
+  bool observed_head = 21; // revision.observed also reports the reference head
+  optional int64 committed_at_ms = 22; // snapshot time, not discovery time
+  string operation = 23; // append, replace, delete, overwrite
+  // Optional measured work for this durable checkpoint, not running totals.
+  optional int64 processed_bytes = 24;
+  optional int64 processed_records = 25;
+  optional int64 duration_ms = 26;
 }
 
 message Receipt {

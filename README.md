@@ -1,8 +1,8 @@
 # Lakewatch
 
-Lakewatch shows where streaming consumers are relative to the latest reported head of each dataset reference. Producers report commits. Consumers report checkpoints, work in progress, and liveness. Lakewatch never opens table data or needs catalog credentials.
+Lakewatch shows where streaming consumers are relative to the latest reported head of each dataset reference. Readers report the snapshots they discover, durable checkpoints and optional in-flight work. No producer integration or heartbeats are required. Lakewatch never opens table data or needs catalog credentials.
 
-The Rust binary serves the dashboard, embedded CSS and JavaScript, HTTP JSON API, and gRPC API. Axum and Tonic feed the same append-only event log. Askama renders the dashboard and SVG charts on the server. The browser refreshes the view every ten seconds while live.
+The Rust binary serves the dashboard, embedded CSS and JavaScript, HTTP JSON API, and gRPC API. Axum and Tonic feed the same transactional report log. Askama renders the dashboard and SVG charts on the server. The browser refreshes the view every ten seconds while live.
 
 ## Run locally
 
@@ -33,7 +33,7 @@ cargo run --locked -- --demo
 | `--grpc` | `LAKEWATCH_GRPC` | `127.0.0.1:50051` |
 | `--database-url` | `LAKEWATCH_DATABASE_URL` | `sqlite://lakewatch.db?mode=rwc` |
 
-For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create its table. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
+For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create its two tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
 
 ## Send two reports
 
@@ -41,12 +41,14 @@ Run this PowerShell example against the persistent service. Open the dashboard a
 
 ```powershell
 $endpoint = "http://127.0.0.1:7878/api/v1/events"
-$commit = @{
-  event_id = "orders-commit-001"
-  type = "revision.committed"
+$observation = @{
+  event_id = "orders-observation-001"
+  type = "revision.observed"
   dataset = "sales.orders"
   format = "Iceberg"
-  producer = "orders-writer"
+  consumer = "orders-rollup"
+  observed_head = $true
+  operation = "append"
   revision = "92841"
   parent = "72036"
   records = 200
@@ -61,7 +63,7 @@ $checkpoint = @{
   instance = "worker-1"
   revision = "72036"
 }
-foreach ($report in $commit, $checkpoint) {
+foreach ($report in $observation, $checkpoint) {
   Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body ($report | ConvertTo-Json)
 }
 ```
@@ -76,27 +78,32 @@ Every report needs a globally unique `event_id`, a `dataset` qualified across ca
 
 | Type | Required additional fields | Effect |
 | --- | --- | --- |
-| `revision.committed` | `producer`, `revision` | Add a successful commit and move the observed head |
-| `revision.observed` | `revision` | Backfill lineage without moving the head |
+| `revision.observed` | `revision` | Record lineage and optionally set `observed_head: true` to advance the reference |
+| `revision.expired` | `revision` | Mark a confirmed snapshot expiration without moving any pointer |
 | `reference.updated` | `revision` | Move a reference, including an intentional rollback |
 | `consumer.checkpoint` | `consumer`, `revision` | Record durably completed work |
 | `consumer.progress` | `consumer`, `current` | Report processing and optional `next` without advancing the checkpoint |
-| `heartbeat` | Exactly one of `producer` or `consumer` | Update liveness |
+
+Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the snapshot commit time. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient. Legacy `revision.committed` and `heartbeat` messages remain accepted for compatibility.
+
 
 - Include optional `instance` and `engine` on consumer reports. Keep the instance stable across its reports. Omit the instance to represent a group-level checkpoint.
 - Revision reports take an optional `parent` or `root: true` for a confirmed origin. Omit both for incomplete lineage. Optional `records`, `bytes`, and `files` are nonnegative incremental counts for that revision.
 - Use `timestamp_ms` for the actual event time in Unix milliseconds. The server defaults to arrival time and rejects clocks more than 30 seconds ahead. Later timestamps win for each position, with arrival order breaking ties. A checkpoint clears older in-flight progress.
-- Retry the same payload with the same event ID. Success returns the ID and a `duplicate` boolean. Reusing an ID with different data, contradictory lineage, and cycles return HTTP 409. Invalid fields return 400 or 422.
+- On a checkpoint, optionally include `processed_bytes`, `processed_records`, and `duration_ms` for that completed interval. These are deltas. Replayed work counts toward measured totals. Last throughput divides measured bytes by that interval's duration.
+- While the ID is retained, retry the same payload with the same event ID. Success returns the ID and a `duplicate` boolean. Reusing an ID with different data, contradictory lineage, and cycles return HTTP 409. Invalid fields return 400 or 422.
 - `GET /api/v1/overview?range=60` returns current positions, lag, status, and activity buckets. Supported ranges in minutes are 15, 60, 360, and 1440. The range affects the chart only. `GET /api/v1/events` returns the latest 100 accepted reports in reverse arrival order. `GET /healthz` checks the writer task.
 
 ## Reading the dashboard
 
-Lag counts parent edges from the observed head to the durable checkpoint. The commit time gap compares commit timestamps. File, record, and byte totals require counts on every outstanding revision. A missing edge or checkpoint yields unknown lag. A known checkpoint outside the head’s complete ancestry is marked diverged. The maximum excludes unknown values.
+Lag counts parent edges from the observed head to the durable checkpoint. The commit time gap compares commit timestamps. For append readers, file, record and byte lag require counts on every outstanding append. Use the snapshot summary’s `operation`. A `replace` rewrite adds zero outstanding data but remains a physical revision. A `delete` or `overwrite` makes outstanding append totals unknown across that interval. Missing operation preserves legacy incremental-count semantics. A missing edge or checkpoint yields unknown lag. A known checkpoint outside the head’s complete ancestry is marked diverged. The maximum excludes unknown values.
 
 The table starts with the largest known byte lag. Expand any row to see the actual checkpoint, processing position, expected next revision, head, and exact counts. Numeric headers sort by unrounded values. The blue bars compare bytes with the largest known value across all positions. The filter applies to the table, leaving the overall maximum unchanged.
 
 - Byte sizes use decimal units (1 MB = 1,000,000 bytes). A dash means the value is unavailable. A measured zero displays as `0 B`.
-- Time lag compares the commits at the checkpoint and the observed head. Last report measures the age of the latest consumer report, including heartbeats. The client can be reporting frequently while its checkpoint stays put.
+- Time lag compares commit times. Head seen measures the age of the last reference observation. Every reader may have stopped polling, so zero lag only describes the last observed head.
+- Pace compares logical bytes advanced at durable checkpoints and bytes added at the head over a recent 30 second to 5 minute window. Catch-up time divides remaining bytes by positive net pace. Estimates are omitted for missing counts, replay, expired endpoints or a head or checkpoint older than two minutes.
+- A checkpoint moving to a proven ancestor shows replay until the previous checkpoint is reached or passed. The indicator describes movement and makes no claim about intent.
 - The JSON API retains raw counts, milliseconds, and its existing status field for compatibility. The dashboard uses measurements and positions.
 
 ## Dataset revision graph
@@ -109,7 +116,7 @@ Select a consumer marker to inspect its position. The marker follows `current` w
 
 Use `GET /api/v1/lineage?dataset=sales.orders&limit=100` to read the same window. The limit is 1–500, ordered by commit time or earliest observation when no commit has been reported. References and consumers outside the window remain listed. Send optional `revision_type` on a commit or observation to label a node, for example `manifest`. Iceberg defaults to `snapshot`, other formats to `revision`.
 
-For a branch fork, send a commit with a different `reference` and the shared `parent`. To display a tag, report the pointer explicitly.
+For a branch fork, send an observation with `observed_head: true`, a different `reference` and the shared `parent`. To display a tag, report the pointer explicitly.
 
 ```json
 {
@@ -122,13 +129,47 @@ For a branch fork, send a commit with a different `reference` and the shared `pa
 }
 ```
 
-New references default to branches. A tag can move through another explicit reference update. Producer commits cannot advance a tag.
+New references default to branches. A tag can move through another explicit reference update. An observed branch head cannot advance a tag.
+
+## Retention and storage
+
+Open **Storage** to see Lakewatch's allocated space, raw JSON payload sizes by table, report counts, saved state and effective retention. PostgreSQL usage includes the two Lakewatch tables, their indexes and TOAST. SQLite shows allocated pages in its database file. Neither measurement includes WAL or server-wide free space. A 50 MB budget is a display threshold. It never blocks ingestion or forces early deletion.
+
+Set these environment variables for the persistent service, then restart it. For example, in PowerShell:
+
+```powershell
+$env:LAKEWATCH_RETENTION_DAYS = "7"
+$env:LAKEWATCH_RETENTION_RULES = '{"sales.orders":{"days":14,"consumers":{"orders-rollup":3}}}'
+$env:LAKEWATCH_STORAGE_BUDGET_MB = "50"
+docker compose up -d --build lakewatch
+```
+
+- Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned snapshot metadata follows the table rule.
+- Cleanup runs on startup and hourly. The writer saves a recovery snapshot and removes eligible reports in one transaction. Latest positions, branch/tag pointers, paths needed for known lag, cumulative totals and recent activity aggregates survive. A reader far behind can pin substantial history.
+- **Preview cleanup** counts raw reports matching table, consumer, type and age. Confirming clears just those IDs. A newer preview, scheduled cleanup, restart or two-minute timeout invalidates the token. Manual cleanup leaves graph state intact. Freed pages can be reused and allocated size may stay flat or grow when state is first saved.
+- Clearing or aging out an event removes its retry ID. Resubmitting it can count work twice. Set retention longer than the retry horizon. Lakewatch never expires Iceberg snapshots itself.
+- `GET /api/v1/storage` returns usage. Limit access to the administrative `POST /api/v1/storage/preview` and `POST /api/v1/storage/clear` endpoints through a trusted gateway. The preview token prevents accidental selection changes and provides no authentication.
+
+## OpenTelemetry
+
+Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such as `http://collector:4317` reachable from the service. HTTPS uses bundled WebPKI roots. Set `OTEL_METRIC_EXPORT_INTERVAL` in milliseconds (default 60000, minimum 1000). Export stays disabled without an endpoint. The Compose demo does not inherit these settings.
+
+The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Collector failures are logged independently of ingestion.
+
+| Suffix | Meaning |
+| --- | --- |
+| `lag.bytes`, `lag.records`, `lag.snapshots`, `lag.seconds` | Outstanding logical data, physical distance and commit time gap |
+| `processed.bytes`, `processed.records` | Monotonic cumulative sums of reported work |
+| `processed.rate`, `snapshot.duration` | Last measured throughput in bytes/s and completed interval duration in seconds |
+| `advance.rate`, `incoming.rate`, `catch_up.duration` | Logical bytes/s advanced and added, estimated seconds to head |
+| `checkpoint.age`, `head.age` | Seconds since checkpoint and head observation |
+| `replaying`, `checkpoint.expiration_confirmed` | 1 when observed, otherwise 0. An unconfirmed expiration does not prove availability. |
 
 ## Scope and testing
 
 This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. Flink and Spark adapters are separate future work.
 
-Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup replays the log in pages into memory. Revision metadata and the disk log grow with history. There is no automatic retention or multi-replica coordination. Restart the service after a database write failure to rebuild its view.
+Use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up both tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
 ```sh
 cargo fmt --check

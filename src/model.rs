@@ -1,9 +1,10 @@
 use crate::protocol::Event;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub const COMMIT: &str = "revision.committed";
 pub const OBSERVE: &str = "revision.observed";
+pub const EXPIRE: &str = "revision.expired";
 pub const UPDATE: &str = "reference.updated";
 pub const PROGRESS: &str = "consumer.progress";
 pub const CHECKPOINT: &str = "consumer.checkpoint";
@@ -54,6 +55,35 @@ impl Event {
         if !self.revision_type.is_empty() && !matches!(self.kind.as_str(), COMMIT | OBSERVE) {
             return Err("revision_type belongs to a revision event");
         }
+        if self.observed_head && self.kind != OBSERVE {
+            return Err("observed_head belongs to revision.observed");
+        }
+        if self
+            .committed_at_ms
+            .is_some_and(|ms| self.kind != OBSERVE || ms <= 0 || ms > now + 30_000)
+        {
+            return Err("invalid observation commit time");
+        }
+        if !self.operation.is_empty()
+            && (!matches!(self.kind.as_str(), OBSERVE | COMMIT)
+                || !matches!(
+                    self.operation.as_str(),
+                    "append" | "replace" | "delete" | "overwrite"
+                ))
+        {
+            return Err("invalid revision operation");
+        }
+        if [
+            self.processed_bytes,
+            self.processed_records,
+            self.duration_ms,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|n| self.kind != CHECKPOINT || n < 0)
+        {
+            return Err("measured work must be nonnegative and belongs to a checkpoint");
+        }
         let producer = !self.producer.is_empty();
         let consumer = !self.consumer.is_empty();
         if producer && consumer || (!consumer && !self.instance.is_empty()) {
@@ -80,14 +110,14 @@ impl Event {
         }
         match self.kind.as_str() {
             COMMIT | OBSERVE => {
-                if self.revision.is_empty() || consumer || (self.kind == COMMIT && !producer) {
+                if self.revision.is_empty() || (self.kind == COMMIT && !producer) {
                     return Err("revision required, commits also require producer");
                 }
                 if self.parent == self.revision || (self.root && !self.parent.is_empty()) {
                     return Err("invalid revision parent");
                 }
             }
-            UPDATE if !consumer && !self.revision.is_empty() => (),
+            UPDATE | EXPIRE if !self.revision.is_empty() => (),
             CHECKPOINT if consumer && !self.revision.is_empty() => (),
             PROGRESS if consumer && !self.current.is_empty() && self.revision.is_empty() => (),
             HEARTBEAT if (producer || consumer) && self.revision.is_empty() => (),
@@ -97,29 +127,32 @@ impl Event {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Model {
     pub datasets: BTreeMap<String, Dataset>,
+    #[serde(skip)]
     pub recent: VecDeque<Event>,
     pub minutes: BTreeMap<i64, [u64; 2]>,
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Dataset {
     pub format: String,
     // Indexed by event time, then first-seen order. Placeholders are not reports.
+    pub(crate) next_ordinal: usize,
     pub(crate) timeline: BTreeSet<(i64, usize, String)>,
     pub revisions: HashMap<String, Revision>,
     pub refs: BTreeMap<String, Branch>,
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Branch {
     pub tag: bool,
     pub head: String,
     pub updated: i64,
+    #[serde(with = "crate::retention::readers")]
     pub readers: BTreeMap<(String, String), Reader>,
     pub writers: BTreeMap<String, i64>,
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
     pub engine: String,
     pub seen: i64,
@@ -129,8 +162,10 @@ pub struct Reader {
     pub current: String,
     pub next: String,
     pub progress: i64,
+    pub replay_until: String,
+    pub work: crate::pace::Work,
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Revision {
     pub(crate) parent: String,
     pub(crate) root: bool,
@@ -141,6 +176,9 @@ pub struct Revision {
     pub(crate) producer: String,
     pub(crate) kind: String,
     pub(crate) children: usize,
+    pub operation: String,
+    pub last_received: i64,
+    pub expired: bool,
 }
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Lag {
@@ -191,8 +229,14 @@ impl Dataset {
             if node.parent.is_empty() {
                 break;
             }
-            for (sum, n) in counts.iter_mut().zip(node.counts) {
-                *sum = sum.zip(n).and_then(|(a, b)| a.checked_add(b));
+            match node.operation.as_str() {
+                "replace" => {} // physical rewrite, zero appended data
+                "delete" | "overwrite" => counts = [None; 3],
+                _ => {
+                    for (sum, n) in counts.iter_mut().zip(node.counts) {
+                        *sum = sum.zip(n).and_then(|(a, b)| a.checked_add(b));
+                    }
+                }
             }
             id = &node.parent;
         }
@@ -206,7 +250,7 @@ impl Dataset {
         if let Some(reference) = self.refs.get(&e.reference)
             && reference.updated > 0
         {
-            if e.kind == COMMIT && reference.tag {
+            if (e.kind == COMMIT || e.observed_head) && reference.tag {
                 return Err("commits cannot advance a tag");
             }
             if e.kind == UPDATE
@@ -220,6 +264,17 @@ impl Dataset {
             return Ok(());
         }
         if let Some(old) = self.revisions.get(&e.revision) {
+            if !old.operation.is_empty() && !e.operation.is_empty() && old.operation != e.operation
+            {
+                return Err("conflicting revision operation");
+            }
+            if old
+                .timestamp
+                .zip(e.committed_at_ms)
+                .is_some_and(|(a, b)| a != b)
+            {
+                return Err("conflicting commit time");
+            }
             if !old.kind.is_empty() && !e.revision_type.is_empty() && old.kind != e.revision_type {
                 return Err("conflicting revision type");
             }
@@ -268,6 +323,12 @@ impl Model {
         if !e.format.is_empty() {
             d.format.clone_from(&e.format);
         }
+        if e.kind == EXPIRE {
+            let rev = d.revisions.entry(e.revision.clone()).or_default();
+            rev.expired = true;
+            rev.last_received = received;
+        }
+        let mut discovered = false;
         if matches!(e.kind.as_str(), COMMIT | OBSERVE) {
             if !e.parent.is_empty()
                 && d.revisions
@@ -277,11 +338,14 @@ impl Model {
                 d.revisions.entry(e.parent.clone()).or_default().children += 1;
             }
             let rev = d.revisions.entry(e.revision.clone()).or_default();
+            rev.last_received = received;
             if let Some(previous) = rev.timestamp.or(rev.observed) {
                 d.timeline
                     .remove(&(previous, rev.ordinal, e.revision.clone()));
             } else {
-                rev.ordinal = d.timeline.len();
+                discovered = true;
+                rev.ordinal = d.next_ordinal;
+                d.next_ordinal += 1;
             }
             rev.observed = Some(rev.observed.map_or(t, |old| old.min(t)));
             if !e.revision_type.is_empty() {
@@ -294,6 +358,12 @@ impl Model {
                 rev.parent.clone_from(&e.parent);
             }
             rev.root |= e.root;
+            if !e.operation.is_empty() {
+                rev.operation.clone_from(&e.operation);
+            }
+            if let Some(time) = e.committed_at_ms {
+                rev.timestamp = Some(time);
+            }
             if e.kind == COMMIT {
                 rev.timestamp = Some(rev.timestamp.map_or(t, |old| old.min(t)));
             }
@@ -307,7 +377,7 @@ impl Model {
             }
         }
         let b = d.refs.entry(e.reference.clone()).or_default();
-        if matches!(e.kind.as_str(), COMMIT | UPDATE) && t >= b.updated {
+        if (matches!(e.kind.as_str(), COMMIT | UPDATE) || e.observed_head) && t >= b.updated {
             for reader in b.readers.values_mut() {
                 if reader.checkpoint == e.revision {
                     reader.behind_since = 0;
@@ -325,7 +395,7 @@ impl Model {
             let w = b.writers.entry(e.producer.clone()).or_default();
             *w = (*w).max(t);
         }
-        if !e.consumer.is_empty() {
+        if !e.consumer.is_empty() && matches!(e.kind.as_str(), PROGRESS | CHECKPOINT | HEARTBEAT) {
             let r = b
                 .readers
                 .entry((e.consumer.clone(), e.instance.clone()))
@@ -339,7 +409,39 @@ impl Model {
                 r.current.clone_from(&e.current);
                 r.next.clone_from(&e.next);
             }
+            if e.kind == CHECKPOINT {
+                r.work.record(&e, received);
+            }
             if e.kind == CHECKPOINT && t >= r.completed {
+                if !r.checkpoint.is_empty() && r.checkpoint != e.revision {
+                    let ancestor = |child: &str, parent: &str| {
+                        let mut id = child;
+                        while !id.is_empty() {
+                            if id == parent {
+                                return true;
+                            }
+                            let Some(node) = d.revisions.get(id) else {
+                                break;
+                            };
+                            id = &node.parent;
+                        }
+                        false
+                    };
+                    if !ancestor(&e.revision, &r.checkpoint) {
+                        r.work.reset_window();
+                        if ancestor(&r.checkpoint, &e.revision) {
+                            if r.replay_until.is_empty() {
+                                r.replay_until.clone_from(&r.checkpoint);
+                            }
+                        } else {
+                            r.replay_until.clear();
+                        }
+                    }
+                    if !r.replay_until.is_empty() && ancestor(&e.revision, &r.replay_until) {
+                        r.replay_until.clear();
+                    }
+                }
+                r.work.sample(t, &e, &b.head);
                 if r.checkpoint != e.revision {
                     r.behind_since = if b.head.is_empty() || b.head == e.revision {
                         0
@@ -360,7 +462,7 @@ impl Model {
             }
         }
         let cutoff = received / MINUTE - 1440;
-        if matches!(e.kind.as_str(), COMMIT | CHECKPOINT) && t / MINUTE >= cutoff {
+        if (discovered || e.kind == CHECKPOINT) && t / MINUTE >= cutoff {
             self.minutes.entry(t / MINUTE).or_default()[usize::from(e.kind == CHECKPOINT)] += 1;
         }
         while self

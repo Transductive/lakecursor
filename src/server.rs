@@ -1,6 +1,6 @@
 use crate::{
     protocol::{Event, Receipt, ingestion_server::Ingestion},
-    store::{Error, Store},
+    store::{Action, Error, Store},
     web,
 };
 use axum::{
@@ -58,6 +58,33 @@ pub fn router(app: App) -> Router {
                 } else {
                     StatusCode::SERVICE_UNAVAILABLE
                 }
+            }),
+        )
+        .route(
+            "/api/v1/storage",
+            get(async |State(app): State<App>| app.store.admin(Action::Usage).await.map(Json)),
+        )
+        .route(
+            "/api/v1/storage/preview",
+            post(
+                async |State(app): State<App>, Json(filter): Json<crate::retention::Filter>| {
+                    app.store.admin(Action::Preview(filter)).await.map(Json)
+                },
+            ),
+        )
+        .route(
+            "/api/v1/storage/clear",
+            post(async |State(app): State<App>, Json(token): Json<String>| {
+                app.store.admin(Action::Confirm(token)).await.map(Json)
+            }),
+        )
+        .route(
+            "/storage.js",
+            get(async || {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../static/storage.js"),
+                )
             }),
         )
         .route("/api/v1/events", post(report).get(web::events))

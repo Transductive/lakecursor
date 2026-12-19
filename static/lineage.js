@@ -189,6 +189,8 @@ function start() {
       const n = byId.get(id);
       const button = el("button", "node");
       button.dataset.id = id;
+      if (n.expired) button.classList.add("expired");
+      if (n.operation === "replace") button.classList.add("rewrite");
       button.style.setProperty("--lane", laneColor(p.lane));
       button.title =
         n.kind + " " + id + " · " + fmt(n.timestamp_ms) + " UTC · " + n.size;
@@ -213,7 +215,15 @@ function start() {
       label.append(icon("datasets"), el("code", null, id));
       const meta = el("span", "node-caption");
       meta.append(
-        el("span", null, fmt(n.timestamp_ms)),
+        el(
+          "span",
+          null,
+          n.expired
+            ? "Expired"
+            : n.operation === "replace"
+              ? "Rewrite"
+              : fmt(n.timestamp_ms),
+        ),
         el("span", null, n.size),
       );
       button.append(flags, label, meta);
@@ -465,10 +475,28 @@ function start() {
         ["Expected next", c.next, true],
         ["Byte lag", c.byte_lag],
         [
+          "Head seen",
+          c.head_observed_ms
+            ? new Date(c.head_observed_ms)
+                .toISOString()
+                .slice(0, 19)
+                .replace("T", " ") + " UTC"
+            : null,
+        ],
+        ...(c.replay_until ? [["Replaying to", c.replay_until, true]] : []),
+        [
           "Revisions behind",
           c.revisions_behind?.toLocaleString("en-US") ?? "—",
         ],
       ]);
+      if (c.checkpoint_expired)
+        box.append(
+          el(
+            "p",
+            null,
+            "Checkpoint snapshot expired. Resume may require a new starting point.",
+          ),
+        );
       if (c.diverged)
         box.append(el("p", null, "Checkpoint outside branch ancestry"));
       if (!positions.has(position(c)))
@@ -502,11 +530,14 @@ function start() {
       );
       facts(box, [
         ["Parent", n.parent || (n.root ? "Root" : "Unknown"), !!n.parent],
-        ["Producer", n.producer || null],
+        ["Operation", n.operation || null],
+        ...(n.expired ? [["Snapshot", "Expired"]] : []),
         ["Size", n.size],
         ["Records", n.records],
         ["Files", n.files],
       ]);
+      if (n.operation === "replace")
+        box.append(el("p", null, "File rewrite · adds no work to append lag"));
       if (n.parent && !positions.has(n.parent))
         box.append(el("p", null, "Parent outside loaded revisions"));
     }

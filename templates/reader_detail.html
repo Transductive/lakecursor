@@ -6,7 +6,7 @@
 <dl>
 <dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
 <dt>Instance</dt><dd>{{ self.value(r.instance) }}</dd>
-<dt>Last report</dt><dd>{{ self.timestamp(Some(*r.last_seen_ms)) }}</dd>
+<dt>Head seen</dt><dd>{{ self.timestamp(*r.head_observed_ms) }}</dd>
 <dt>Checkpoint time</dt><dd>{{ self.timestamp(*r.checkpoint_ms) }}</dd>
 </dl>
 </section>
@@ -29,6 +29,18 @@
 <dt>Commit time gap</dt><dd>{{ self.duration(*r.lag.milliseconds) }}</dd>
 </dl>
 </section>
+<section>
+<h3>Reader pace{% if r.pace.window_ms.is_some() %} <small>Last {{ self.duration(*r.pace.window_ms) }}</small>{% endif %}</h3>
+<dl>
+<dt>Advanced</dt><dd>{{ self.rate(*r.pace.advanced_bps) }}</dd>
+<dt>Incoming</dt><dd>{{ self.rate(*r.pace.incoming_bps) }}</dd>
+<dt title="Estimated time to drain the byte backlog at the recent net pace">Catch-up ETA</dt><dd>{{ self.duration(*r.pace.catch_up_ms) }}</dd>
+<dt title="Measured bytes divided by the latest checkpoint duration">Last throughput</dt><dd>{{ self.rate(*r.last_throughput_bps) }}</dd>
+<dt>Last duration</dt><dd>{{ self.duration(*r.duration_ms) }}</dd>
+<dt>Processed</dt><dd>{{ self.bytes(*r.processed_bytes) }}{% if r.processed_records.is_some() %}<small>{{ self.metric(*r.processed_records) }} records</small>{% endif %}</dd>
+</dl></section>
+{% if !r.replay_until.is_empty() %}<p>Replaying from an earlier checkpoint. Previous position <code>{{ r.replay_until }}</code></p>{% endif %}
+{% if r.checkpoint_expired %}<p>The checkpoint snapshot has expired. Resuming may require a new starting point.</p>{% endif %}
 {% if r.checkpoint.is_empty() %}<p>No durable checkpoint reported.</p>
 {% else if r.head.is_empty() %}<p>No head reported for this reference.</p>
 {% else if r.lag.diverged %}<p>The checkpoint is outside the observed head’s ancestry.</p>

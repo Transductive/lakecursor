@@ -331,6 +331,8 @@ async fn postgres_reopens_and_deduplicates() {
     let url = std::env::var("LAKEWATCH_TEST_POSTGRES").unwrap();
     assert!(url.starts_with("postgres"));
     restart(&url).await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    cleanup_restart(&url).await;
 }
 
 #[tokio::test]
@@ -512,4 +514,220 @@ async fn revision_window_uses_event_time_and_counts_unique_reported_nodes() {
     let html = get(&s, "/?page=datasets").await;
     assert!(html.contains("Go live") && html.contains("Last 100"));
     assert!(!html.contains("id=\"live\""));
+}
+
+#[tokio::test]
+async fn reader_observations_distinguish_rewrites_replays_and_expiry() {
+    let s = memory().await;
+    let now = Utc::now().timestamp_millis();
+    for (i, (id, parent, bytes, operation)) in [
+        ("a", "", 1, "append"),
+        ("b", "a", 60000, "append"),
+        ("c", "b", 500000000000, "replace"),
+        ("d", "c", 20000, "append"),
+        ("e", "d", 10000, "append"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let t = now - 90000 + i as i64 * 10000;
+        s.report(Event {
+            consumer: "observer".into(),
+            operation: operation.to_string(),
+            parent: parent.to_string(),
+            bytes: Some(*bytes),
+            committed_at_ms: Some(t),
+            timestamp_ms: Some(t),
+            observed_head: true,
+            ..event(id, "revision.observed", id)
+        })
+        .await
+        .unwrap();
+        if *id == "d" {
+            s.report(Event {
+                timestamp_ms: Some(now - 60000),
+                ..checkpoint("start", "a")
+            })
+            .await
+            .unwrap();
+        }
+    }
+    let end = Event {
+        timestamp_ms: Some(now - 1000),
+        processed_bytes: Some(42),
+        duration_ms: Some(500),
+        ..checkpoint("end", "b")
+    };
+    s.report(end.clone()).await.unwrap();
+    assert!(s.report(end).await.unwrap().duplicate);
+    let data = overview(&s).await;
+    assert_eq!(data["consumers"].as_array().unwrap().len(), 1);
+    let row = &data["consumers"][0];
+    assert_eq!(row["lag"]["bytes"], 30000);
+    assert_eq!(row["lag"]["revisions"], 3);
+    assert_eq!(row["lag"]["milliseconds"], 30000);
+    assert_eq!(row["processed_bytes"], 42);
+    assert_eq!(row["last_throughput_bps"], 84);
+    assert!((36000..37000).contains(&row["pace"]["catch_up_ms"].as_i64().unwrap()));
+    s.report(checkpoint("rewind", "a")).await.unwrap();
+    s.report(event("expiry", "revision.expired", "a"))
+        .await
+        .unwrap();
+    let data = overview(&s).await;
+    let row = &data["consumers"][0];
+    assert_eq!(row["replay_until"], "b");
+    assert_eq!(row["checkpoint_expired"], true);
+    assert!(row["pace"]["catch_up_ms"].is_null());
+    s.report(checkpoint("resume", "d")).await.unwrap();
+    assert_eq!(overview(&s).await["consumers"][0]["replay_until"], "");
+    let html = get(&s, "/").await;
+    assert!(!html.contains("Producer"));
+    assert!(html.contains("Head seen"));
+}
+
+async fn storage_post(s: &Store, action: &str, input: Value, code: u16) -> Value {
+    let req = Request::post(format!("/api/v1/storage/{action}"))
+        .header("content-type", "application/json")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let resp = api(s.clone()).oneshot(req).await.unwrap();
+    assert_eq!(resp.status().as_u16(), code);
+    serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap()
+}
+
+async fn cleanup_restart(url: &str) {
+    let s = Store::open(url).await.unwrap();
+    let id = Utc::now().timestamp_micros().to_string();
+    s.report(Event {
+        dataset: id.clone(),
+        observed_head: true,
+        parent: "base".into(),
+        bytes: Some(7000),
+        ..event(&id, "revision.observed", "head")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        dataset: id.clone(),
+        processed_bytes: Some(10),
+        ..checkpoint(&format!("{id}-a"), "base")
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let scope =
+        json!({"dataset":id,"consumer":"reader","category":"checkpoints","older_than_days":0});
+    let preview = storage_post(&s, "preview", scope, 200).await;
+    assert_eq!(preview["reports"], 1);
+    storage_post(&s, "clear", json!("wrong"), 409).await;
+    let newer = Event {
+        dataset: id.clone(),
+        processed_bytes: Some(20),
+        ..checkpoint(&format!("{id}-b"), "base")
+    };
+    s.report(newer.clone()).await.unwrap();
+    storage_post(&s, "clear", preview["token"].clone(), 200).await;
+    storage_post(&s, "clear", preview["token"].clone(), 409).await;
+    assert!(s.report(newer.clone()).await.unwrap().duplicate);
+    let stats: Value = serde_json::from_str(&get(&s, "/api/v1/storage").await).unwrap();
+    assert!(stats["state_bytes"].as_i64().unwrap() > 0);
+    assert!(stats["allocated_bytes"].as_i64().unwrap() > 0);
+    assert_eq!(stats["policy"]["days"], 7);
+    let after = Event {
+        dataset: id.clone(),
+        processed_bytes: Some(30),
+        ..checkpoint(&format!("{id}-c"), "base")
+    };
+    s.report(after).await.unwrap();
+    drop(s);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let s = Store::open(url).await.unwrap();
+    let data = overview(&s).await;
+    let row = data["consumers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["dataset"] == id)
+        .unwrap();
+    assert_eq!(row["processed_bytes"], 60);
+    assert_eq!(row["lag"]["bytes"], 7000);
+    assert!(s.report(newer).await.unwrap().duplicate);
+    assert!(!get(&s, "/api/v1/events").await.contains(&format!("{id}-a")));
+}
+#[tokio::test]
+async fn scoped_cleanup_and_sqlite_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    cleanup_restart(&format!(
+        "sqlite://{}/state.db?mode=rwc",
+        dir.path().display()
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn metrics_arrive_over_otlp_grpc() {
+    use opentelemetry_proto::tonic::{
+        collector::metrics::v1::{
+            ExportMetricsServiceRequest, ExportMetricsServiceResponse,
+            metrics_service_server::{MetricsService, MetricsServiceServer},
+        },
+        metrics::v1::{metric::Data, number_data_point::Value as Number},
+    };
+    struct Collector(tokio::sync::mpsc::Sender<ExportMetricsServiceRequest>);
+    #[tonic::async_trait]
+    impl MetricsService for Collector {
+        async fn export(
+            &self,
+            req: tonic::Request<ExportMetricsServiceRequest>,
+        ) -> Result<tonic::Response<ExportMetricsServiceResponse>, tonic::Status> {
+            let _ = self.0.send(req.into_inner()).await;
+            Ok(tonic::Response::new(Default::default()))
+        }
+    }
+    let s = memory().await;
+    s.report(Event {
+        observed_head: true,
+        bytes: Some(600),
+        parent: "base".into(),
+        ..event("a", "revision.observed", "head")
+    })
+    .await
+    .unwrap();
+    s.report(Event {
+        processed_records: Some(14),
+        ..checkpoint("b", "base")
+    })
+    .await
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let task = tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_service(MetricsServiceServer::new(Collector(tx)))
+            .serve_with_incoming(TcpListenerStream::new(listener)),
+    );
+    lakewatch::telemetry::start(s, url, 1000).unwrap();
+    let batch = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let metrics = &batch.resource_metrics[0].scope_metrics[0].metrics;
+    let find = |name: &str| {
+        metrics
+            .iter()
+            .find(|m| m.name == format!("lakewatch.reader.{name}"))
+    };
+    assert!(find("lag.records").is_none());
+    let Some(Data::Gauge(g)) = &find("lag.bytes").unwrap().data else {
+        panic!()
+    };
+    assert_eq!(g.data_points[0].value, Some(Number::AsInt(600)));
+    assert_eq!(g.data_points[0].attributes.len(), 3);
+    let Some(Data::Sum(sum)) = &find("processed.records").unwrap().data else {
+        panic!()
+    };
+    assert_eq!(sum.data_points[0].value, Some(Number::AsInt(14)));
+    assert!(sum.is_monotonic);
+    task.abort();
 }

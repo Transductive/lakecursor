@@ -24,6 +24,21 @@ struct Options {
         default_value = "sqlite://lakewatch.db?mode=rwc"
     )]
     database_url: String,
+    /// OTLP/gRPC metrics collector. Export is disabled until configured.
+    #[arg(
+        long,
+        env = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+        hide_env_values = true
+    )]
+    otlp_endpoint: Option<String>,
+    #[arg(long, env = "OTEL_METRIC_EXPORT_INTERVAL", default_value_t = 60000)]
+    export_interval_ms: u64,
+    #[arg(long, env = "LAKEWATCH_RETENTION_DAYS", default_value_t = 7)]
+    retention_days: u32,
+    #[arg(long, env = "LAKEWATCH_RETENTION_RULES", default_value = "{}")]
+    retention_rules: String,
+    #[arg(long, env="LAKEWATCH_STORAGE_BUDGET_MB", default_value_t=50, value_parser=clap::value_parser!(u32).range(1..))]
+    storage_budget_mb: u32,
     /// Run simulated activity in an isolated, temporary SQLite database.
     #[arg(long)]
     demo: bool,
@@ -34,14 +49,23 @@ async fn main() -> anyhow::Result<()> {
     let opts = Options::parse();
     let http = TcpListener::bind(opts.http).await?;
     let grpc = TcpListener::bind(opts.grpc).await?;
-    let store = Store::open(if opts.demo {
-        "sqlite::memory:"
-    } else {
-        &opts.database_url
-    })
+    let mut retention =
+        lakewatch::retention::Policy::new(opts.retention_days, &opts.retention_rules)?;
+    retention.budget_mb = opts.storage_budget_mb;
+    let store = Store::open_with_policy(
+        if opts.demo {
+            "sqlite::memory:"
+        } else {
+            &opts.database_url
+        },
+        retention,
+    )
     .await?;
     if opts.demo {
         demo::start(store.clone()).await?;
+    }
+    if let Some(endpoint) = opts.otlp_endpoint.filter(|s| !s.is_empty()) {
+        lakewatch::telemetry::start(store.clone(), endpoint, opts.export_interval_ms)?;
     }
     let app = App {
         store: store.clone(),

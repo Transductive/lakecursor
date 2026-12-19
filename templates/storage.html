@@ -1,0 +1,51 @@
+<div id="storage" {% if demo %}data-demo{% endif %}>
+<p id="storage-status" role="status">Reading Lakewatch metadata…</p>
+<div id="storage-body" hidden>
+<div class="storage-top">
+<section class="panel">
+<div class="section-title"><h2>Metadata storage</h2><small id="db-engine"></small></div>
+<div class="allocation"><strong id="allocated"></strong><span id="budget"></span><b id="percentage"></b></div>
+<div class="usage-track"><div id="used"></div></div>
+<div class="storage-facts">
+<div><small>Raw reports</small><strong id="reports"></strong></div>
+<div><small>Report data</small><strong id="raw"></strong></div>
+<div><small>Saved state</small><strong id="saved"></strong></div>
+</div>
+<p id="allocation-note"></p>
+</section>
+<section class="panel">
+<h2>Default retention</h2>
+<div class="allocation"><strong id="days"></strong></div>
+<p>Lakewatch checks for old reports every hour. Reader rules override table rules. Current pointers and the history needed to calculate lag stay available.</p>
+<p id="oldest"></p>
+</section>
+</div>
+<section class="panel cleanup">
+<h2>Clear report history</h2>
+<p>Only raw Lakewatch reports and their retry IDs are cleared. Saved positions, totals and Iceberg data stay intact.</p>
+<form id="scope">
+<label>Table<select id="table-scope"></select></label>
+<label>Consumer<select id="consumer-scope"></select></label>
+<label>Report type<select id="report-kind">
+<option value="progress">In-flight progress</option>
+<option value="checkpoints">Checkpoints</option>
+<option value="metadata">Snapshot metadata</option>
+<option value="heartbeats">Legacy liveness reports</option>
+<option value="all">All reports</option>
+</select></label>
+<label>Age<select id="age-scope"><option value="7">Over 7 days</option><option value="1">Over 24 hours</option><option value="0">Any age</option></select></label>
+<button type="submit" class="primary" id="preview">Preview cleanup</button>
+</form>
+<p id="cleanup-status" role="status"></p>
+</section>
+<section class="panel rules"><h2>Storage by table</h2>
+<div class="scroll"><table><thead><tr><th>Table</th><th>Report data</th><th>Reports</th><th>Snapshots</th><th>Report retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
+<p id="empty-rules" hidden>Tables appear when readers report their first positions.</p></section>
+</div>
+<dialog id="confirm-cleanup" aria-labelledby="confirm-title">
+<h2 id="confirm-title">Clear these reports?</h2>
+<p id="selection"></p><p id="impact"></p>
+<p>This cannot be undone. Retrying a cleared report ID counts as a new report. The database may reuse freed space without shrinking its files.</p>
+<div class="confirm-buttons"><button id="cancel">Cancel</button><button id="clear-reports" class="primary">Clear reports</button></div>
+</dialog>
+</div>

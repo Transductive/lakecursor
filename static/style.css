@@ -330,7 +330,7 @@ select option {
   margin-bottom: 20px;
 }
 .stats {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
 }
 .stat {
   display: flex;
@@ -360,9 +360,7 @@ select option {
   width: 23px;
   height: 23px;
 }
-.producers .stat-icon {
-  color: #8855ef;
-}
+
 .consumers .stat-icon {
   color: #09ab91;
 }
@@ -744,7 +742,7 @@ dd {
     gap: 28px;
   }
   .stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .charts {
     grid-template-columns: 1fr;
@@ -816,6 +814,7 @@ dd {
     gap: 9px;
   }
   .stats {
+    grid-template-columns: repeat(2, 1fr);
     gap: 10px;
   }
   .stat-icon {
@@ -933,13 +932,13 @@ dd {
 .readers th:first-child,
 .readers td:first-child {
   padding-left: 18px;
-  width: 21%;
+  width: 20%;
 }
 .readers th:nth-child(2) {
-  width: 16%;
+  width: 15%;
 }
 .readers .position {
-  width: 13%;
+  width: 12%;
   text-align: left;
 }
 .readers .position span,
@@ -973,8 +972,8 @@ dd {
 .readers .records {
   width: 9.5%;
 }
-.readers .files {
-  width: 6%;
+.readers .pace {
+  width: 9%;
 }
 .readers .revisions {
   width: 7.5%;
@@ -1047,7 +1046,7 @@ dd {
 .reader-detail {
   padding: 10px 25px 21px;
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
+  grid-template-columns: 1.15fr 1fr 1fr 1fr;
   gap: 32px;
   text-align: left;
   overflow-wrap: anywhere;
@@ -1154,7 +1153,7 @@ dd {
   .readers th:nth-child(2) {
     width: 18%;
   }
-  .readers .files {
+  .readers .pace {
     width: 7%;
   }
   .readers .revisions {
@@ -1170,6 +1169,7 @@ dd {
     width: 10.5%;
   }
   .reader-detail {
+    grid-template-columns: 1fr 1fr;
     gap: 18px;
     padding: 10px 15px 20px;
   }
@@ -1271,6 +1271,169 @@ dd {
   .throughput .controls {
     width: 100%;
     justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+
+.readers .job .expired-note,
+.readers .job .replay-note {
+  display: block;
+  color: var(--blue);
+  font-weight: 600;
+}
+.readers .job .expired-note {
+  color: var(--red);
+}
+@media (max-width: 620px) {
+  .stats .lag {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 970px) and (max-width: 1150px) {
+  nav {
+    gap: 18px;
+  }
+  .bar {
+    gap: 24px;
+  }
+}
+#storage .panel {
+  padding: 22px 24px;
+  margin-bottom: 20px;
+}
+.storage-top {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 20px;
+}
+#storage .section-title {
+  padding: 0;
+  border: 0;
+  height: auto;
+}
+#storage p {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#storage p:empty {
+  display: none;
+}
+#storage .allocation {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  margin-top: 14px;
+  color: var(--muted);
+}
+.allocation strong {
+  font-size: 30px;
+  color: var(--text);
+  letter-spacing: -1px;
+}
+#percentage {
+  margin-left: auto;
+  color: var(--blue);
+}
+.usage-track {
+  background: var(--line);
+  height: 8px;
+  border-radius: 5px;
+  margin: 8px 0 20px;
+  overflow: hidden;
+}
+#used {
+  background: var(--blue);
+  height: 100%;
+  border-radius: 5px;
+}
+#used.over {
+  background: var(--orange);
+}
+.storage-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.storage-facts strong {
+  display: block;
+  font-size: 17px;
+}
+#scope {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;
+  align-items: end;
+  gap: 15px;
+  margin-top: 18px;
+}
+#scope label {
+  font-size: 12px;
+  color: var(--sub);
+  min-width: 0;
+}
+#scope select {
+  display: block;
+  appearance: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  width: 100%;
+  padding: 0 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  margin-top: 6px;
+}
+#scope select,
+#scope .primary {
+  height: 38px;
+}
+#storage .rules h2 {
+  margin-bottom: 16px;
+}
+#storage .rules td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 12px;
+}
+#storage #impact {
+  font-size: 17px;
+  color: var(--text);
+  font-weight: 650;
+}
+#storage .confirm-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 22px;
+  margin-top: 24px;
+}
+#clear-reports {
+  background: #bb303e;
+  color: white;
+}
+#storage #cleanup-status {
+  color: var(--blue);
+}
+@media (max-width: 1000px) {
+  #scope {
+    grid-template-columns: 1fr 1fr;
+  }
+  .storage-top {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+@media (max-width: 600px) {
+  #scope {
+    grid-template-columns: 1fr;
+  }
+  #storage .panel {
+    padding: 16px;
+  }
+  .storage-facts strong {
+    font-size: 14px;
+  }
+  #storage .allocation {
     flex-wrap: wrap;
   }
 }

@@ -3,7 +3,7 @@ name = "lakewatch"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Metadata-only monitoring for lakehouse producers and streaming consumers"
+description = "Metadata-only monitoring for streaming lakehouse readers"
 
 [dependencies]
 anyhow = "1"
@@ -12,11 +12,13 @@ axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 prost = "0.14"
+rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "postgres", "any"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
-tonic = "0.14"
+tonic = { version = "0.14", features = ["tls-ring", "tls-webpki-roots"] }
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic", "metrics"] }
 tonic-prost = "0.14"
 tokio-stream = { version = "0.1", features = ["net"] }
 

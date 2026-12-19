@@ -4,6 +4,9 @@ pub mod protocol {
 pub mod demo;
 mod lineage;
 pub mod model;
+pub mod pace;
+pub mod retention;
 pub mod server;
 pub mod store;
+pub mod telemetry;
 mod web;

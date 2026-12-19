@@ -10,14 +10,6 @@ const TABLES: [&str; 6] = [
     "commerce.customers",
     "platform.sessions",
 ];
-const WRITERS: [&str; 6] = [
-    "order-service",
-    "event-collector",
-    "payment-gateway",
-    "stock-sync",
-    "crm-import",
-    "session-writer",
-];
 // Consumer, engine, dataset, distance from head. The last reader stops reporting.
 const JOBS: [(&str, &str, usize, usize); 12] = [
     ("orders-enrichment", "Flink", 0, 0),
@@ -38,6 +30,7 @@ const JOBS: [(&str, &str, usize, usize); 12] = [
 struct Simulation {
     seq: [usize; 6],
     id: u64,
+    sizes: [std::collections::VecDeque<(i64, i64)>; 6],
     last_fork: [usize; 6],
 }
 fn revision(i: usize, n: usize) -> String {
@@ -61,7 +54,8 @@ impl Simulation {
     }
     async fn tick(&mut self, store: &Store, t: i64, start: i64) -> anyhow::Result<()> {
         let slot = t / 10_000;
-        for (i, writer) in WRITERS.iter().enumerate() {
+        for (i, _) in TABLES.iter().enumerate() {
+            let observer = JOBS[i].0;
             let wave = (slot as f64 / 17.).sin() * 0.14 + (slot as f64 / 6.).cos() * 0.12;
             let x = ((slot * 397 + i as i64 * 313 + slot / 6 * 97) % 1009) as f64 / 1009.;
             let commit = self.seq[i] == 0 || x < 0.41 + wave || (t >= start && i == 1);
@@ -72,31 +66,25 @@ impl Simulation {
                 // represent very different amounts of outstanding work.
                 let records = (1100 + (slot % 15) * 271) * [65, 470, 55, 22, 15, 165][i];
                 let bytes = records * [230, 345, 495, 805, 115, 218][i];
+                let rewrite = (n + 1).is_multiple_of(12);
+                self.sizes[i].push_front(if rewrite { (0, 0) } else { (bytes, records) });
+                self.sizes[i].truncate(13);
                 self.send(
                     store,
                     i,
                     t,
                     Event {
-                        kind: COMMIT.into(),
-                        producer: writer.to_string(),
+                        kind: OBSERVE.into(),
+                        observed_head: true,
+                        committed_at_ms: Some(t),
+                        consumer: observer.into(),
+                        operation: if rewrite { "replace" } else { "append" }.into(),
                         revision: revision(i, n + 1),
                         root: n == 0,
                         parent: if n > 0 { revision(i, n) } else { String::new() },
                         records: Some(records),
                         bytes: Some(bytes),
                         files: Some(1 + bytes / 128_000_000),
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            } else if slot % 3 == 0 {
-                self.send(
-                    store,
-                    i,
-                    t,
-                    Event {
-                        kind: HEARTBEAT.into(),
-                        producer: writer.to_string(),
                         ..Default::default()
                     },
                 )
@@ -115,9 +103,12 @@ impl Simulation {
                         i,
                         t,
                         Event {
-                            kind: COMMIT.into(),
+                            kind: OBSERVE.into(),
+                            observed_head: true,
+                            committed_at_ms: Some(t),
                             reference: "qa".into(),
-                            producer: "qa-replay".into(),
+                            consumer: observer.into(),
+                            operation: "append".into(),
                             revision: id.clone(),
                             parent,
                             records: Some(104_000 * step as i64),
@@ -135,6 +126,7 @@ impl Simulation {
                     t,
                     Event {
                         kind: UPDATE.into(),
+                        consumer: observer.into(),
                         reference: "release".into(),
                         reference_type: "tag".into(),
                         revision: revision(i, head - 1),
@@ -154,6 +146,7 @@ impl Simulation {
                     ..Default::default()
                 };
                 let done = self.seq[i] - lag;
+                let (bytes, records) = self.sizes[i][lag];
                 if commit {
                     self.send(
                         store,
@@ -162,6 +155,9 @@ impl Simulation {
                         Event {
                             kind: CHECKPOINT.into(),
                             revision: revision(i, done),
+                            processed_bytes: Some(bytes),
+                            processed_records: Some(records),
+                            duration_ms: Some(1000 + slot % 3000),
                             ..job.clone()
                         },
                     )
@@ -180,17 +176,6 @@ impl Simulation {
                         )
                         .await?;
                     }
-                } else if slot % 3 == 0 {
-                    self.send(
-                        store,
-                        i,
-                        t,
-                        Event {
-                            kind: HEARTBEAT.into(),
-                            ..job
-                        },
-                    )
-                    .await?;
                 }
             }
         }
@@ -203,6 +188,36 @@ pub async fn start(store: Store) -> anyhow::Result<()> {
     for i in (0..=390).rev() {
         sim.tick(&store, start - i * 10_000, start).await?;
     }
+    // Rewind one reader and explicitly confirm one expired checkpoint.
+    let archived = store.view.read().await.datasets[TABLES[5]].refs["main"].readers
+        [&("session-archive".into(), "worker-12".into())]
+        .checkpoint
+        .clone();
+    sim.send(
+        &store,
+        5,
+        start,
+        Event {
+            kind: EXPIRE.into(),
+            consumer: "session-windowing".into(),
+            revision: archived,
+            ..Default::default()
+        },
+    )
+    .await?;
+    sim.send(
+        &store,
+        3,
+        start,
+        Event {
+            kind: CHECKPOINT.into(),
+            consumer: "inventory-sync".into(),
+            instance: "worker-04".into(),
+            revision: revision(3, sim.seq[3] - 18),
+            ..Default::default()
+        },
+    )
+    .await?;
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(6)).await;

@@ -1,15 +1,17 @@
-<dialog id="connect" aria-label="Connect a reporter">
-<button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reporter</h2>
-<p>Send metadata after a successful commit or durable checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
+<dialog id="connect" aria-label="Connect a reader">
+<button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reader</h2>
+<p>Report snapshots discovered by your reader and checkpoint after durable processing. Use a unique event ID for each report and reuse it on retries.</p>
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
 <h3>HTTP · POST</h3><code id="endpoint">/api/v1/events</code>
-<div class="sample"><strong>Producer commit</strong><button data-copy="commit"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
-<pre id="commit">{
-  "event_id": "commit-001",
-  "type": "revision.committed",
+<div class="sample"><strong>Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
+<pre id="observation">{
+  "event_id": "observation-001",
+  "type": "revision.observed",
   "dataset": "sales.orders",
   "format": "Iceberg",
-  "producer": "orders-writer",
+  "consumer": "orders-rollup",
+  "observed_head": true,
+  "operation": "append",
   "revision": "92841",
   "parent": "72036",
   "bytes": 128500000,

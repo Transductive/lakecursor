@@ -32,7 +32,8 @@ struct Node {
     root: bool,
     children: usize,
     kind: String,
-    producer: String,
+    operation: String,
+    expired: bool,
     timestamp_ms: i64,
     committed: bool,
     size: String,
@@ -56,6 +57,9 @@ struct Position {
     byte_lag: String,
     revisions_behind: Option<u64>,
     diverged: bool,
+    replay_until: String,
+    checkpoint_expired: bool,
+    head_observed_ms: Option<i64>,
 }
 pub async fn get(
     State(app): State<App>,
@@ -98,6 +102,9 @@ pub async fn get(
                 byte_lag: format_bytes(lag.bytes),
                 revisions_behind: lag.revisions,
                 diverged: lag.diverged,
+                replay_until: r.replay_until.clone(),
+                checkpoint_expired: dataset.expired(&r.checkpoint),
+                head_observed_ms: (branch.updated > 0).then_some(branch.updated),
             });
         }
     }
@@ -121,7 +128,8 @@ pub async fn get(
                 root: r.root,
                 children: r.children,
                 kind: kind.into(),
-                producer: r.producer.clone(),
+                operation: r.operation.clone(),
+                expired: r.expired,
                 timestamp_ms: *time,
                 committed: r.timestamp.is_some(),
                 size: format_bytes(r.counts[1]),

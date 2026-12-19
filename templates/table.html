@@ -1,6 +1,6 @@
 <section class="panel list">
 <div class="section-title">
-<h2>{% if page=="activity" %}Recent reports{% else if page=="datasets" %}Dataset references{% else if page=="producers" %}Producer streams{% else %}Consumer lag{% endif %}</h2>
+<h2>{% if page=="activity" %}Recent reports{% else if page=="datasets" %}Dataset references{% else %}Consumer lag{% endif %}</h2>
 <div class="controls">
 <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {{ page }}…{% endif %}" aria-label="Filter rows"></label>
 {% if page=="overview" || page=="consumers" %}
@@ -21,24 +21,24 @@
 <th class="position">Checkpoint <span>Observed head</span></th>
 <th aria-sort="descending" class="num bytes"><button data-sort="bytes" title="Outstanding bytes, decimal units">Byte lag<span aria-hidden="true">↓</span></button></th>
 <th  class="num records"><button data-sort="records" title="Outstanding records">Records<span aria-hidden="true">↕</span></button></th>
-<th  class="num files"><button data-sort="files" title="Outstanding files">Files<span aria-hidden="true">↕</span></button></th>
+<th class="num pace"><button data-sort="pace" title="Logical data advanced per second over recent checkpoints">Pace<span aria-hidden="true">↕</span></button></th>
 <th  class="num revisions"><button data-sort="revisions" title="Parent links from observed head to checkpoint">Revisions<span aria-hidden="true">↕</span></button></th>
 <th  class="num milliseconds"><button data-sort="milliseconds" title="Commit time at head minus commit time at checkpoint">Time lag<span aria-hidden="true">↕</span></button></th>
-<th  class="num seen"><button data-sort="seen" title="Time since the latest report from this reader">Last report<span aria-hidden="true">↕</span></button></th>
+<th  class="num seen"><button data-sort="seen" title="Time since the reference head was last observed">Head seen<span aria-hidden="true">↕</span></button></th>
 </tr></thead>
 <tbody>
 {% for r in data.consumers %}
 <tr data-reader data-name="{{ r.name }}" data-instance="{{ r.instance }}" data-dataset="{{ r.dataset }}" data-ref="{{ r.reference }}" data-info="{{ r.engine }} {{ r.instance }}"
-    data-bytes="{{ r.lag.bytes.unwrap_or(-1) }}" data-files="{{ r.lag.files.unwrap_or(-1) }}"
+    data-bytes="{{ r.lag.bytes.unwrap_or(-1) }}" data-pace="{{ r.pace.advanced_bps.unwrap_or(-1) }}"
     data-records="{{ r.lag.records.unwrap_or(-1) }}" data-milliseconds="{{ r.lag.milliseconds.unwrap_or(-1) }}"
-    data-revisions="{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}-1{% endif %}" data-seen="{{ data.as_of_ms - r.last_seen_ms }}">
+    data-revisions="{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}-1{% endif %}" data-seen="{% if let Some(t)=r.head_observed_ms %}{{ data.as_of_ms - *t }}{% else %}-1{% endif %}">
 <td class="identity"><button class="inspect" aria-expanded="false" title="{{ r.name }} · {{ r.engine }} {{ r.instance }}">
 <svg class="icon disclosure" aria-hidden="true"><use href="#i-right"/></svg>
 {% if r.engine=="Flink" %}<span class="engine flink"><svg viewBox="0 0 24 24"><path d="M4 17c-5-9 4-17 12-13l-5 2 2 3c-6-3-8 4-5 7l2-5 3 1 4-5 1 4 4 2-4 3-3-1 3 5H8Z"/></svg></span>
 {% else if r.engine=="Spark" %}<span class="engine spark"><svg viewBox="0 0 24 24"><path d="m3 18 7-7-5-4 8 .5L19 2l-1 7 4 3-6 2-3 7-1-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
 {% else %}<span class="engine"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg></span>{% endif %}
 
-<span class="job">{{ r.name }}{% if !r.instance.is_empty() %}<small>{{ r.instance }}</small>{% endif %}</span>
+<span class="job">{{ r.name }}{% if r.checkpoint_expired %}<small class="expired-note">Checkpoint expired</small>{% else if !r.replay_until.is_empty() %}<small class="replay-note">Replaying</small>{% endif %}{% if !r.instance.is_empty() %}<small>{{ r.instance }}</small>{% endif %}</span>
 </button>
 {% include "reader_detail.html" %}
 </td>
@@ -49,10 +49,10 @@
 {% if r.lag.bytes.unwrap_or(0)>0 %}<span class="meter"><span style="width: {{ self.bar_width(*r.lag.bytes) }}%"></span></span>{% endif %}
 </td>
 <td class="num records" data-label="Records">{{ self.metric(*r.lag.records) }}</td>
-<td class="num files" data-label="Files">{{ self.metric(*r.lag.files) }}</td>
+<td class="num pace" data-label="Pace">{{ self.rate(*r.pace.advanced_bps) }}</td>
 <td class="num revisions" data-label="Revisions">{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}—{% endif %}</td>
 <td class="num milliseconds" data-label="Time lag">{{ self.duration(*r.lag.milliseconds) }}</td>
-<td class="num seen" title="{{ self.timestamp(Some(*r.last_seen_ms)) }}">{{ self.age(*r.last_seen_ms) }}</td>
+<td class="num seen" title="{{ self.timestamp(*r.head_observed_ms) }}">{% if let Some(t)=r.head_observed_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td>
 </tr>
 {% endfor %}
 {% else if page=="datasets" %}
@@ -60,28 +60,15 @@
 <th>Format</th>
 <th>Reference</th>
 <th>Observed head</th>
-<th>Producers</th>
 <th>Consumers</th>
-<th>Head updated</th></tr></thead>
+<th>Head observed</th></tr></thead>
 <tbody>
 {% for r in data.datasets %}<tr><td><button class="open-lineage" data-dataset="{{ r.name }}" data-ref="{{ r.reference }}"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.name }}</button></td>
 <td>{{ self.value(r.format) }}</td>
 <td>{{ r.reference }} <small>{{ r.reference_type }}</small></td>
 <td><code>{{ self.value(r.head) }}</code></td>
-<td>{{ r.producers }}</td>
 <td>{{ r.consumers }}</td>
 <td>{% if let Some(t)=r.updated_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td></tr>
-{% endfor %}
-{% else if page=="producers" %}
-<thead><tr><th>Producer</th>
-<th>Dataset</th>
-<th>Reference</th>
-<th>Last seen</th></tr></thead>
-<tbody>
-{% for r in data.producers %}<tr><td><b>{{ r.name }}</b></td>
-<td>{{ r.dataset }}</td>
-<td>{{ r.reference }}</td>
-<td>{{ self.age(*r.last_seen_ms) }}</td></tr>
 {% endfor %}
 {% else %}
 <thead><tr><th>Reported at</th>
@@ -95,11 +82,11 @@
 <td><code>{{ e.kind }}</code></td>
 <td>{{ e.dataset }}</td>
 <td>{{ e.reference }}</td>
-<td>{{ e.consumer }}{{ e.producer }}</td>
+<td>{{ self.value(e.consumer) }}</td>
 <td>{{ e.revision }}{{ e.current }}</td></tr>
 {% endfor %}
 {% endif %}
 </tbody></table></div>
-<div class="empty" hidden><h3>No matching reports</h3><button id="clear">Clear filters</button><button data-connect>Connect a reporter</button></div>
+<div class="empty" hidden><h3>No matching reports</h3><button id="clear">Clear filters</button><button data-connect>Connect a reader</button></div>
 <footer><span id="count"></span><div><button id="prev" aria-label="Previous page">‹</button><span id="pages"></span><button id="next" aria-label="Next page">›</button></div></footer>
 </section>

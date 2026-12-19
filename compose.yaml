@@ -8,7 +8,12 @@ services:
     volumes:
       - lakewatch-data:/data
     environment:
-      LAKEWATCH_DATABASE_URL: ${LAKEWATCH_DATABASE_URL:-sqlite:///data/lakewatch.db?mode=rwc}
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+      - OTEL_METRIC_EXPORT_INTERVAL
+      - LAKEWATCH_RETENTION_DAYS
+      - LAKEWATCH_RETENTION_RULES
+      - LAKEWATCH_STORAGE_BUDGET_MB
+      - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-sqlite:///data/lakewatch.db?mode=rwc}
 
   demo:
     profiles: [demo]

@@ -35,6 +35,14 @@ struct ReaderRow {
     status: &'static str,
     last_seen_ms: i64,
     checkpoint_ms: Option<i64>,
+    head_observed_ms: Option<i64>,
+    replay_until: String,
+    checkpoint_expired: bool,
+    processed_bytes: Option<i64>,
+    processed_records: Option<i64>,
+    last_throughput_bps: Option<i64>,
+    duration_ms: Option<i64>,
+    pace: crate::pace::Pace,
 }
 #[derive(Serialize)]
 struct DatasetRow {
@@ -96,7 +104,11 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 format: d.format.clone(),
                 reference: reference.clone(),
                 head: b.head.clone(),
-                consumers: b.readers.len(),
+                consumers: b
+                    .readers
+                    .values()
+                    .filter(|r| !r.checkpoint.is_empty() || !r.current.is_empty())
+                    .count(),
                 producers: b.writers.len(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
             });
@@ -115,6 +127,9 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 });
             }
             for ((name, instance), r) in &b.readers {
+                if r.current.is_empty() && r.checkpoint.is_empty() {
+                    continue;
+                }
                 readers.insert(name);
                 let lag = d.lag(&b.head, &r.checkpoint);
                 let status = if now - r.seen > STALE_MS {
@@ -141,6 +156,14 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     current: r.current.clone(),
                     next: r.next.clone(),
                     head: b.head.clone(),
+                    head_observed_ms: (b.updated > 0).then_some(b.updated),
+                    replay_until: r.replay_until.clone(),
+                    checkpoint_expired: d.expired(&r.checkpoint),
+                    processed_bytes: r.work.bytes,
+                    processed_records: r.work.records,
+                    last_throughput_bps: r.work.last_throughput_bps,
+                    duration_ms: r.work.duration_ms,
+                    pace: d.pace(b, r, &lag, now),
                     lag,
                     status,
                     last_seen_ms: r.seen,
@@ -341,6 +364,10 @@ impl Dashboard {
     fn bytes(&self, n: Option<i64>) -> String {
         format_bytes(n)
     }
+    fn rate(&self, n: Option<i64>) -> String {
+        n.map(|_| format!("{}/s", format_bytes(n)))
+            .unwrap_or_else(|| "—".into())
+    }
     fn duration(&self, n: Option<i64>) -> String {
         format_duration(n)
     }
@@ -368,14 +395,19 @@ pub async fn page(
     let (page, title) = match opts.page.as_deref() {
         Some("consumers") => ("consumers", "Consumers"),
         Some("datasets") => ("datasets", "Datasets"),
-        Some("producers") => ("producers", "Producers"),
+        Some("storage") => ("storage", "Lakewatch storage"),
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
     };
     let model = app.store.view.read().await;
     let mut data = snapshot(&model, minutes);
     let events = if page == "activity" {
-        model.recent.iter().cloned().collect()
+        model
+            .recent
+            .iter()
+            .filter(|e| e.kind != crate::model::HEARTBEAT && e.producer.is_empty())
+            .cloned()
+            .collect()
     } else {
         vec![]
     };

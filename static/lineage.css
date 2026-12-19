@@ -609,3 +609,17 @@ body:has(.expanded-view) {
     display: block;
   }
 }
+
+.node.rewrite:not([aria-pressed="true"]) {
+  background: var(--soft);
+  border-style: dashed;
+}
+.node.expired {
+  border-style: dotted;
+  border-width: 2px;
+  color: var(--muted);
+}
+.node.expired .node-caption span:first-child {
+  color: var(--red);
+  font-weight: 600;
+}
