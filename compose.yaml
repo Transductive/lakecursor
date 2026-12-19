@@ -75,8 +75,8 @@ services:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
     volumes:
       - ./java:/java:ro
-      - ./flink:/work:ro
-      - /work/target
+      - ./flink/pom.xml:/work/pom.xml:ro
+      - ./flink/src:/work/src:ro
       - flink-maven:/root/.m2
     command:
       - mvn
@@ -118,10 +118,12 @@ services:
     working_dir: /suite
     volumes:
       - ./java:/suite/java:ro
-      - ./spark:/suite/spark:ro
-      - /suite/spark/target
-      - ./flink:/suite/flink:ro
-      - /suite/flink/target
+      - ./spark/pom.xml:/suite/spark/pom.xml:ro
+      - ./spark/src:/suite/spark/src:ro
+      - ./spark/README.md:/suite/spark/README.md:ro
+      - ./flink/pom.xml:/suite/flink/pom.xml:ro
+      - ./flink/src:/suite/flink/src:ro
+      - ./flink/README.md:/suite/flink/README.md:ro
       - ./tools:/suite/tools:ro
       - ./proto:/suite/proto:ro
       - ./dist:/dist
