@@ -38,7 +38,8 @@
 {% else if r.engine=="Spark" %}<span class="engine spark"><svg viewBox="0 0 24 24"><path d="m3 18 7-7-5-4 8 .5L19 2l-1 7 4 3-6 2-3 7-1-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
 {% else %}<span class="engine"><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg></span>{% endif %}
 
-<span class="job">{{ r.name }}{% if r.checkpoint_expired %}<small class="expired-note">Checkpoint expired</small>{% else if !r.replay_until.is_empty() %}<small class="replay-note">Replaying</small>{% endif %}{% if !r.instance.is_empty() %}<small>{{ r.instance }}</small>{% endif %}</span>
+<span class="job">{{ r.name }}{% if r.checkpoint_expired %}<small class="expired-note">Checkpoint expired</small>{% else if !r.replay_until.is_empty() %}<small class="replay-note">Replaying</small>{% endif %}{% if !r.instance.is_empty() %}<small>{{ r.instance }}</small>{% endif %}
+{% if let Some(p)=r.split_progress %}<small>{% if !p.workers.is_empty() %}{{ p.workers.len() }} workers · {% endif %}{{ p.finished }}/{{ p.total }} splits</small>{% endif %}</span>
 </button>
 {% include "reader_detail.html" %}
 </td>

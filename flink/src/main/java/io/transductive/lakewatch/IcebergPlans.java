@@ -1,0 +1,98 @@
+package io.transductive.lakewatch;
+
+import org.apache.iceberg.Snapshot;
+import org.apache.iceberg.Table;
+import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Iceberg 1.10 / Flink 1.20 compatibility boundary. The public assignment callback omits the
+ * scan range and never fires for empty scans. Read the original planner's already loaded metadata.
+ * Never change the source, run another scan, or refresh the catalog.
+ */
+final class IcebergPlans {
+    private final Table table;
+    private final AtomicReference<?> position;
+
+    IcebergPlans(Object enumerator) throws ReflectiveOperationException {
+        table = (Table) read(read(enumerator, "splitPlanner"), "table");
+        position = (AtomicReference<?>) read(enumerator, "enumeratorPosition");
+    }
+
+    private static Object read(Object owner, String name) throws ReflectiveOperationException {
+        var field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+
+    @SuppressWarnings("unchecked")
+    void discovered(Object result, LakewatchClient client, SplitTracker tracker)
+            throws ReflectiveOperationException {
+        Object from = read(result, "fromPosition");
+        // The enumerator discards overlapping planning results with a stale start position.
+        if (!Objects.equals(from, position.get())) return;
+        Long start = from == null ? null : (Long) read(from, "snapshotId");
+        Long end = (Long) read(read(result, "toPosition"), "snapshotId");
+        if (end == null || end.equals(start)) return;
+        var splits = (Collection<IcebergSourceSplit>) read(result, "splits");
+        var snapshots = new ArrayDeque<Snapshot>();
+        for (Long id = end; id != null && !id.equals(start); ) {
+            Snapshot snapshot = table.snapshot(id);
+            if (snapshot == null) break;
+            snapshots.addFirst(snapshot);
+            if (from == null) break; // Initial full scan or exclusive starting cursor.
+            id = snapshot.parentId();
+        }
+        if (snapshots.isEmpty()) throw new IllegalStateException("Missing planned snapshot");
+        for (var snapshot : snapshots) {
+            var summary = snapshot.summary();
+            client.observed(new LakewatchClient.Snapshot(
+                    Long.toString(snapshot.snapshotId()),
+                    snapshot.parentId() == null ? null : snapshot.parentId().toString(),
+                    snapshot.timestampMillis(), snapshot.operation(),
+                    count(summary, "added-files-size"), count(summary, "added-records"),
+                    count(summary, "added-data-files")), snapshot.snapshotId() == end);
+        }
+        if (from == null && splits.isEmpty()) return; // Starting cursor is not completed work.
+        if (snapshots.size() > 1 && separate(snapshots, splits, tracker)) return;
+        // Unknown sequence numbers or mixed files: the only provable boundary is the range end.
+        tracker.plan(end.toString(), splits.stream().map(IcebergSourceSplit::splitId).toList());
+    }
+
+    private static Long count(Map<String, String> summary, String key) {
+        String value = summary.get(key);
+        return value == null ? null : Long.valueOf(value);
+    }
+
+    private static boolean separate(Collection<Snapshot> snapshots,
+                                    Collection<IcebergSourceSplit> splits, SplitTracker tracker) {
+        Map<Long, List<String>> groups = new HashMap<>();
+        for (Snapshot s : snapshots) {
+            if (s.sequenceNumber() <= 0 || groups.put(s.sequenceNumber(), new ArrayList<>()) != null) {
+                return false;
+            }
+        }
+        for (var split : splits) {
+            List<String> group = null;
+            for (var task : split.task().files()) {
+                var origin = groups.get(task.file().fileSequenceNumber());
+                if (origin == null || (group != null && group != origin)) return false;
+                group = origin;
+            }
+            if (group == null) return false;
+            group.add(split.splitId());
+        }
+        for (Snapshot s : snapshots) {
+            tracker.plan(Long.toString(s.snapshotId()), groups.get(s.sequenceNumber()));
+        }
+        return true;
+    }
+}

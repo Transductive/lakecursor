@@ -46,7 +46,7 @@ For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgr
 
 ## Watch a Flink reader
 
-With Lakewatch running locally, run `docker compose run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads a temporary Iceberg table into a print sink. See the [Flink module](flink/README.md) for the client contract, individual modes and runs up to five minutes.
+With Lakewatch running locally, run `docker compose run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKEWATCH_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](flink/README.md) for the client contract, individual modes and runs up to five minutes.
 
 ## Send two reports
 
@@ -107,6 +107,12 @@ Readers can include their `consumer` on metadata reports. Metadata alone creates
 - On a processing completion, optionally include `processed_bytes`, `processed_records`, and `duration_ms` for that completed interval. These are deltas. Send them once per interval. Checkpoint-only readers can include them on checkpoints until they start reporting processing completions. Replayed work counts toward measured totals. Last throughput divides measured bytes by that interval's duration.
 - While the ID is retained, retry the same payload with the same event ID. Success returns the ID and a `duplicate` boolean. Reusing an ID with different data, contradictory lineage, and cycles return HTTP 409. Invalid fields return 400 or 422.
 - `GET /api/v1/overview?range=60` returns current positions, lag, status, and activity buckets. Supported ranges in minutes are 15, 60, 360, and 1440. The range affects the chart only. `GET /api/v1/events` returns the latest 100 accepted reports in reverse arrival order. `GET /healthz` checks the writer task.
+
+### Parallel sources
+
+Keep `dataset`, `reference` and `consumer` stable for the logical source. The Flink wrapper sends one source-level position and omits the instance. An optional `split_progress` on `consumer.progress` or `consumer.processed` gives the revision, total splits, number finished and a list of workers. A worker reports its subtask index, currently assigned split number and revision, last finished split number and revision, and completion count since the coordinator started. A zero split number indicates no assignment. A new summary replaces the previous worker list. Completed checkpoints leave the worker view unchanged.
+
+Split numbers are display labels local to a plan. Neither the subtask index nor the split number is a durable reader identity. The source can be reading multiple snapshots concurrently. The source-level pointer advances only through consecutive finished plans. Lag, retention and telemetry use this single reader position.
 
 ## Reading the dashboard
 
@@ -222,7 +228,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 ## Scope and testing
 
-This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink client](flink/README.md) requires application-supplied snapshot boundaries.
+This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 

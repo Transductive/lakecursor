@@ -24,6 +24,7 @@ pub struct Options {
 
 #[derive(Serialize)]
 struct ReaderRow {
+    split_progress: Option<crate::protocol::SplitProgress>,
     name: String,
     instance: String,
     engine: String,
@@ -156,6 +157,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     }
                 };
                 consumers.push(ReaderRow {
+                    split_progress: r.split_progress.clone(),
                     name: name.clone(),
                     instance: instance.clone(),
                     engine: r.engine.clone(),

@@ -104,6 +104,31 @@ impl Event {
         if self.kind != PROGRESS && (!self.current.is_empty() || !self.next.is_empty()) {
             return Err("current and next belong to consumer.progress");
         }
+        if let Some(p) = &self.split_progress {
+            let valid = match self.kind.as_str() {
+                PROCESSED => p.revision == self.revision && p.finished == p.total,
+                PROGRESS => p.revision == self.current && p.finished < p.total,
+                _ => false,
+            };
+            let mut ids = BTreeSet::new();
+            if !valid
+                || p.workers.len() > 1024
+                || p.workers.iter().any(|w| {
+                    !ids.insert(w.subtask)
+                        || w.current.is_empty() != (w.split == 0)
+                        || w.last_finished.is_empty() != (w.last_split == 0)
+                        || (w.current == p.revision && w.split > p.total)
+                        || (w.last_finished == p.revision && w.last_split > p.total)
+                        || [&w.current, &w.last_finished].iter().any(|v| {
+                            v.len() > 256
+                                || v.trim() != v.as_str()
+                                || v.chars().any(char::is_control)
+                        })
+                })
+            {
+                return Err("invalid split progress or worker positions");
+            }
+        }
         if [self.records, self.bytes, self.files]
             .into_iter()
             .flatten()
@@ -167,6 +192,8 @@ pub struct Branch {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_progress: Option<crate::protocol::SplitProgress>,
     pub engine: String,
     pub seen: i64,
     #[serde(default)]
@@ -491,6 +518,7 @@ impl Model {
             }
             r.seen = r.seen.max(t);
             if e.kind == PROGRESS && t >= r.progress && t >= r.position_ms() {
+                r.split_progress.clone_from(&e.split_progress);
                 r.progress = t;
                 r.current.clone_from(&e.current);
                 r.next.clone_from(&e.next);
@@ -553,6 +581,7 @@ impl Model {
                     r.processed_at = t;
                 }
                 if t >= r.progress {
+                    r.split_progress.clone_from(&e.split_progress);
                     r.current.clear();
                     r.next.clear();
                 }

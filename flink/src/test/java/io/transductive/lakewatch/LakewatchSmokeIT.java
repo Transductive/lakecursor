@@ -4,6 +4,8 @@ import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.RestartStrategyOptions;
 import org.apache.flink.core.execution.JobClient;
+import org.apache.flink.core.execution.SavepointFormatType;
+import org.apache.flink.runtime.jobgraph.SavepointRestoreSettings;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
@@ -34,8 +36,8 @@ class LakewatchSmokeIT {
         return switch (System.getProperty("lakewatch.mode", "both")) {
             case "both" -> Stream.of(false, true);
             case "off" -> Stream.of(false);
-            case "on" -> Stream.of(true);
-            default -> throw new IllegalArgumentException("lakewatch.mode must be both, on or off");
+            case "on", "rescale" -> Stream.of(true);
+            default -> throw new IllegalArgumentException("lakewatch.mode must be both, on, off or rescale");
         };
     }
 
@@ -59,6 +61,22 @@ class LakewatchSmokeIT {
         return status == JobStatus.RUNNING;
     }
 
+    private JobClient deploy(MockIcebergSource source, String name, boolean checkpoints,
+                             int parallelism, String savepoint) throws Exception {
+        var config = new Configuration().set(RestartStrategyOptions.RESTART_STRATEGY, "none");
+        if (savepoint != null) {
+            SavepointRestoreSettings.toConfiguration(SavepointRestoreSettings.forPath(savepoint), config);
+        }
+        var env = StreamExecutionEnvironment.createLocalEnvironment(parallelism, config);
+        env.setParallelism(parallelism);
+        if (checkpoints) env.enableCheckpointing(2000);
+        source.deploy(env, new LakewatchClient.Config(endpoint, dataset, name, "main"));
+        var graph = env.getStreamGraph();
+        graph.setJobName("Lakewatch " + name);
+        if (savepoint != null) graph.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(savepoint));
+        return env.executeAsync(graph);
+    }
+
     @ParameterizedTest(name = "MockIcebergSource to print, checkpoints={0}")
     @MethodSource("modes")
     void streamsToLakewatch(boolean checkpoints, @TempDir Path dir) throws Exception {
@@ -68,14 +86,37 @@ class LakewatchSmokeIT {
         String name = checkpoints ? "flink-checkpointed" : "flink-incremental";
         var source = new MockIcebergSource(dir);
         String first = source.append();
-        String head = source.append();
-        var config = new Configuration().set(RestartStrategyOptions.RESTART_STRATEGY, "none");
-        var env = StreamExecutionEnvironment.createLocalEnvironment(1, config);
-        env.setParallelism(1);
-        if (checkpoints) env.enableCheckpointing(2000);
-        source.deploy(env, new LakewatchClient.Config(endpoint, dataset, name, "main"));
+        boolean rescale = "rescale".equals(System.getProperty("lakewatch.mode"));
+        String head = rescale ? first : source.append();
+        if (rescale) name = "flink-rescaled";
         System.out.printf("Watch %s for %ds at %s/?page=consumers%n", dataset, seconds, endpoint);
-        JobClient job = env.executeAsync("Lakewatch " + name);
+        String restoredFrom = null;
+        if (rescale) {
+            var original = deploy(source, name, true, 3, null);
+            String savepoint;
+            try {
+                long deadline = System.nanoTime() + Duration.ofSeconds(35).toNanos();
+                while (true) {
+                    running(original);
+                    assertTrue(System.nanoTime() < deadline, "No in-flight work before savepoint");
+                    var row = reader();
+                    if (row != null && first.equals(head) && first.equals(row.path("processed").asText())) head = source.append();
+                    if (row != null && first.equals(row.path("processed").asText())
+                            && head.equals(row.path("current").asText())
+                            && row.at("/split_progress/workers").size() == 3) break;
+                    Thread.sleep(60);
+                }
+                savepoint = original.stopWithSavepoint(false, dir.resolve("savepoints").toUri().toString(),
+                        SavepointFormatType.CANONICAL).get(30, TimeUnit.SECONDS);
+            } catch (Throwable failure) {
+                original.cancel();
+                throw failure;
+            }
+            System.out.println("Restoring open splits from three workers onto two");
+            restoredFrom = savepoint;
+        }
+        int parallelism = rescale ? 2 : 3;
+        JobClient job = deploy(source, name, checkpoints, parallelism, restoredFrom);
         try {
             long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
             while (!running(job)) {
@@ -86,6 +127,7 @@ class LakewatchSmokeIT {
             int nextAppend = 3;
             int snapshots = 2;
             var positions = new HashSet<String>();
+            boolean parallel = false;
             while (true) {
                 assertTrue(running(job));
                 long elapsed = Duration.ofNanos(System.nanoTime() - start).toSeconds();
@@ -97,6 +139,13 @@ class LakewatchSmokeIT {
                 }
                 var row = reader();
                 if (row != null) {
+                    var open = new HashSet<String>();
+                    for (var worker : row.at("/split_progress/workers")) {
+                        if (worker.path("split").asInt() > 0) {
+                            assertTrue(open.add(worker.get("current").asText() + "/" + worker.get("split")));
+                        }
+                    }
+                    parallel |= open.size() >= 2;
                     String position = row.required("processed").asText();
                     if (!position.isEmpty() && positions.add(position)) {
                         System.out.printf("%s processed=%s lag=%s snapshots checkpoint=%s%n",
@@ -109,6 +158,7 @@ class LakewatchSmokeIT {
                 }
                 Thread.sleep(300);
             }
+            assertTrue(parallel, "Expected distinct simultaneous split assignments");
             assertTrue(positions.size() >= 2, "Expected the live reader pointer to move");
             var last = reader();
             assertNotNull(last, "No Flink reader reported");
@@ -117,8 +167,20 @@ class LakewatchSmokeIT {
             assertEquals("processed", last.required("lag_source").asText());
             assertEquals(head, last.required("head").asText());
             assertEquals(head, last.required("processed").asText());
-            assertEquals(2L * snapshots, last.required("processed_records").longValue());
-            assertTrue(last.required("processed_bytes").longValue() > 0);
+            var workers = last.at("/split_progress/workers");
+            assertEquals(parallelism, workers.size());
+            long completed = 0;
+            for (var worker : workers) {
+                assertTrue(worker.required("completed").asLong() > 0);
+                completed += worker.required("completed").asLong();
+            }
+            if (rescale) {
+                assertTrue(completed >= (long) (snapshots - 2) * MockIcebergSource.FILES);
+                assertTrue(completed < (long) snapshots * MockIcebergSource.FILES);
+            } else {
+                assertEquals((long) snapshots * MockIcebergSource.FILES, completed);
+            }
+            assertEquals(MockIcebergSource.FILES, last.at("/split_progress/finished").asInt());
             assertEquals(0, last.required("lag").required("revisions").asInt(-1));
             assertEquals(checkpoints ? head : "", last.required("checkpoint").asText());
             assertEquals(!checkpoints, last.required("checkpoint_lag").isNull());

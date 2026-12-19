@@ -48,6 +48,7 @@ struct Pointer {
 }
 #[derive(Serialize)]
 struct Position {
+    split_progress: Option<crate::protocol::SplitProgress>,
     consumer: String,
     instance: String,
     reference: String,
@@ -98,6 +99,7 @@ pub async fn get(
             }
             let (lag, checkpoint_lag) = dataset.reader_lag(&branch.head, r, true);
             consumers.push(Position {
+                split_progress: r.split_progress.clone(),
                 consumer: consumer.clone(),
                 instance: instance.clone(),
                 reference: name.clone(),

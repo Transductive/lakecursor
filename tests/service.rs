@@ -1335,3 +1335,53 @@ async fn processing_advances_without_checkpoints_and_late_barriers_are_independe
     assert_eq!(pointer["revisions_behind"], 1);
     assert_eq!(pointer["checkpoint_lag"]["revisions"], 2);
 }
+
+#[tokio::test]
+async fn source_workers_are_scoped_to_one_reader_and_replace_previous_assignments() {
+    let s = memory().await;
+    let now = Utc::now().timestamp_millis();
+    s.report(commit("a", "1", "")).await.unwrap();
+    s.report(commit("b", "2", "1")).await.unwrap();
+    let mut report = json!({
+        "dataset":"sales.orders","consumer":"orders-reader","type":"consumer.progress",
+        "event_id":"open","timestamp_ms":now-3,"current":"1",
+        "split_progress":{"revision":"1","total":4,"finished":1,"workers":[
+            {"subtask":0,"current":"1","split":3,"last_finished":"1","last_split":1,"completed":1},
+            {"subtask":1,"current":"2","split":2,"last_finished":"","last_split":0,"completed":0}
+        ]}
+    });
+    post(&s, &report, 200).await;
+    let open = overview(&s).await;
+    assert_eq!(open["consumers"].as_array().unwrap().len(), 1);
+    assert_eq!(open["consumers"][0]["split_progress"]["finished"], 1);
+    assert!(open["consumers"][0]["lag"]["revisions"].is_null());
+    assert_eq!(
+        lineage(&s).await["consumers"][0]["split_progress"],
+        report["split_progress"]
+    );
+    let html = get(&s, "/?page=consumers").await;
+    assert!(html.contains("Worker 0") && html.contains("Worker 1") && html.contains("Split 3"));
+    let mut invalid = report.clone();
+    invalid["event_id"] = json!("invalid");
+    invalid["split_progress"]["workers"][1]["subtask"] = json!(0);
+    post(&s, &invalid, 400).await;
+    let mut done = report.clone();
+    done["type"] = json!("consumer.processed");
+    done["revision"] = json!("1");
+    done.as_object_mut().unwrap().remove("current");
+    done["timestamp_ms"] = json!(now - 2);
+    done["event_id"] = json!("processed");
+    post(&s, &done, 400).await;
+    done["split_progress"]["finished"] = json!(4);
+    done["split_progress"]["workers"] = json!([
+        {"subtask":0,"current":"","split":0,"last_finished":"1","last_split":4,"completed":4}
+    ]);
+    post(&s, &done, 200).await;
+    s.report(checkpoint("cp", "1")).await.unwrap();
+    report["event_id"] = json!("delayed");
+    post(&s, &report, 200).await;
+    let row = &overview(&s).await["consumers"][0];
+    assert_eq!(row["split_progress"], done["split_progress"]);
+    assert_eq!(row["lag"]["revisions"], 1);
+    assert_eq!(row["current"], "");
+}

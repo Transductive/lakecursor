@@ -259,9 +259,7 @@ function start() {
       counts.set(id, marker.offset + 1);
       marker.button.classList.toggle("stacked", marker.offset > 0);
       marker.button.title =
-        c.consumer +
-        " · " +
-        c.instance +
+        [c.consumer, c.instance].filter(Boolean).join(" · ") +
         " · " +
         (c.current ? "Processing " : "Processed ") +
         id;
@@ -511,6 +509,24 @@ function start() {
           c.revisions_behind?.toLocaleString("en-US") ?? "—",
         ],
       ]);
+      if (c.split_progress) {
+        const p = c.split_progress;
+        const workers = section(
+          "Source workers",
+          p.finished + "/" + p.total + " splits",
+        );
+        workers.append(el("p", null, "Through " + p.revision));
+        for (const w of p.workers) {
+          const active = w.split > 0;
+          facts(workers, [
+            ["Worker " + w.subtask, w.completed + " finished"],
+            ...(active ? [["Split " + w.split, w.current, true]] : []),
+            ...(w.last_split
+              ? [["Last · " + w.last_split, w.last_finished, true]]
+              : []),
+          ]);
+        }
+      }
       if (c.checkpoint_expired)
         box.append(
           el(

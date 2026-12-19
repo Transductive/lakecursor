@@ -1059,6 +1059,44 @@ dd {
   grid-column: 1/-1;
   max-width: 420px;
 }
+.worker-detail {
+  grid-column: 1/-1;
+}
+.worker-detail span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+  margin-left: 8px;
+}
+.worker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 12px;
+  max-height: 380px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.worker {
+  padding: 12px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.worker span {
+  float: right;
+}
+.worker b {
+  color: var(--blue);
+}
+.worker dd code {
+  display: block;
+  font-size: 11px;
+  color: var(--sub);
+}
+.worker dl {
+  margin-top: 9px;
+  padding-top: 9px;
+}
 .checkpoint-detail summary {
   cursor: pointer;
   font-weight: 600;

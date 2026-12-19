@@ -63,18 +63,28 @@ public final class LakewatchClient implements AutoCloseable {
     }
 
     public void progress(String current, String next) {
+        progress(current, next, null);
+    }
+
+    void progress(String current, String next, SplitTracker.Progress splits) {
         var event = event("consumer.progress");
         event.put("current", current);
         if (next != null) event.put("next", next);
+        if (splits != null) event.put("split_progress", splits);
         enqueue(event);
     }
 
     public void processed(String revision, Long bytes, Long records, Long durationMs) {
+        processed(revision, bytes, records, durationMs, null);
+    }
+
+    void processed(String revision, Long bytes, Long records, Long durationMs, SplitTracker.Progress splits) {
         var event = event("consumer.processed");
         event.put("revision", revision);
         event.put("processed_bytes", bytes);
         event.put("processed_records", records);
         event.put("duration_ms", durationMs);
+        if (splits != null) event.put("split_progress", splits);
         enqueue(event);
     }
 

@@ -39,6 +39,23 @@
 <dt>Last duration</dt><dd>{{ self.duration(*r.duration_ms) }}</dd>
 <dt>Processed</dt><dd>{{ self.bytes(*r.processed_bytes) }}{% if r.processed_records.is_some() %}<small>{{ self.metric(*r.processed_records) }} records</small>{% endif %}</dd>
 </dl></section>
+{% if let Some(p)=r.split_progress %}
+<section class="worker-detail">
+<h3>Source workers <span>{{ p.finished }} of {{ p.total }} splits finished</span></h3>
+<p>Through snapshot <code>{{ p.revision }}</code> · Worker totals since the coordinator started</p>
+<div class="worker-grid">
+{% for w in p.workers %}
+<div class="worker">
+<strong>Worker {{ w.subtask }}</strong><span>{{ w.completed }} finished</span>
+<dl>
+<dt>Assigned</dt><dd>{% if w.split > 0 %}<b>Split {{ w.split }}</b><code>{{ w.current }}</code>{% else %}—{% endif %}</dd>
+<dt>Last finished</dt><dd>{% if w.last_split > 0 %}Split {{ w.last_split }}<code>{{ w.last_finished }}</code>{% else %}—{% endif %}</dd>
+</dl>
+</div>
+{% endfor %}
+</div>
+</section>
+{% endif %}
 {% if !r.replay_until.is_empty() %}<p>Replaying from an earlier revision. Previous position <code>{{ r.replay_until }}</code></p>{% endif %}
 {% if r.checkpoint_expired %}<p>The checkpoint snapshot has expired. Resuming may require a new starting point.</p>{% endif %}
 {% if let Some(lag)=r.checkpoint_lag %}

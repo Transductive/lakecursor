@@ -36,6 +36,24 @@ message Event {
   optional int64 processed_bytes = 24;
   optional int64 processed_records = 25;
   optional int64 duration_ms = 26;
+  // Coordinator summary. Split numbers are 1-based within a plan, never file paths.
+  optional SplitProgress split_progress = 27;
+}
+
+message SplitProgress {
+  string revision = 1;
+  uint32 total = 2;
+  uint32 finished = 3;
+  repeated WorkerPosition workers = 4;
+}
+
+message WorkerPosition {
+  uint32 subtask = 1;
+  string current = 2;
+  uint32 split = 3;
+  string last_finished = 4;
+  uint32 last_split = 5;
+  uint64 completed = 6;
 }
 
 message Receipt {

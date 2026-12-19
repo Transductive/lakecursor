@@ -1,6 +1,9 @@
 package io.transductive.lakewatch;
 
-import org.apache.flink.streaming.api.datastream.DataStream;
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
+import org.apache.flink.streaming.api.functions.sink.PrintSinkFunction;
+import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
+import org.apache.iceberg.flink.FlinkSchemaUtil;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.table.data.RowData;
 import org.apache.hadoop.conf.Configuration;
@@ -10,14 +13,12 @@ import org.apache.iceberg.data.GenericRecord;
 import org.apache.iceberg.flink.TableLoader;
 import org.apache.iceberg.flink.source.IcebergSource;
 import org.apache.iceberg.flink.source.StreamingStartingStrategy;
-import org.apache.iceberg.flink.source.split.SplitComparators;
 import org.apache.iceberg.hadoop.HadoopTables;
 import org.apache.iceberg.types.Types;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.Map;
 
 /** Synthetic rows, real local Iceberg table, commits and streaming connector. */
@@ -25,7 +26,7 @@ final class MockIcebergSource {
     private static final Schema SCHEMA = new Schema(
             Types.NestedField.required(1, "batch_id", Types.LongType.get()),
             Types.NestedField.required(2, "part", Types.IntegerType.get()));
-    private static final String BATCH = "lakewatch.batch";
+    static final int FILES = 6;
     private final String location;
     private final Table table;
     private long batch;
@@ -38,83 +39,54 @@ final class MockIcebergSource {
 
     String append() throws IOException {
         batch++;
-        var file = table.io().newOutputFile(location + "/data/batch-" + batch + ".avro");
+        var append = table.newAppend();
+        for (int i = 0; i < FILES; i++) append.appendFile(writeFile(i));
+        append.commit();
+        return Long.toString(table.currentSnapshot().snapshotId());
+    }
+
+    private DataFile writeFile(int index) throws IOException {
+        var file = table.io().newOutputFile(location + "/data/" + batch + "-" + index + ".avro");
         try (var writer = new GenericAppenderFactory(SCHEMA).newAppender(file, FileFormat.AVRO)) {
             for (int part = 0; part < 2; part++) {
                 var row = GenericRecord.create(SCHEMA);
                 row.setField("batch_id", batch);
-                row.setField("part", part);
+                row.setField("part", index * 2 + part);
                 writer.add(row);
             }
         }
-        var data = DataFiles.builder(table.spec()).withPath(file.location())
+        return DataFiles.builder(table.spec()).withPath(file.location())
                 .withFormat(FileFormat.AVRO).withFileSizeInBytes(file.toInputFile().getLength())
                 .withRecordCount(2).build();
-        table.newAppend().set(BATCH, Long.toString(batch)).appendFile(data).commit();
-        return Long.toString(table.currentSnapshot().snapshotId());
     }
 
     void deploy(StreamExecutionEnvironment env, LakewatchClient.Config config) {
-        DataStream<RowData> input = IcebergSource.forRowData()
+        var iceberg = IcebergSource.forRowData()
                 .tableLoader(TableLoader.fromHadoopTable(location))
                 .streaming(true)
                 .streamingStartingStrategy(StreamingStartingStrategy.INCREMENTAL_FROM_EARLIEST_SNAPSHOT)
-                // Keep tiny files in separate splits so the sequence comparator applies.
+                // Keep tiny files in separate splits. Use the default Iceberg assigner.
                 .splitSize(1_048_576L)
                 .splitOpenFileCost(1_048_576L)
-                .splitComparator(SplitComparators.fileSequenceNumber())
                 .monitorInterval(Duration.ofMillis(300))
-                .buildStream(env);
-        input.flatMap(new LakewatchFlink<>(config, new Observer(location)))
-                .returns(input.getType()).name("Lakewatch").print("MockIcebergSource");
+                .build();
+        env.fromSource(LakewatchIceberg.wrap(iceberg, config), WatermarkStrategy.noWatermarks(),
+                        "MockIcebergSource", InternalTypeInfo.of(FlinkSchemaUtil.convert(SCHEMA)))
+                .uid("iceberg").addSink(new SlowPrint()).uid("print");
     }
 
-    // The fixture guarantees one ordered, two-row file per snapshot and one reader.
-    // The batch marker maps a row to its actual snapshot, even when discovery is ahead.
-    private static final class Observer implements LakewatchFlink.Boundary<RowData> {
-        private final String location;
-        private transient Table table;
-        private transient Map<Long, LakewatchClient.Snapshot> known;
-        private long started;
-        private long expectedBatch = 1;
-
-        Observer(String location) {
-            this.location = location;
-        }
-
-        @Override
-        public LakewatchFlink.Completion onRecord(RowData row, LakewatchClient reader) throws Exception {
-            long batch = row.getLong(0);
-            if (batch != expectedBatch) throw new IllegalStateException("Unexpected batch " + batch);
-            if (row.getInt(1) == 0) {
-                if (table == null) {
-                    table = new HadoopTables(new Configuration()).load(location);
-                    known = new HashMap<>();
-                }
-                table.refresh();
-                for (Snapshot s : table.snapshots()) {
-                    var summary = s.summary();
-                    long key = Long.parseLong(summary.get(BATCH));
-                    if (known.containsKey(key)) continue;
-                    var snapshot = new LakewatchClient.Snapshot(Long.toString(s.snapshotId()),
-                            s.parentId() == null ? null : s.parentId().toString(),
-                            s.timestampMillis(), s.operation(),
-                            Long.valueOf(summary.get("added-files-size")),
-                            Long.valueOf(summary.get("added-records")),
-                            Long.valueOf(summary.get("added-data-files")));
-                    known.put(key, snapshot);
-                    reader.observed(snapshot, s.snapshotId() == table.currentSnapshot().snapshotId());
-                }
-                started = System.nanoTime();
-                var next = known.get(batch + 1);
-                reader.progress(known.get(batch).id(), next == null ? null : next.id());
-                return null;
+    // Test-only backpressure in the chained print sink makes simultaneous work visible.
+    // The source wrapper does not receive any of these rows.
+    private static final class SlowPrint extends PrintSinkFunction<RowData> {
+        SlowPrint() { super("MockIcebergSource", false); }
+        @Override public void invoke(RowData row) {
+            try {
+                int worker = getRuntimeContext().getTaskInfo().getIndexOfThisSubtask();
+                Thread.sleep(worker == 0 ? 620 : 260);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-            Thread.sleep(1250); // Make in-flight work visible in the live view.
-            var snapshot = known.get(batch);
-            expectedBatch++;
-            return new LakewatchFlink.Completion(snapshot.id(), snapshot.bytes(), snapshot.records(),
-                    Duration.ofNanos(System.nanoTime() - started).toMillis());
+            super.invoke(row);
         }
     }
 }
