@@ -131,6 +131,8 @@ def check():
 
 
 def build(reuse):
+    # Create the bind mount as the caller so Zola can write beside the SDK on Linux.
+    OUT.parent.mkdir(exist_ok=True)
     if not reuse:
         subprocess.run(["docker", "compose", "run", "--rm", "sdk"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as tmp:
