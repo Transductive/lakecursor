@@ -3,15 +3,12 @@ package io.transductive.lakewatch;
 import org.apache.flink.api.common.functions.OpenContext;
 import org.apache.flink.api.common.functions.RichFlatMapFunction;
 import org.apache.flink.api.common.state.CheckpointListener;
-import org.apache.flink.api.common.state.ListState;
-import org.apache.flink.api.common.state.ListStateDescriptor;
 import org.apache.flink.runtime.state.FunctionInitializationContext;
 import org.apache.flink.runtime.state.FunctionSnapshotContext;
 import org.apache.flink.streaming.api.checkpoint.CheckpointedFunction;
 import org.apache.flink.util.Collector;
 
 import java.io.Serializable;
-import java.util.List;
 import java.util.TreeMap;
 
 /**
@@ -32,7 +29,6 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     private final LakewatchClient.Config config;
     private final Boundary<T> boundary;
     private transient LakewatchClient client;
-    private transient ListState<String> state;
     private transient String processed;
     private transient Barriers barriers;
 
@@ -42,16 +38,9 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     }
 
     @Override
-    public void initializeState(FunctionInitializationContext context) throws Exception {
-        state = context.getOperatorStateStore().getListState(
-                new ListStateDescriptor<>("lakewatch-processed", String.class));
+    public void initializeState(FunctionInitializationContext context) {
+        // Observe barriers without registering operator state.
         barriers = new Barriers();
-        if (context.isRestored()) {
-            var restored = state.get().iterator();
-            if (restored.hasNext()) processed = restored.next();
-            // A rescale can merge instances. Never guess a common recovery point.
-            if (restored.hasNext()) processed = null;
-        }
     }
 
     @Override
@@ -71,13 +60,8 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     }
 
     @Override
-    public void snapshotState(FunctionSnapshotContext context) throws Exception {
-        if (processed != null) {
-            state.update(List.of(processed));
-            barriers.capture(context.getCheckpointId(), processed);
-        } else {
-            state.clear();
-        }
+    public void snapshotState(FunctionSnapshotContext context) {
+        if (processed != null) barriers.capture(context.getCheckpointId(), processed);
     }
 
     @Override

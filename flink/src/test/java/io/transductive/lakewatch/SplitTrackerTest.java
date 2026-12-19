@@ -1,6 +1,5 @@
 package io.transductive.lakewatch;
 
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -51,26 +50,36 @@ class SplitTrackerTest {
     }
 
     @Test
-    void rescalingRestoresWorkWithoutPreservingWorkerOwnership() throws Exception {
-        tracker.plan("7", List.of("file-A", "file-B", "file-C"));
-        tracker.assign(2, "file-A");
-        tracker.assign(3, "file-B");
-        var mapper = new ObjectMapper();
-        String saved = mapper.writeValueAsString(tracker.snapshot());
-        assertFalse(saved.contains("file-"));
-        var restored = new SplitTracker(done::add);
-        restored.restore(mapper.readValue(saved, SplitTracker.State.class));
-        assertTrue(restored.takeProgress().workers().isEmpty());
-        restored.acknowledge(0, "file-C"); // Was never assigned.
-        restored.acknowledge(0, "file-A");
-        restored.assign(0, "file-C");
-        restored.acknowledge(0, "file-B");
-        var state = restored.takeProgress();
-        assertEquals(2, state.finished());
-        assertEquals(3, state.workers().get(0).split());
-        restored.acknowledge(0, "file-C");
-        assertEquals("7", restored.processed());
+    void restoreWaitsForReadersAndUnassignedIcebergSplits() {
+        tracker.beginRestore(2, List.of("waiting"));
+        tracker.plan("8", List.of("new"));
+        tracker.request(0, List.of()); // No restored work on worker 0.
+        tracker.assign(0, "new");
+        tracker.request(0, List.of("new"));
+        tracker.request(1, List.of("old-A"));
+        tracker.assign(1, "waiting");
+        tracker.request(1, List.of("old-B")); // Rescaled onto the same worker.
+        tracker.request(0, List.of("waiting")); // Wrong owner.
+        assertNull(tracker.takeProgress());
+        assertNull(tracker.processed());
+        tracker.request(1, List.of("waiting"));
+        assertEquals("8", tracker.processed());
         assertEquals(1, done.size());
-        assertEquals(3, done.get(0).workers().get(0).completed());
+        assertEquals(1, done.get(0).total());
+    }
+
+    @Test
+    void restoreDoesNotInferCompletionFromTheEnumerationCursor() {
+        tracker.beginRestore(2, List.of());
+        tracker.request(0, List.of());
+        tracker.request(1, List.of("inherited"));
+        tracker.plan("9", List.of("first", "second"));
+        tracker.assign(0, "first");
+        tracker.assign(1, "second");
+        tracker.request(0, List.of("first"));
+        assertNull(tracker.processed());
+        assertNull(tracker.takeProgress());
+        tracker.request(1, List.of("second"));
+        assertEquals("9", tracker.processed());
     }
 }

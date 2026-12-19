@@ -1,15 +1,12 @@
 package io.transductive.lakewatch;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Coordinator thread only. File ranges identify work within a plan. Workers own it temporarily. */
@@ -33,7 +30,6 @@ final class SplitTracker {
         final Plan plan;
         final int number;
         Reader owner;
-        boolean restored;
 
         Split(Plan plan, int number) {
             this.plan = plan;
@@ -57,11 +53,10 @@ final class SplitTracker {
         }
     }
 
-    // Persist unfinished work, never worker indices or attempt-local counts.
-    record Open(String key, int number, boolean assigned) {}
-    record SavedPlan(String revision, int total, List<Open> open) {}
-    record State(String processed, List<SavedPlan> plans) {}
-
+    // Native restore gives the coordinator only its own outstanding work. Flink can also
+    // restore several splits straight onto each reader, without notifying the enumerator.
+    private final BitSet recovering = new BitSet();
+    private final Map<String, Integer> inherited = new HashMap<>();
     private final ArrayDeque<Plan> plans = new ArrayDeque<>();
     private final Map<String, Split> pending = new HashMap<>();
     private final TreeMap<Integer, Reader> workers = new TreeMap<>();
@@ -73,32 +68,20 @@ final class SplitTracker {
         this.completed = completed;
     }
 
-    private static String key(String id) {
-        return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)).toString();
+    void beginRestore(int parallelism, Collection<String> unassigned) {
+        recovering.set(0, parallelism);
+        for (String id : unassigned) inherited.put(id, -1);
     }
 
-    State snapshot() {
-        Map<Plan, List<Open>> remaining = new LinkedHashMap<>();
-        for (var plan : plans) remaining.put(plan, new ArrayList<>());
-        pending.forEach((key, split) -> remaining.get(split.plan)
-                .add(new Open(key, split.number, split.owner != null || split.restored)));
-        return new State(processed, plans.stream()
-                .map(p -> new SavedPlan(p.revision, p.total, remaining.get(p))).toList());
-    }
-
-    void restore(State state) {
-        processed = state.processed;
-        for (var saved : state.plans) {
-            var plan = new Plan(saved.revision, saved.total);
-            plan.finished = saved.total - saved.open.size();
-            plans.add(plan);
-            for (var open : saved.open) {
-                var split = new Split(plan, open.number);
-                split.restored = open.assigned;
-                pending.put(open.key, split);
-            }
+    // Iceberg sends an empty initial request only if the reader restored no work.
+    // Otherwise its FIFO split queue drains restored work ahead of new assignments.
+    // Wait for a known assignment to finish, even after a rescale onto fewer readers.
+    void request(int worker, Collection<String> finished) {
+        if (finished.isEmpty() && recovering.get(worker)) {
+            recovering.clear(worker);
+            advance();
         }
-        changed = true;
+        for (String id : finished) acknowledge(worker, id);
     }
 
     String processed() { return processed; }
@@ -107,7 +90,7 @@ final class SplitTracker {
         Plan plan = new Plan(revision, ids.size());
         int number = 0;
         for (String id : ids) {
-            if (pending.putIfAbsent(key(id), new Split(plan, ++number)) != null) {
+            if (pending.putIfAbsent(id, new Split(plan, ++number)) != null) {
                 throw new IllegalStateException("Overlapping split IDs");
             }
         }
@@ -116,23 +99,29 @@ final class SplitTracker {
     }
 
     void assign(int worker, String id) {
-        Split split = pending.get(key(id));
-        if (split == null) throw new IllegalStateException("Assignment outside observed plans");
+        Split split = pending.get(id);
+        if (split == null) {
+            inherited.put(id, worker);
+            return;
+        }
         if (split.owner != null) split.owner.assigned.remove(split);
         split.owner = workers.computeIfAbsent(worker, Reader::new);
         split.owner.assigned.add(split);
-        split.restored = false;
         changed = true;
     }
 
     void acknowledge(int worker, String id) {
-        String key = key(id);
-        var split = pending.get(key);
-        if (split == null) return;
-        // Flink can restore multiple open splits directly on a different reader. A late
-        // acknowledgement for one must never erase another assignment to that worker.
-        if (!split.restored && (split.owner == null || split.owner.subtask != worker)) return;
-        pending.remove(key);
+        var split = pending.get(id);
+        if (split == null) {
+            if (inherited.remove(id, worker)) {
+                recovering.clear(worker);
+                advance();
+            }
+            return;
+        }
+        if (split.owner == null || split.owner.subtask != worker) return;
+        recovering.clear(worker);
+        pending.remove(id);
         var reader = workers.computeIfAbsent(worker, Reader::new);
         reader.assigned.remove(split);
         reader.last = split.plan.revision;
@@ -143,17 +132,20 @@ final class SplitTracker {
     }
 
     void returned(int worker, String id) {
-        Split split = pending.get(key(id));
-        if (split == null) return;
+        Split split = pending.get(id);
+        if (split == null) {
+            inherited.put(id, -1);
+            return;
+        }
         if (split.owner != null && split.owner.subtask == worker) {
             split.owner.assigned.remove(split);
             split.owner = null;
             changed = true;
         }
-        split.restored = false;
     }
 
     private void advance() {
+        if (!recovering.isEmpty() || !inherited.isEmpty()) return;
         changed = true;
         while (!plans.isEmpty() && plans.getFirst().finished == plans.getFirst().total) {
             var done = plans.removeFirst();
@@ -164,7 +156,7 @@ final class SplitTracker {
 
     // Coalesce changes. An unchanged reader never emits a heartbeat.
     Progress takeProgress() {
-        if (!changed || plans.isEmpty()) return null;
+        if (!changed || plans.isEmpty() || !recovering.isEmpty() || !inherited.isEmpty()) return null;
         changed = false;
         return summary(plans.getFirst());
     }

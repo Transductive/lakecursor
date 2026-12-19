@@ -70,7 +70,8 @@ class LakewatchSmokeIT {
         var env = StreamExecutionEnvironment.createLocalEnvironment(parallelism, config);
         env.setParallelism(parallelism);
         if (checkpoints) env.enableCheckpointing(2000);
-        source.deploy(env, new LakewatchClient.Config(endpoint, dataset, name, "main"));
+        var reader = new LakewatchClient.Config(endpoint, dataset, name, "main");
+        MockIcebergSource.deploy(env, LakewatchIceberg.wrap(source.source(), reader));
         var graph = env.getStreamGraph();
         graph.setJobName("Lakewatch " + name);
         if (savepoint != null) graph.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(savepoint));
@@ -175,8 +176,8 @@ class LakewatchSmokeIT {
                 completed += worker.required("completed").asLong();
             }
             if (rescale) {
-                assertTrue(completed >= (long) (snapshots - 2) * MockIcebergSource.FILES);
-                assertTrue(completed < (long) snapshots * MockIcebergSource.FILES);
+                // Only fresh plans are counted after a restore. Iceberg owns all previous work.
+                assertEquals((long) (snapshots - 2) * MockIcebergSource.FILES, completed);
             } else {
                 assertEquals((long) snapshots * MockIcebergSource.FILES, completed);
             }

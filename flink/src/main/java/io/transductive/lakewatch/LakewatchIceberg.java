@@ -3,25 +3,23 @@ package io.transductive.lakewatch;
 import org.apache.flink.api.connector.source.*;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
 import org.apache.flink.metrics.groups.SplitEnumeratorMetricGroup;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.iceberg.flink.source.IcebergSource;
 import org.apache.iceberg.flink.source.enumerator.IcebergEnumeratorState;
 import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
 import org.apache.iceberg.flink.source.split.SplitRequestEvent;
+import org.apache.iceberg.flink.source.split.IcebergSourceSplitStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.BiConsumer;
 
 /** Decorates a streaming Iceberg source. Flink still runs the original readers and assigner. */
-public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, LakewatchIceberg.Checkpoint> {
+public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, IcebergEnumeratorState> {
     private static final Logger LOG = LoggerFactory.getLogger(LakewatchIceberg.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
     private final IcebergSource<T> source;
     private final LakewatchClient.Config config;
 
@@ -42,46 +40,22 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
         return source.getSplitSerializer();
     }
 
-    public record Checkpoint(IcebergEnumeratorState iceberg, byte[] progress) {}
-
-    @Override public SimpleVersionedSerializer<Checkpoint> getEnumeratorCheckpointSerializer() {
-        var delegate = source.getEnumeratorCheckpointSerializer();
-        return new SimpleVersionedSerializer<>() {
-            private static final int FORMAT = 1001;
-            public int getVersion() { return FORMAT; }
-            public byte[] serialize(Checkpoint state) throws IOException {
-                byte[] nativeState = delegate.serialize(state.iceberg());
-                return ByteBuffer.allocate(8 + nativeState.length + state.progress().length)
-                        .putInt(delegate.getVersion()).putInt(nativeState.length)
-                        .put(nativeState).put(state.progress()).array();
-            }
-            public Checkpoint deserialize(int version, byte[] data) throws IOException {
-                if (version != FORMAT) return new Checkpoint(delegate.deserialize(version, data), new byte[0]);
-                var buffer = ByteBuffer.wrap(data);
-                if (buffer.remaining() < 8) throw new IOException("Incomplete coordinator checkpoint");
-                int nativeVersion = buffer.getInt();
-                int length = buffer.getInt();
-                if (length < 0 || length > buffer.remaining()) throw new IOException("Invalid Iceberg state size");
-                byte[] nativeState = new byte[length];
-                buffer.get(nativeState);
-                byte[] progress = new byte[buffer.remaining()];
-                buffer.get(progress);
-                return new Checkpoint(delegate.deserialize(nativeVersion, nativeState), progress);
-            }
-        };
+    // Both serializers and the state itself belong solely to Iceberg.
+    @Override public SimpleVersionedSerializer<IcebergEnumeratorState> getEnumeratorCheckpointSerializer() {
+        return source.getEnumeratorCheckpointSerializer();
     }
 
-    @Override public SplitEnumerator<IcebergSourceSplit, Checkpoint> createEnumerator(
+    @Override public SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> createEnumerator(
             SplitEnumeratorContext<IcebergSourceSplit> context) {
         return new Coordinator(context, null);
     }
 
-    @Override public SplitEnumerator<IcebergSourceSplit, Checkpoint> restoreEnumerator(
-            SplitEnumeratorContext<IcebergSourceSplit> context, Checkpoint state) {
+    @Override public SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> restoreEnumerator(
+            SplitEnumeratorContext<IcebergSourceSplit> context, IcebergEnumeratorState state) {
         return new Coordinator(context, state);
     }
 
-    private final class Coordinator implements SplitEnumerator<IcebergSourceSplit, Checkpoint>,
+    private final class Coordinator implements SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState>,
             SplitEnumeratorContext<IcebergSourceSplit>, SupportsHandleExecutionAttemptSourceEvent {
         private final SplitEnumeratorContext<IcebergSourceSplit> context;
         private final SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> delegate;
@@ -92,21 +66,16 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
         private IcebergPlans plans;
         private boolean enabled = getBoundedness() == Boundedness.CONTINUOUS_UNBOUNDED;
 
-        Coordinator(SplitEnumeratorContext<IcebergSourceSplit> context, Checkpoint state) {
+        Coordinator(SplitEnumeratorContext<IcebergSourceSplit> context, IcebergEnumeratorState state) {
             this.context = context;
             delegate = state == null ? source.createEnumerator(this)
-                    : source.restoreEnumerator(this, state.iceberg());
+                    : source.restoreEnumerator(this, state);
             observe(() -> {
                 plans = new IcebergPlans(delegate);
                 if (state != null) {
-                    if (state.progress().length == 0) {
-                        throw new IllegalStateException("Cannot reconstruct open splits from an untracked checkpoint");
-                    }
-                    tracker.restore(JSON.readValue(state.progress(), SplitTracker.State.class));
-                    if (tracker.processed() != null) {
-                        client.processed(tracker.processed(), null, null, null);
-                        client.checkpoint(tracker.processed());
-                    }
+                    tracker.beginRestore(context.currentParallelism(), state.pendingSplits().stream()
+                            .filter(s -> s.status() == IcebergSourceSplitStatus.UNASSIGNED)
+                            .map(s -> s.split().splitId()).toList());
                 }
             });
         }
@@ -153,7 +122,7 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
 
         private void acknowledge(int worker, SourceEvent event) {
             if (event instanceof SplitRequestEvent request) {
-                observe(() -> request.finishedSplitIds().forEach(id -> tracker.acknowledge(worker, id)));
+                observe(() -> tracker.request(worker, request.finishedSplitIds()));
             }
         }
         @Override public void handleSourceEvent(int worker, SourceEvent event) {
@@ -165,17 +134,12 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
             ((SupportsHandleExecutionAttemptSourceEvent) delegate).handleSourceEvent(worker, attempt, event);
         }
 
-        @Override public Checkpoint snapshotState(long id) throws Exception {
-            var nativeState = delegate.snapshotState(id);
-            if (enabled) {
-                try {
-                    if (tracker.processed() != null) barriers.capture(id, tracker.processed());
-                    return new Checkpoint(nativeState, JSON.writeValueAsBytes(tracker.snapshot()));
-                } catch (Exception failure) {
-                    LOG.warn("Lakewatch could not save progress", failure);
-                }
-            }
-            return new Checkpoint(nativeState, new byte[0]);
+        @Override public IcebergEnumeratorState snapshotState(long id) throws Exception {
+            IcebergEnumeratorState state = delegate.snapshotState(id);
+            observe(() -> {
+                if (tracker.processed() != null) barriers.capture(id, tracker.processed());
+            });
+            return state;
         }
         @Override public void notifyCheckpointComplete(long id) throws Exception {
             delegate.notifyCheckpointComplete(id);

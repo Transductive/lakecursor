@@ -228,7 +228,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 ## Scope and testing
 
-This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator.
+This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID. See the [recovery note](flink/migration/README.md) for the earlier version 1001 development format.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 

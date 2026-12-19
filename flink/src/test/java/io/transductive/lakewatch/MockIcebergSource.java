@@ -1,6 +1,9 @@
 package io.transductive.lakewatch;
 
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
+import org.apache.flink.api.connector.source.Source;
+import org.apache.iceberg.flink.source.enumerator.IcebergEnumeratorState;
+import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
 import org.apache.flink.streaming.api.functions.sink.PrintSinkFunction;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.iceberg.flink.FlinkSchemaUtil;
@@ -17,7 +20,9 @@ import org.apache.iceberg.hadoop.HadoopTables;
 import org.apache.iceberg.types.Types;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Map;
 
@@ -60,8 +65,12 @@ final class MockIcebergSource {
                 .withRecordCount(2).build();
     }
 
-    void deploy(StreamExecutionEnvironment env, LakewatchClient.Config config) {
-        var iceberg = IcebergSource.forRowData()
+    IcebergSource<RowData> source() {
+        return source(location);
+    }
+
+    static IcebergSource<RowData> source(String location) {
+        return IcebergSource.forRowData()
                 .tableLoader(TableLoader.fromHadoopTable(location))
                 .streaming(true)
                 .streamingStartingStrategy(StreamingStartingStrategy.INCREMENTAL_FROM_EARLIEST_SNAPSHOT)
@@ -70,19 +79,36 @@ final class MockIcebergSource {
                 .splitOpenFileCost(1_048_576L)
                 .monitorInterval(Duration.ofMillis(300))
                 .build();
-        env.fromSource(LakewatchIceberg.wrap(iceberg, config), WatermarkStrategy.noWatermarks(),
+    }
+
+    static void deploy(StreamExecutionEnvironment env,
+                       Source<RowData, IcebergSourceSplit, IcebergEnumeratorState> source) {
+        deploy(env, source, null);
+    }
+
+    static void deploy(StreamExecutionEnvironment env,
+                       Source<RowData, IcebergSourceSplit, IcebergEnumeratorState> source, Path audit) {
+        env.fromSource(source, WatermarkStrategy.noWatermarks(),
                         "MockIcebergSource", InternalTypeInfo.of(FlinkSchemaUtil.convert(SCHEMA)))
-                .uid("iceberg").addSink(new SlowPrint()).uid("print");
+                .uid("iceberg").addSink(new SlowPrint(audit)).uid("print");
     }
 
     // Test-only backpressure in the chained print sink makes simultaneous work visible.
     // The source wrapper does not receive any of these rows.
     private static final class SlowPrint extends PrintSinkFunction<RowData> {
-        SlowPrint() { super("MockIcebergSource", false); }
+        private final String audit;
+        SlowPrint(Path audit) {
+            super("MockIcebergSource", false);
+            this.audit = audit == null ? null : audit.toString();
+        }
         @Override public void invoke(RowData row) {
             try {
+                // The restore test uses exclusive creation so a duplicate row fails the job.
+                if (audit != null) Files.createFile(Path.of(audit, row.getLong(0) + "-" + row.getInt(1)));
                 int worker = getRuntimeContext().getTaskInfo().getIndexOfThisSubtask();
                 Thread.sleep(worker == 0 ? 620 : 260);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

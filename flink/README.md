@@ -6,7 +6,7 @@ Wrap the streaming Iceberg source on the way into Flink. All workers use Iceberg
 
 Use Java 17, Flink 1.20.6 and the Iceberg 1.10.2 runtime for Flink 1.20. Both runtimes are provided by the job. From `flink/`, run `mvn package` and include `target/lakewatch-flink-0.1.0-SNAPSHOT.jar` in your job. Alternatively, `mvn install` installs `io.transductive:lakewatch-flink:0.1.0-SNAPSHOT` locally.
 
-For an existing `env.fromSource(...)` call, replace its first argument with `LakewatchIceberg.wrap(iceberg, config)`. Keep the source UID stable for restores. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
+For an existing `env.fromSource(...)` call, replace its first argument with `LakewatchIceberg.wrap(iceberg, config)`. Keep the existing source UID stable for restores, including when adding or removing Lakewatch. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
 
 ```java
 import io.transductive.lakewatch.LakewatchClient;
@@ -58,10 +58,11 @@ Remove-Item Env:LAKEWATCH_FLINK_MODE, Env:LAKEWATCH_FLINK_SECONDS
 
 The duration accepts whole seconds from 30 to 300 per job. The clock starts at RUNNING, after the optional rescale. Build time, cluster startup, savepoint preparation and cancellation are additional. The initial Maven download is cached in a Compose volume. JUnit removes the temporary table. Lakewatch retains the reports under normal retention.
 
-With Maven and JDK 17, run from `flink/`. Ordinary unit tests use a local HTTP receiver and require no server. The smoke profile requires a running Lakewatch instance.
+With Maven and JDK 17, run from `flink/`. Ordinary unit tests use a local HTTP receiver and require no server. The streaming smoke tests require a running Lakewatch instance. The standalone restore test uses a local HTTP receiver.
 
 ```sh
 mvn test
+mvn -Psmoke "-Dit.test=NativeRestoreIT" verify
 mvn -Psmoke "-Dlakewatch.url=http://127.0.0.1:7878" "-Dlakewatch.mode=rescale" "-Dlakewatch.seconds=30" verify
 ```
 
@@ -75,12 +76,23 @@ mvn -Psmoke "-Dlakewatch.url=http://127.0.0.1:7878" "-Dlakewatch.mode=rescale" "
 - **Checkpoint** uses the last fully processed revision captured at the barrier and advances on Flink's successful acknowledgement. Without checkpointing, completed splits still advance processing.
 - The coordinator coalesces worker changes every 250 ms. It emits no heartbeat and sends no file paths or rows. For more than 1,024 observed workers only aggregate progress is sent. HTTP delivery is best effort through one ordered 128-report queue with one transport retry per request.
 
-## Restarts and compatibility
+## Adding or removing Lakewatch
 
-The wrapper saves a versioned envelope around Iceberg's own enumerator checkpoint. It adds the processed pointer and pending plans with compact file-range identifiers. Completed plans are discarded. Worker indices and counts reset on restore. Flink can give already open splits directly to other workers, so their new owner may first appear at completion. A fresh run without restored state starts tracking its own plans. Do not use displayed split numbers to match work across runs.
+The wrapper delegates split and enumerator serialization to Iceberg and returns the original enumerator state unchanged. It registers no operator state. Keep the existing source UID, connector version and compatible job graph.
 
-Keep the wrapper installed when restoring its checkpoints. An unwrapped Iceberg source cannot read the envelope. When restoring a plain Iceberg checkpoint that lacks the tracking data, the wrapper lets Iceberg resume and suspends reporting for that coordinator because it cannot prove the open assignments. Use a fresh tracked start for the first deployment. Test savepoint compatibility before upgrading.
+- **Add** by replacing `iceberg` with `LakewatchIceberg.wrap(iceberg, config)`. Restore the existing native checkpoint or savepoint.
+- **Remove** by passing `iceberg` directly again and dropping the Lakewatch dependency. Restore normally. The job makes no Lakewatch requests. Prior observations stay visible under Lakewatch's retention policy.
+
+The coordinator keeps its split assignments and pending checkpoint acknowledgements in memory. Counts restart with the coordinator. Flink may restore unfinished splits directly onto readers, including several splits on a rescaled worker. Lakewatch waits for evidence that restored work has drained and reports completions from newly observed plans. An idle job may have no new position to report. This waiting applies only to reporting. Iceberg continues processing normally.
+
+[NativeRestoreIT](src/test/java/io/transductive/lakewatch/NativeRestoreIT.java) runs three MiniClusters in sequence. The first and last JVMs exclude the Lakewatch artifact. It takes savepoints partway through a scan, changes parallelism from three to two and back to three, verifies each row arrived once and checks that HTTP reports stop after removal.
+
+### Earlier development savepoints
+
+Only build `4475382` wrote version 1001 around Iceberg's native coordinator state. Plain Iceberg cannot read those older bytes. If you have one of those savepoints, use the [one-time recovery adapter](migration/README.md) to produce a native savepoint. The regular wrapper and new jobs require no migration tool.
+
+## Connector compatibility
 
 [IcebergPlans](src/main/java/io/transductive/lakewatch/IcebergPlans.java) uses read-only reflection against the pinned connector's internal streaming planner to obtain scan boundaries and cached table metadata. No extra scan is issued. If those internals are unavailable the observer logs a warning and suspends reporting. Bounded sources are outside this integration.
 
-[LakewatchFlink](src/main/java/io/transductive/lakewatch/LakewatchFlink.java) remains available for applications that already supply custom completion boundaries. Use only one reporting path per logical source.
+[LakewatchFlink](src/main/java/io/transductive/lakewatch/LakewatchFlink.java) is a separate optional flat-map operator for applications that already supply custom completion boundaries. It observes checkpoint callbacks without persisting state. Prefer the source wrapper to keep the pipeline topology unchanged. Use only one reporting path per logical source.
