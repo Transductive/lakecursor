@@ -9,10 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetSocketAddress;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
@@ -25,10 +21,9 @@ class SparkIcebergIT {
     private static final String TABLE = "local.db.orders";
     private static final String QUERY = "spark-iceberg";
     private final String dataset = "smoke.spark_" + UUID.randomUUID().toString().substring(0, 8);
-    private final String url = System.getProperty("lakewatch.url", "");
+    private final String url = System.getProperty("lakewatch.url", System.getenv().getOrDefault("LAKEWATCH_URL", ""));
     private final boolean checkpoints = Boolean.parseBoolean(System.getProperty("lakewatch.checkpoints", "true"));
     private final CopyOnWriteArrayList<JsonNode> reports = new CopyOnWriteArrayList<>();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
     @Test
     void plainWatchedPlainWithOneCheckpoint(@TempDir Path dir) throws Exception {
@@ -47,15 +42,7 @@ class SparkIcebergIT {
                 byte[] body = exchange.getRequestBody().readAllBytes();
                 int code = 200;
                 if (!url.isBlank()) {
-                    var request = HttpRequest.newBuilder(URI.create(url + "/api/v1/events"))
-                            .header("Content-Type", "application/json").timeout(Duration.ofSeconds(3))
-                            .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-                    try {
-                        code = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        code = 503;
-                    }
+                    code = new ReportHttp(url).post(body);
                 }
                 if (code / 100 == 2) reports.add(SparkReports.JSON.readTree(body));
                 exchange.sendResponseHeaders(code, -1);
@@ -107,9 +94,7 @@ class SparkIcebergIT {
             assertEquals(24, result.count());
             assertEquals(24, result.distinct().count());
             if (!url.isBlank()) {
-                var request = HttpRequest.newBuilder(URI.create(url + "/api/v1/overview"))
-                        .timeout(Duration.ofSeconds(3)).build();
-                var view = SparkReports.JSON.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body());
+                var view = SparkReports.JSON.readTree(new ReportHttp(url).overview());
                 JsonNode row = null;
                 for (var r : view.required("consumers")) if (r.path("dataset").asText().equals(dataset)) row = r;
                 assertNotNull(row);

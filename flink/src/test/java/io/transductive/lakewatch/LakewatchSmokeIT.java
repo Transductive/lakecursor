@@ -13,10 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,10 +24,9 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LakewatchSmokeIT {
-    private final String endpoint = System.getProperty("lakewatch.url", "http://127.0.0.1:7878");
+    private final String endpoint = System.getProperty("lakewatch.url", System.getenv().getOrDefault("LAKEWATCH_URL", "http://127.0.0.1:7878"));
     private final String dataset = "smoke.iceberg_" + UUID.randomUUID().toString().substring(0, 8);
     private final ObjectMapper json = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
     static Stream<Boolean> modes() {
         return switch (System.getProperty("lakewatch.mode", "both")) {
@@ -43,11 +38,7 @@ class LakewatchSmokeIT {
     }
 
     private JsonNode reader() throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(endpoint).resolve("/api/v1/overview"))
-                .timeout(Duration.ofSeconds(4)).build();
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(200, response.statusCode(), "Lakewatch overview");
-        for (JsonNode row : json.readTree(response.body()).required("consumers")) {
+        for (JsonNode row : json.readTree(new ReportHttp(endpoint).overview()).required("consumers")) {
             if (dataset.equals(row.path("dataset").asText())) return row;
         }
         return null;

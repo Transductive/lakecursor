@@ -28,7 +28,7 @@ function bytes(n) {
   );
 }
 async function api(path = "", body) {
-  const response = await fetch("/api/v1/storage" + path, {
+  const response = await fetch("./api/v1/storage" + path, {
     cache: "no-store",
     ...(body !== undefined
       ? {

@@ -15,7 +15,7 @@ const expandedCheckpoints = new Set();
 // rows must not turn background polling into a retention signal.
 function recordDatasetView(dataset) {
   if (!document.body.hasAttribute("data-ui-behavior") || !dataset) return;
-  fetch("/api/v1/storage/view", {
+  fetch("./api/v1/storage/view", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ dataset }),
@@ -77,7 +77,7 @@ $("#theme").onclick = () => {
   const dark = document.documentElement.classList.toggle("dark");
   localStorage.setItem("theme", dark ? "dark" : "light");
 };
-$("#endpoint").textContent = location.origin + "/api/v1/events";
+$("#endpoint").textContent = new URL("./api/v1/events", location.href).href;
 $("body").addEventListener("click", async (event) => {
   const target = event.target;
   if (target.closest("[data-connect]")) $("#connect").showModal();

@@ -7,6 +7,9 @@ description = "Metadata-only monitoring for streaming lakehouse readers"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
+sha2 = "0.10"
+subtle = "2"
 askama = "0.14"
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }

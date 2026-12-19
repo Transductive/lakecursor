@@ -6,7 +6,6 @@ import org.apache.spark.sql.streaming.StreamingQueryListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.net.URI;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -23,9 +22,8 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     public record Config(String endpoint, String queryName, String table, String dataset,
                          boolean reportCheckpoints) {
         public Config {
-            var uri = URI.create(endpoint);
-            if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
-                    || queryName.isBlank() || table.isBlank() || dataset.isBlank()) {
+            ReportHttp.base(endpoint);
+            if (queryName.isBlank() || table.isBlank() || dataset.isBlank()) {
                 throw new IllegalArgumentException("Expected an HTTP(S) endpoint, query name, table and dataset");
             }
         }

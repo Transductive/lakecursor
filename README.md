@@ -4,6 +4,8 @@ Lakewatch shows where streaming consumers are relative to the latest reported he
 
 The Rust binary serves the dashboard, embedded CSS and JavaScript, HTTP JSON API, and gRPC API. Axum and Tonic feed the same single-writer report log. Askama renders the dashboard and SVG charts on the server. The browser refreshes the view every ten seconds while live.
 
+See the [deployment guide](deploy/README.md) for Basic Auth, secret files, reverse proxies and Java forward proxies. The [Reader SDK v1](proto/SDK-v1.md) includes example requests and retry semantics. Run `docker compose run --rm sdk` to package both Java clients into `dist/lakewatch-sdk-v1.tar.gz`.
+
 ## Run locally
 
 From the repository root with Docker Desktop running, start Lakewatch and an optional simulator.
@@ -43,6 +45,10 @@ cargo run --locked -- --demo
 Compose reads `.env` from the project directory. Copy [the example](.env.example) if you need a starting point. The native executable accepts environment variables and command-line flags directly.
 
 For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakewatch`. Create the database first and grant the service permission to create and manage its own tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
+
+## Watch both engines on one table
+
+Run `docker compose run --rm mixed-smoke` with the updated service running. Open the printed `smoke.mixed_*` dataset and choose **Go live**. Three Flink jobs and two Spark queries read the same Iceberg snapshots at different speeds. One Flink job restores an earlier savepoint before catching up. See [integration tests and memory measurements](docs/testing.md) for the scenario, maintenance checks and a benchmark with 10,000 readers.
 
 ## Watch a Flink reader
 
@@ -241,7 +247,7 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 ## Scope and testing
 
-This version targets a trusted local environment. HTTP and gRPC have no built-in authentication or TLS. Keep them on loopback or isolate them behind an authenticated gateway. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
+Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 

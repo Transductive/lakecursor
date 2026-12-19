@@ -48,3 +48,13 @@ Run `docker compose up -d --build lakewatch` and then `docker compose run --rm s
 For a standalone Maven test, run `mvn -Psmoke verify`. Add `"-Dlakewatch.url=http://127.0.0.1:7878"` to forward reports to a running Lakewatch instance. Use `"-Dlakewatch.checkpoints=false"` to suppress checkpoint reports.
 
 The test writes Iceberg snapshots to a temporary Hadoop catalog and limits the stream to one file per batch. It starts with plain Spark, resumes with the listener and restores again after removing it. It verifies partial offsets, snapshot completions, 24 distinct output rows and zero callbacks after removal. Only the middle run appears in Lakewatch. The dashboard keeps the last observed head when the unmonitored job reads its final append.
+
+## Deployment
+
+Use the full Lakewatch HTTP(S) base URL in the reader configuration, including a gateway path such as `https://metrics.example.org/lakewatch/`. The client adds `api/v1/events`. Keep user information, query strings and fragments out of this URL. Set the following variables in the Spark driver environment.
+
+- For Basic Auth set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` pointing to a mounted UTF-8 secret or `LAKEWATCH_BASIC_PASSWORD`. Leave all three unset for an open deployment. Credentials stay out of job configuration and checkpoints.
+- For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and supports HTTPS destinations through CONNECT. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
+- Restrict the endpoint and credentials to trusted jobs. Use TLS outside isolated local networks.
+
+Build from the repository with the sibling `java/` directory present. The shared HTTP transport is compiled into the JAR. No additional Lakewatch runtime dependency is needed.

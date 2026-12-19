@@ -1,0 +1,69 @@
+package io.transductive.lakewatch;
+
+import org.apache.spark.sql.SparkSession;
+import org.apache.spark.sql.streaming.StreamingQuery;
+import org.apache.spark.sql.streaming.Trigger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfSystemProperty(named = "lakewatch.mixed", matches = ".+")
+class MixedReadersIT {
+    private static final String TABLE = "local.db.table";
+    private final Path dir = Path.of(System.getProperty("lakewatch.mixed"));
+    private final String dataset = "smoke." + dir.getFileName();
+
+    private LakewatchSpark watch(SparkSession spark, String name, boolean checkpoint) {
+        return LakewatchSpark.watch(spark, new LakewatchSpark.Config(
+                System.getProperty("lakewatch.url"), name, TABLE, dataset, checkpoint));
+    }
+
+    private StreamingQuery start(SparkSession spark, String name, int files, long interval) throws Exception {
+        return spark.readStream().format("iceberg")
+                .option("streaming-max-files-per-micro-batch", Integer.toString(files)).load(TABLE)
+                .writeStream().queryName(name).format("parquet")
+                .option("path", dir.resolve(name + "-out").toString())
+                .option("checkpointLocation", dir.resolve(name + "-checkpoint").toString())
+                .trigger(Trigger.ProcessingTime(interval)).start();
+    }
+
+    @Test void twoQueriesOnSharedTable() throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(7);
+        while (!Files.exists(dir.resolve("ready"))) {
+            assertTrue(System.nanoTime() < deadline, "No shared Iceberg table");
+            Thread.sleep(250);
+        }
+        var spark = SparkSession.builder().master("local[4]").appName("Shared Iceberg readers")
+                .config("spark.ui.enabled", "false").config("spark.driver.host", "127.0.0.1")
+                .config("spark.sql.catalog.local", "org.apache.iceberg.spark.SparkCatalog")
+                .config("spark.sql.catalog.local.type", "hadoop")
+                .config("spark.sql.catalog.local.warehouse", dir.resolve("wh").toUri().toString())
+                .getOrCreate();
+        spark.sparkContext().setLogLevel("WARN");
+        try (var fast = watch(spark, "spark-fast", true); var slow = watch(spark, "spark-audit", false)) {
+            var a = start(spark, "spark-fast", 6, 500);
+            var b = start(spark, "spark-audit", 2, 1100);
+            while (!Files.exists(dir.resolve("stop"))) {
+                assertTrue(System.nanoTime() < deadline, "Mixed smoke timed out");
+                assertFalse(a.awaitTermination(100));
+                assertFalse(b.awaitTermination(100));
+            }
+            a.stop();
+            b.stop();
+            assertTrue(Files.exists(dir.resolve("complete")));
+            for (String query : new String[]{"spark-fast", "spark-audit"}) {
+                var rows = spark.read().parquet(dir.resolve(query + "-out").toString());
+                long expected = Integer.getInteger("lakewatch.snapshots", 10) * 12L;
+                assertEquals(expected, rows.count());
+                assertEquals(expected, rows.distinct().count());
+            }
+        } finally {
+            spark.stop();
+        }
+    }
+}

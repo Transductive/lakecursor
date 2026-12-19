@@ -1,0 +1,9 @@
+{"event_id":"v1-01","type":"revision.observed","dataset":"example.orders","format":"Iceberg","revision":"9223372036854775801","root":true,"operation":"append","records":10,"files":1,"bytes":1024}
+{"event_id":"v1-02","type":"revision.observed","dataset":"example.orders","revision":"42","parent":"9223372036854775801","observed_head":true,"operation":"append","records":5,"files":2,"bytes":512}
+{"event_id":"v1-03","type":"consumer.processed","dataset":"example.orders","consumer":"rollup","engine":"Spark","run_started_ms":1700000000000,"revision":"9223372036854775801"}
+{"event_id":"v1-04","type":"consumer.progress","dataset":"example.orders","consumer":"rollup","engine":"Spark","run_started_ms":1700000000000,"current":"42","spark_batch":{"batch_id":4,"revision":"42","file_position":1,"added_files":2,"input_rows":3}}
+{"event_id":"v1-05","type":"consumer.checkpoint","dataset":"example.orders","consumer":"rollup","engine":"Spark","run_started_ms":1700000000000,"revision":"9223372036854775801"}
+{"event_id":"v1-06","type":"consumer.processed","dataset":"example.orders","consumer":"rollup","engine":"Spark","run_started_ms":1700000000000,"revision":"42","spark_batch":{"batch_id":5,"revision":"42","file_position":2,"added_files":2,"input_rows":2}}
+{"event_id":"v1-07","type":"consumer.progress","dataset":"example.orders","consumer":"audit","engine":"Flink","current":"42","split_progress":{"revision":"42","total":2,"finished":1,"workers":[{"subtask":0,"split":2,"current":"42","last_split":1,"last_finished":"42","completed":1}]}}
+{"event_id":"v1-08","type":"reference.updated","dataset":"example.orders","reference":"release","reference_type":"tag","revision":"42"}
+{"event_id":"v1-09","type":"revision.expired","dataset":"example.orders","revision":"9223372036854775801"}

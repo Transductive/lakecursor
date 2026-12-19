@@ -6,8 +6,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serializable;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,9 +22,8 @@ public final class LakewatchClient implements AutoCloseable {
     public record Config(String endpoint, String dataset, String consumer, String reference)
             implements Serializable {
         public Config {
-            URI uri = URI.create(endpoint);
-            if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
-                    || dataset.isBlank() || consumer.isBlank() || reference.isBlank()) {
+            ReportHttp.base(endpoint);
+            if (dataset.isBlank() || consumer.isBlank() || reference.isBlank()) {
                 throw new IllegalArgumentException("Expected an HTTP(S) endpoint and nonempty reader identifiers");
             }
         }
@@ -36,6 +33,7 @@ public final class LakewatchClient implements AutoCloseable {
                            Long bytes, Long records, Long files) implements Serializable {}
 
     private final Config config;
+    private ReportHttp http;
     private final String instance;
     private final long runStartedMs = System.currentTimeMillis();
     private final ThreadPoolExecutor sender = new ThreadPoolExecutor(
@@ -54,6 +52,7 @@ public final class LakewatchClient implements AutoCloseable {
         var event = event("revision.observed");
         event.put("revision", snapshot.id());
         if (snapshot.parent() != null) event.put("parent", snapshot.parent());
+        else event.put("root", true);
         event.put("observed_head", head);
         event.put("committed_at_ms", snapshot.committedAtMs());
         event.put("operation", snapshot.operation());
@@ -116,38 +115,20 @@ public final class LakewatchClient implements AutoCloseable {
                 try {
                     byte[] body = JSON.writeValueAsBytes(event);
                     // One transport retry with the same ID, in order.
+                    if (http == null) http = new ReportHttp(config.endpoint());
                     int status;
                     try {
-                        status = post(body);
+                        status = http.post(body);
                     } catch (IOException e) {
-                        status = post(body);
+                        status = http.post(body);
                     }
                     if (status / 100 != 2) LOG.warn("Lakewatch rejected {} (HTTP {})", event.get("type"), status);
-                } catch (IOException e) {
-                    LOG.warn("Lakewatch report dropped: {}", e.getMessage());
+                } catch (IOException | RuntimeException e) {
+                    LOG.warn("Lakewatch report dropped: {}", e.getClass().getSimpleName());
                 }
             });
         } catch (RejectedExecutionException e) {
             LOG.warn("Lakewatch queue full or closed, dropping {}", event.get("type"));
-        }
-    }
-
-    private int post(byte[] body) throws IOException {
-        var connection = (HttpURLConnection) URI.create(config.endpoint()).resolve("/api/v1/events").toURL().openConnection();
-        try {
-            connection.setConnectTimeout(1000);
-            connection.setReadTimeout(1500);
-            connection.setInstanceFollowRedirects(false);
-            connection.setRequestMethod("POST");
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.setDoOutput(true);
-            connection.setFixedLengthStreamingMode(body.length);
-            try (var out = connection.getOutputStream()) {
-                out.write(body);
-            }
-            return connection.getResponseCode();
-        } finally {
-            connection.disconnect();
         }
     }
 

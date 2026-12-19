@@ -6,7 +6,7 @@ service Ingestion {
 }
 
 // All IDs are strings, including Iceberg snapshot IDs.
-// See README for the field requirements for each kind.
+// See SDK-v1.md for the field requirements for each kind.
 message Event {
   string event_id = 1;
   string kind = 2; // HTTP JSON calls this "type"

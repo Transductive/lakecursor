@@ -1090,7 +1090,7 @@ function start() {
       limit: windowSize.value,
     });
     try {
-      const response = await fetch("/api/v1/lineage?" + query, {
+      const response = await fetch("./api/v1/lineage?" + query, {
         cache: "no-store",
         signal: AbortSignal.any([job.signal, AbortSignal.timeout(8000)]),
       });

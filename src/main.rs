@@ -15,6 +15,9 @@ use tonic::transport::Server;
 struct Options {
     #[arg(long, env = "LAKEWATCH_HTTP", default_value = "127.0.0.1:7878")]
     http: SocketAddr,
+    /// HTTP mount point when the reverse proxy forwards the full path.
+    #[arg(long, env = "LAKEWATCH_BASE_PATH", default_value = "/")]
+    base_path: String,
     #[arg(long, env = "LAKEWATCH_GRPC", default_value = "127.0.0.1:50051")]
     grpc: SocketAddr,
     /// Use memory (Arrow + DataFusion), or pass a PostgreSQL or SQLite URL for persistence.
@@ -66,6 +69,7 @@ struct Options {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let opts = Options::parse();
+    let auth = lakewatch::auth::BasicAuth::from_env()?;
     let http = TcpListener::bind(opts.http).await?;
     let grpc = TcpListener::bind(opts.grpc).await?;
     let mut retention =
@@ -109,9 +113,16 @@ async fn main() -> anyhow::Result<()> {
         http.local_addr()?,
         grpc.local_addr()?
     );
+    let routes = auth
+        .clone()
+        .protect(lakewatch::server::mount(router(app), &opts.base_path)?);
+    let service = tonic::service::interceptor::InterceptedService::new(
+        IngestionServer::new(store).max_decoding_message_size(16384),
+        auth,
+    );
     tokio::select! {
-        result=axum::serve(http,router(app))=>result?,
-        result=Server::builder().add_service(IngestionServer::new(store).max_decoding_message_size(16384)).serve_with_incoming(TcpListenerStream::new(grpc))=>result?,
+        result=axum::serve(http,routes)=>result?,
+        result=Server::builder().add_service(service).serve_with_incoming(TcpListenerStream::new(grpc))=>result?,
         _=tokio::signal::ctrl_c()=>{},
     }
     Ok(())

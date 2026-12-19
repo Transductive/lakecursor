@@ -121,6 +121,7 @@ final class IcebergProgress {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("revision", Long.toString(snapshot.snapshotId()));
         if (snapshot.parentId() != null) fields.put("parent", snapshot.parentId().toString());
+        else fields.put("root", true);
         fields.put("observed_head", head);
         fields.put("committed_at_ms", snapshot.timestampMillis());
         fields.put("operation", snapshot.operation());

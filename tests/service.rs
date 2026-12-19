@@ -43,6 +43,42 @@ async fn post(store: &Store, e: &Value, status: u16) -> String {
 async fn memory() -> Store {
     Store::open("memory").await.unwrap()
 }
+
+#[tokio::test]
+async fn published_reader_v1_vectors_work_across_transports() {
+    use lakewatch::protocol::ingestion_server::Ingestion;
+    let s = memory().await;
+    let vectors = include_str!("../proto/reader-v1.jsonl");
+    for (index, line) in vectors.lines().enumerate() {
+        let input: Value = serde_json::from_str(line).unwrap();
+        let receipt: Value = serde_json::from_str(&post(&s, &input, 200).await).unwrap();
+        assert_eq!(
+            receipt,
+            json!({"event_id":input["event_id"],"duplicate":false})
+        );
+        let event: Event = serde_json::from_value(input).unwrap();
+        let retry = Ingestion::report(&s, tonic::Request::new(event))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(retry.duplicate);
+        if index == 3 {
+            let view = overview(&s).await;
+            let r = &view["consumers"][0];
+            assert_eq!(r["lag"]["bytes"], 512);
+            assert!(r["checkpoint_lag"].is_null());
+        }
+    }
+    let view = overview(&s).await;
+    assert_eq!(
+        view["consumers"][0]["split_progress"]["workers"][0]["split"],
+        2
+    );
+    let r = &view["consumers"][1];
+    assert_eq!(r["lag"]["revisions"], 0);
+    assert_eq!(r["checkpoint_lag"]["bytes"], 512);
+    assert_eq!(r["checkpoint_expired"], true);
+}
 fn event(id: &str, kind: &str, rev: &str) -> Event {
     Event {
         event_id: id.into(),

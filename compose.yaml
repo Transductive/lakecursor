@@ -8,6 +8,10 @@ services:
     volumes:
       - lakewatch-data:/data
     environment:
+      - LAKEWATCH_BASE_PATH
+      - LAKEWATCH_BASIC_USER
+      - LAKEWATCH_BASIC_PASSWORD
+      - LAKEWATCH_BASIC_PASSWORD_FILE
       - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
       - OTEL_METRIC_EXPORT_INTERVAL
       - LAKEWATCH_OTEL_CHECKPOINT_LAG
@@ -26,6 +30,9 @@ services:
       - "127.0.0.1:7879:7878"
       - "127.0.0.1:50052:50052"
     environment:
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_GRPC: 0.0.0.0:50052
       LAKEWATCH_EVICTION_POLICY: ${LAKEWATCH_DEMO_EVICTION_POLICY:-${LAKEWATCH_EVICTION_POLICY:-OLDEST_FIRST}}
       LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
@@ -37,7 +44,13 @@ services:
     working_dir: /work
     environment:
       SPARK_LOCAL_IP: 127.0.0.1
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
+      LAKEWATCH_PROXY_URL:
+      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
     volumes:
+      - ./java:/java:ro
       - ./spark/pom.xml:/work/pom.xml:ro
       - ./spark/src:/work/src:ro
       - spark-maven:/root/.m2
@@ -46,7 +59,6 @@ services:
       - -B
       - -ntp
       - -Psmoke
-      - -Dlakewatch.url=http://lakewatch:7878
       - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
       - verify
 
@@ -55,7 +67,14 @@ services:
     image: maven:3.9-eclipse-temurin-17
     depends_on: [lakewatch]
     working_dir: /work
+    environment:
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
+      LAKEWATCH_PROXY_URL:
+      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
     volumes:
+      - ./java:/java:ro
       - ./flink:/work:ro
       - /work/target
       - flink-maven:/root/.m2
@@ -64,11 +83,51 @@ services:
       - -B
       - -ntp
       - -Psmoke
-      - -Dlakewatch.url=http://lakewatch:7878
       - -Dlakewatch.mode=${LAKEWATCH_FLINK_MODE:-both}
       - -Dlakewatch.seconds=${LAKEWATCH_FLINK_SECONDS:-30}
       - -Dlakewatch.backlog=${LAKEWATCH_FLINK_BACKLOG:-100}
       - verify
+
+  mixed-smoke:
+    profiles: [smoke]
+    image: maven:3.9-eclipse-temurin-17
+    depends_on: [lakewatch]
+    working_dir: /suite
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MIXED_SNAPSHOTS: ${LAKEWATCH_MIXED_SNAPSHOTS:-10}
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
+      LAKEWATCH_PROXY_URL:
+    volumes:
+      - ./java:/suite/java:ro
+      - ./spark/src:/suite/spark/src:ro
+      - ./spark/pom.xml:/suite/spark/pom.xml:ro
+      - ./flink/src:/suite/flink/src:ro
+      - ./flink/pom.xml:/suite/flink/pom.xml:ro
+      - ./tools:/suite/tools:ro
+      - spark-maven:/cache/spark
+      - flink-maven:/cache/flink
+    command: ["sh", "tools/mixed.sh"]
+
+  sdk:
+    profiles: [package]
+    image: maven:3.9-eclipse-temurin-17
+    working_dir: /suite
+    volumes:
+      - ./java:/suite/java:ro
+      - ./spark:/suite/spark:ro
+      - /suite/spark/target
+      - ./flink:/suite/flink:ro
+      - /suite/flink/target
+      - ./tools:/suite/tools:ro
+      - ./proto:/suite/proto:ro
+      - ./dist:/dist
+      - spark-maven:/cache/spark
+      - flink-maven:/cache/flink
+    command: ["sh", "tools/package.sh"]
 
 volumes:
   spark-maven:

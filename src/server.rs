@@ -154,7 +154,45 @@ pub fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/SDK-v1.md",
+            get(async || include_str!("../proto/SDK-v1.md")),
+        )
+        .route(
+            "/reader-v1.jsonl",
+            get(async || include_str!("../proto/reader-v1.jsonl")),
+        )
         .route("/", get(web::page))
         .layer(DefaultBodyLimit::max(16384))
         .with_state(app)
+}
+
+/// A proxy may preserve the external prefix or strip it before forwarding.
+pub fn mount(routes: Router, base: &str) -> anyhow::Result<Router> {
+    if base.is_empty() || base == "/" {
+        return Ok(routes);
+    }
+    let prefix = base.strip_suffix('/').unwrap_or(base);
+    anyhow::ensure!(
+        prefix.starts_with('/')
+            && prefix[1..]
+                .split('/')
+                .all(|part| !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-._~".contains(&c))),
+        "LAKEWATCH_BASE_PATH must be an absolute URL path with literal segments"
+    );
+    Ok(Router::new()
+        .route(
+            prefix,
+            get(async |uri: axum::http::Uri| {
+                let path = format!("{}/", uri.path());
+                let location = uri
+                    .query()
+                    .map_or_else(|| path.clone(), |q| format!("{path}?{q}"));
+                axum::response::Redirect::permanent(&location)
+            }),
+        )
+        .nest(&format!("{prefix}/"), routes))
 }

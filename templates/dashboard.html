@@ -4,27 +4,27 @@
 <meta charset="utf-8">
 <title>{{ title }} · Lakewatch</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/style.css">
-{% if page=="storage" %}<script src="/storage.js" defer></script>{% else %}<script src="/app.js" defer></script>{% endif %}
+<link rel="stylesheet" href="./style.css">
+{% if page=="storage" %}<script src="./storage.js" defer></script>{% else %}<script src="./app.js" defer></script>{% endif %}
 {% if page=="datasets" %}
-<link rel="stylesheet" href="/lineage.css">
-<script type="module" src="/lineage.js"></script>
+<link rel="stylesheet" href="./lineage.css">
+<script type="module" src="./lineage.js"></script>
 {% endif %}
 </head>
 <body{% if ui_behavior %} data-ui-behavior{% endif %}>
 {% include "icons.html" %}
 <header><div class="wrap bar">
-<a class="brand" href="/">
+<a class="brand" href="./">
 <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
 <path d="M2 14 15 4a5 5 0 0 1 6 0l13 10-6 4.5L18 11 8 18.5Z" fill="#4389ff"/>
 <path d="m2 20 6-4.5L18 23l10-7.5 6 4.5-13 10a5 5 0 0 1-6 0Z" fill="#2658ed"/>
 <path d="M2 14c6 0 8 3 15 3s10-5 17-3l-6 4.5c-5 4-15 4-20 0Z" fill="#19b9ce"/>
 </svg>Lakewatch</a>
-<nav><a href="/" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
-<a href="/?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
-<a href="/?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
-<a href="/?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a>
-<a href="/?page=storage" {% if page=="storage" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-storage"/></svg>Storage</a></nav>
+<nav><a href="./" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
+<a href="./?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
+<a href="./?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
+<a href="./?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a>
+<a href="./?page=storage" {% if page=="storage" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-storage"/></svg>Storage</a></nav>
 <div class="tools">
 {% if demo %}<span class="demo" title="Isolated simulated traffic">Demo</span>{% endif %}
 {% if page!="datasets" && page!="storage" %}<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>{% endif %}
@@ -43,9 +43,9 @@
 {% if page=="activity" %}
 <div class="panel history-links">
 <span>{% if history.oldest %}Oldest first{% else %}Newest first{% endif %} · Up to 100 reports per batch</span>
-<a href="/?page=activity">Latest</a>
-<a href="/?page=activity&amp;oldest=true">Oldest</a>
-{% if let Some(cursor)=history.cursor %}<a href="/?page=activity&amp;oldest={{ history.oldest }}&amp;cursor={{ cursor }}">{% if history.oldest %}Newer{% else %}Older{% endif %} reports →</a>{% endif %}
+<a href="./?page=activity">Latest</a>
+<a href="./?page=activity&amp;oldest=true">Oldest</a>
+{% if let Some(cursor)=history.cursor %}<a href="./?page=activity&amp;oldest={{ history.oldest }}&amp;cursor={{ cursor }}">{% if history.oldest %}Newer{% else %}Older{% endif %} reports →</a>{% endif %}
 </div>
 {% else if page=="overview" %}
 {% include "overview.html" %}
