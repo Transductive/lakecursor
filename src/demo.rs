@@ -185,7 +185,20 @@ impl Simulation {
 pub async fn start(store: Store) -> anyhow::Result<()> {
     let mut sim = Simulation::default();
     let start = Utc::now().timestamp_millis();
-    // Seed enough reports to demonstrate oldest-first eviction at 1 MB.
+    // Leave one reader at the first snapshot. With a 1 MB budget the
+    // pointer survives while the path to the observed head rolls off.
+    sim.send(
+        &store,
+        0,
+        start - 900 * 10_000,
+        Event {
+            kind: CHECKPOINT.into(),
+            consumer: "orders-audit".into(),
+            revision: revision(0, 1),
+            ..Default::default()
+        },
+    )
+    .await?;
     for i in (0..=900).rev() {
         sim.tick(&store, start - i * 10_000, start).await?;
     }

@@ -11,7 +11,7 @@
 <script type="module" src="/lineage.js"></script>
 {% endif %}
 </head>
-<body>
+<body{% if ui_behavior %} data-ui-behavior{% endif %}>
 {% include "icons.html" %}
 <header><div class="wrap bar">
 <a class="brand" href="/">

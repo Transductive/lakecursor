@@ -5,7 +5,7 @@ use crate::{
     disk,
     model::{HEARTBEAT, Model},
     protocol::{Event, Receipt},
-    retention::{DAY, Filter, Plan, Policy},
+    retention::{DAY, Evicted, Filter, Plan, Policy},
 };
 use anyhow::Context;
 use chrono::Utc;
@@ -24,7 +24,7 @@ use datafusion::{
 };
 use prost::Message;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::Arc,
 };
 use tokio::sync::RwLock;
@@ -95,6 +95,9 @@ struct Row<'a> {
     body: &'a [u8],
 }
 impl Row<'_> {
+    fn byte_len(&self) -> usize {
+        self.id.len() + self.dataset.len() + self.body.len() + 28
+    }
     fn decode(&self) -> anyhow::Result<Event> {
         let mut e = Event::decode(self.body)?;
         e.event_id = self.id.into();
@@ -186,7 +189,7 @@ impl Memory {
             };
             if eligible {
                 plan.ids.push(row.seq);
-                plan.bytes += row.id.len() + row.dataset.len() + row.body.len() + 28;
+                plan.bytes += row.byte_len();
             }
         }
         Ok(plan)
@@ -232,25 +235,58 @@ impl Memory {
         Ok(())
     }
     fn evict(&mut self, model: &mut Model, policy: &Policy, now: i64) -> anyhow::Result<()> {
+        let mut evicted = Evicted::default();
+        let target = policy.limit() * 95 / 100;
         let mut count = 0;
-        while self.allocated() > policy.limit() * 95 / 100 && !self.sealed.is_empty() {
-            let batch = self.sealed.pop_front().unwrap();
-            self.sealed_bytes -= bytes(&batch);
-            for r in rows(&batch) {
-                self.retries.remove(r.id);
+        if policy.ui_behavior() {
+            // Find the cutoff by bytes per view time. A second pass picks
+            // only the required IDs in sequence order, without copying the log.
+            self.seal()?;
+            let mut groups = BTreeMap::new();
+            for r in self.sealed.iter().flat_map(rows) {
+                let priority = model.datasets[r.dataset].last_viewed_ms;
+                *groups.entry(priority).or_insert(0_i64) += r.byte_len() as i64;
             }
-            count += batch.num_rows() as u64;
+            let mut needed = self.allocated() - target;
+            let mut cutoff = None;
+            for (priority, size) in groups {
+                cutoff = priority;
+                if size >= needed {
+                    break;
+                }
+                needed -= size;
+            }
+            let mut plan = Plan::default();
+            for r in self.sealed.iter().flat_map(rows) {
+                let priority = model.datasets[r.dataset].last_viewed_ms;
+                if priority > cutoff || (priority == cutoff && needed <= 0) {
+                    continue;
+                }
+                if priority == cutoff {
+                    needed -= r.byte_len() as i64;
+                }
+                plan.ids.push(r.seq);
+                evicted.record(r.dataset, r.received, r.seq);
+            }
+            count = plan.ids.len() as u64;
+            self.remove(plan, model)?;
+        } else {
+            while self.allocated() > target && !self.sealed.is_empty() {
+                let batch = self.sealed.pop_front().unwrap();
+                self.sealed_bytes -= bytes(&batch);
+                for r in rows(&batch) {
+                    evicted.record(r.dataset, r.received, r.seq);
+                    self.retries.remove(r.id);
+                }
+                count += batch.num_rows() as u64;
+            }
+            self.recent(model)?;
         }
-        let floor = self
-            .sealed
-            .front()
-            .and_then(|b| rows(b).next())
-            .map_or(now, |r| r.received);
-        model.trim_history(policy, now, floor);
+        model.trim_history(policy, now, &evicted);
         model.rolled_reports += count;
         model.last_roll_ms = Some(now);
         model.last_roll_count = count;
-        self.recent(model)
+        Ok(())
     }
 }
 
@@ -293,7 +329,7 @@ impl Backend for Memory {
         if self.tail.seq.len() >= BATCH_ROWS || self.tail.bytes() >= BATCH_BYTES {
             self.seal()?;
         }
-        model.apply(event, now);
+        model.apply_at(event, now, self.seq);
         if self.allocated() > policy.limit() {
             *pending = None;
             self.evict(&mut model, policy, now)?;
@@ -378,7 +414,7 @@ impl Backend for Memory {
         let plan = self.scan(policy, now, None)?;
         let mut model = view.write().await;
         self.remove(plan, &mut model)?;
-        model.trim_history(policy, now, 0);
+        model.trim_history(policy, now, &Evicted::default());
         Ok(())
     }
     async fn preview(

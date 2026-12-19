@@ -34,6 +34,18 @@ type Pending = Option<(String, i64, Plan)>;
 // Keep API behavior and preview invalidation identical across storage engines.
 #[tonic::async_trait]
 trait Backend: Send {
+    // Memory stores this directly on the dataset. Persistent backends
+    // commit it before the shared projection publishes the new timestamp.
+    async fn viewed(
+        &mut self,
+        _view: &RwLock<Model>,
+        _policy: &Policy,
+        _name: &str,
+        _now: i64,
+        _pending: &mut Pending,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     async fn append(
         &mut self,
         view: &RwLock<Model>,
@@ -112,7 +124,7 @@ impl Usage {
                         .collect();
                     let TableUsage{reports,raw,first,last}=self.tables.remove(name).unwrap_or_default();
                     json!({
-                        "name":name,"days":policy.days_for(name,""),"consumers":consumers,
+                        "name":name,"last_viewed_ms":d.last_viewed_ms,"days":policy.days_for(name,""),"consumers":consumers,
                         "oldest_ms":first,"newest_ms":last,"revisions":d.timeline.len(),"reports":reports,"report_bytes":raw
                     })
                 })
@@ -135,6 +147,7 @@ enum Command {
 }
 pub enum Action {
     Usage,
+    Viewed(String),
     Preview(Filter),
     Confirm(String),
 }
@@ -291,6 +304,22 @@ async fn admin(
         Action::Usage => {
             let usage = backend.usage().await?;
             Ok(Ok(usage.render(&*view.read().await, policy, now)))
+        }
+        Action::Viewed(name) => {
+            if !policy.ui_behavior() {
+                return Ok(Err(Error::Invalid("UI behavior is disabled")));
+            }
+            if !view.read().await.datasets.contains_key(&name) {
+                return Ok(Err(Error::Invalid("unknown dataset")));
+            }
+            backend.viewed(view, policy, &name, now, pending).await?;
+            view.write()
+                .await
+                .datasets
+                .get_mut(&name)
+                .unwrap()
+                .last_viewed_ms = Some(now);
+            Ok(Ok(json!({"last_viewed_ms":now})))
         }
         Action::Preview(filter) => {
             let plan = backend.preview(policy, now, &filter).await?;

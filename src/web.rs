@@ -134,7 +134,9 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 }
                 readers.insert(name);
                 let lag = d.lag(&b.head, &r.checkpoint);
-                let status = if now - r.seen > STALE_MS {
+                let status = if lag.history_evicted {
+                    "Unknown"
+                } else if now - r.seen > STALE_MS {
                     "Stale"
                 } else if lag.diverged {
                     "Diverged"
@@ -340,6 +342,7 @@ struct Dashboard {
     chart: Chart,
     max_bytes: Option<i64>,
     demo: bool,
+    ui_behavior: bool,
     grpc: u16,
     page: String,
     title: &'static str,
@@ -428,6 +431,7 @@ pub async fn page(
         chart,
         max_bytes,
         demo: app.demo,
+        ui_behavior: app.store.policy.ui_behavior(),
         grpc: app.grpc_port,
         page: page.into(),
         title,

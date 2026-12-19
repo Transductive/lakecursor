@@ -9,11 +9,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::RwLock;
 
 pub(crate) const DAY: i64 = 1440 * MINUTE;
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, clap::ValueEnum)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EvictionPolicy {
+    #[value(name = "OLDEST_FIRST")]
+    OldestFirst,
+    #[value(name = "UI_BEHAVIOR")]
+    UiBehavior,
+}
 #[derive(Serialize)]
 pub struct Policy {
     pub days: u32,
     pub tables: BTreeMap<String, Rule>,
     pub budget_mb: u32,
+    pub eviction_policy: EvictionPolicy,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +45,11 @@ impl Policy {
             days,
             tables,
             budget_mb: 50,
+            eviction_policy: EvictionPolicy::OldestFirst,
         })
+    }
+    pub(crate) fn ui_behavior(&self) -> bool {
+        self.eviction_policy == EvictionPolicy::UiBehavior
     }
     pub(crate) fn limit(&self) -> i64 {
         i64::from(self.budget_mb) * 1_000_000
@@ -75,41 +88,63 @@ pub(crate) mod readers {
     }
 }
 
+// A table can lose newer reports than its neighbours. Include sequence in
+// the boundary so reports arriving in the same millisecond stay ordered.
+#[derive(Default)]
+pub(crate) struct Evicted {
+    through: HashMap<String, (i64, i64)>,
+    all: bool,
+}
+impl Evicted {
+    pub(crate) fn record(&mut self, name: &str, received: i64, seq: i64) {
+        let key = (received, seq);
+        if let Some(last) = self.through.get_mut(name) {
+            *last = (*last).max(key);
+        } else {
+            self.through.insert(name.to_string(), key);
+        }
+    }
+}
+
 impl Model {
-    pub(crate) fn trim_history(&mut self, policy: &Policy, now: i64, floor: i64) {
+    pub(crate) fn trim_history(&mut self, policy: &Policy, now: i64, evicted: &Evicted) {
         for (name, d) in &mut self.datasets {
-            let cutoff = (now - i64::from(policy.days_for(name, "")) * DAY).max(floor);
-            let mut keep = HashSet::new();
-            for b in d.refs.values() {
-                keep.insert(b.head.clone());
-                for r in b.readers.values() {
-                    for id in [&r.current, &r.next, &r.checkpoint, &r.replay_until] {
-                        keep.insert(id.clone());
-                    }
-                    // Preserve the path used to compute lag, including a proven fork.
-                    for anchor in std::iter::once(r.checkpoint.as_str()).chain(r.work.anchors(now))
-                    {
-                        if anchor.is_empty() {
-                            continue;
-                        }
-                        keep.insert(anchor.into());
-                        let lag = d.lag(&b.head, anchor);
-                        if lag.revisions.is_none() && !lag.diverged {
-                            continue;
-                        }
-                        let mut id = b.head.as_str();
-                        while !id.is_empty() && id != anchor {
-                            let Some(n) = d.revisions.get(id) else { break };
-                            keep.insert(id.into());
-                            id = &n.parent;
-                        }
-                    }
+            let cutoff = now - i64::from(policy.days_for(name, "")) * DAY;
+            let boundary = evicted.through.get(name);
+            let heads: HashSet<_> = d.refs.values().map(|b| b.head.as_str()).collect();
+            let checkpoints: HashSet<_> = d
+                .refs
+                .values()
+                .flat_map(|b| b.readers.values().map(|r| r.checkpoint.as_str()))
+                .collect();
+            // The reader already owns its pointer. No reader or pace sample
+            // retains a chain of revisions. Preserve source-confirmed expiry
+            // on a checkpoint even if its other metadata ages out.
+            let mut removed = HashSet::new();
+            d.revisions.retain(|id, r| {
+                let retain = heads.contains(id.as_str())
+                    || (!evicted.all
+                        && r.last_received >= cutoff
+                        && !boundary.is_some_and(|&end| (r.last_received, r.last_seq) <= end));
+                if retain {
+                    return true;
                 }
-            }
-            d.revisions
-                .retain(|id, r| r.last_received >= cutoff || keep.contains(id));
-            d.timeline.retain(|(_, _, id)| d.revisions.contains_key(id));
-            // An evicted parent remains an unobserved boundary, never an inferred root.
+                if r.evicted || r.observed.is_some() {
+                    removed.insert(id.clone());
+                }
+                if r.expired && checkpoints.contains(id.as_str()) {
+                    *r = crate::model::Revision {
+                        expired: true,
+                        evicted: removed.contains(id),
+                        ..Default::default()
+                    };
+                    return true;
+                }
+                false
+            });
+            d.timeline
+                .retain(|(_, _, id)| d.revisions.get(id).is_some_and(|r| r.observed.is_some()));
+            // Keep one marker at each retained edge, never a list of old IDs.
             let mut edges = BTreeMap::new();
             for r in d.revisions.values_mut() {
                 r.children = 0;
@@ -117,8 +152,11 @@ impl Model {
                     *edges.entry(r.parent.clone()).or_default() += 1usize;
                 }
             }
-            for (parent, n) in edges {
-                d.revisions.entry(parent).or_default().children = n;
+            for (id, children) in edges {
+                let was_removed = removed.contains(&id);
+                let node = d.revisions.entry(id).or_default();
+                node.children = children;
+                node.evicted |= was_removed;
             }
         }
         self.minutes
@@ -276,7 +314,7 @@ impl Capacity {
         let mut model = view.read().await.clone();
         let before: usize = model.datasets.values().map(|d| d.timeline.len()).sum();
         if let Some(now) = sweep {
-            model.trim_history(policy, now, 0);
+            model.trim_history(policy, now, &Evicted::default());
         }
         if self.allocated <= self.limit
             && plan.ids.is_empty()
@@ -291,19 +329,8 @@ impl Capacity {
         }
         let mut tx = db.begin().await?;
         archive::remove(&mut tx, &plan.ids.iter().copied().collect()).await?;
-        for chunk in plan.ids.chunks(500) {
-            let ids = chunk
-                .iter()
-                .map(i64::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
-            sqlx::query(&format!(
-                "DELETE FROM lakewatch_events WHERE seq IN ({ids})"
-            ))
-            .execute(&mut *tx)
-            .await?;
-        }
-        sqlx::query("DELETE FROM lakewatch_datasets WHERE id NOT IN (SELECT dataset_id FROM lakewatch_events)").execute(&mut *tx).await?;
+        delete_headers(&mut tx, &plan.ids).await?;
+        sqlx::query("DELETE FROM lakewatch_datasets WHERE last_viewed_ms=0 AND id NOT IN (SELECT dataset_id FROM lakewatch_events)").execute(&mut *tx).await?;
         save(&mut tx, &model).await?;
         let mut allocated = disk::allocation(&mut tx, self.sqlite).await?;
         if allocated > self.limit {
@@ -339,32 +366,45 @@ impl Capacity {
         let previously_rolled = model.rolled_reports;
         let mut keep = count;
         let mut remaining = count;
-        let mut floor = 0;
-        // First recover dead space. If live data still exceeds the cap, cut
-        // an oldest-first batch with ~5% headroom to amortize the rewrite.
+        let mut evicted = Evicted::default();
+        // Select once per pass. Delete exactly those headers and payloads
+        // before rebuilding the tables, even when batches mix datasets.
         loop {
             if keep < remaining {
-                let oldest = sqlx::query_scalar::<_, i64>(
-                    "SELECT seq FROM lakewatch_events ORDER BY received,seq LIMIT $1",
-                )
+                let order = if policy.ui_behavior() {
+                    "d.last_viewed_ms,"
+                } else {
+                    ""
+                };
+                let rows = sqlx::query(&format!(
+                    "SELECT e.seq,e.received,d.name FROM lakewatch_events e
+                     JOIN lakewatch_datasets d ON e.dataset_id=d.id
+                     ORDER BY {order}e.received,e.seq LIMIT $1"
+                ))
                 .bind(remaining - keep)
                 .fetch_all(&mut *db)
                 .await?;
-                archive::remove(db, &oldest.into_iter().collect::<BTreeSet<_>>()).await?;
+                let mut ids = BTreeSet::new();
+                for row in rows {
+                    let seq = row.try_get("seq")?;
+                    evicted.record(
+                        &row.try_get::<String, _>("name")?,
+                        row.try_get("received")?,
+                        seq,
+                    );
+                    ids.insert(seq);
+                }
+                archive::remove(db, &ids).await?;
+                delete_headers(db, &ids.into_iter().collect::<Vec<_>>()).await?;
             }
-            repack(db, self.sqlite, keep).await?;
+            repack(db, self.sqlite).await?;
             remaining = keep;
             if keep < count {
-                let first: i64 =
-                    sqlx::query_scalar("SELECT COALESCE(MIN(received),0) FROM lakewatch_events")
-                        .fetch_one(&mut *db)
-                        .await?;
-                floor = floor.max(first);
                 model.rolled_reports = previously_rolled + (count - keep) as u64;
                 model.last_roll_ms = Some(now);
                 model.last_roll_count = (count - keep) as u64;
             }
-            model.trim_history(policy, now, floor);
+            model.trim_history(policy, now, &evicted);
             save(db, model).await?;
             let bytes = disk::allocation(db, self.sqlite).await?;
             if bytes <= self.limit {
@@ -373,9 +413,9 @@ impl Capacity {
             if keep > 1 {
                 let target = self.limit * 95 / 100;
                 keep = ((keep as i128 * target as i128 / bytes as i128) as i64).clamp(1, keep - 1);
-            } else if floor != i64::MAX {
-                // Even a single receipt timestamp can span many revisions.
-                floor = i64::MAX;
+            } else if !evicted.all {
+                // Discard any remaining unprotected projection history.
+                evicted.all = true;
             } else {
                 return Err(CapacityExceeded.into());
             }
@@ -383,15 +423,32 @@ impl Capacity {
     }
 }
 
+async fn delete_headers(db: &mut AnyConnection, ids: &[i64]) -> anyhow::Result<()> {
+    for chunk in ids.chunks(500) {
+        let list = chunk
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        sqlx::query(&format!(
+            "DELETE FROM lakewatch_events WHERE seq IN ({list})"
+        ))
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
 // All tables belong to the same transaction. Stage only the surviving
 // payloads so that deleted pages do not count toward the next allocation.
-async fn repack(db: &mut AnyConnection, sqlite: bool, keep: i64) -> anyhow::Result<()> {
+async fn repack(db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<()> {
     if !sqlite {
         archive::reclaim(db).await?;
     }
-    sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events ORDER BY received DESC,seq DESC LIMIT $1")
-        .bind(keep).execute(&mut *db).await?;
-    sqlx::query("CREATE TEMP TABLE lakewatch_names AS SELECT * FROM lakewatch_datasets WHERE id IN (SELECT dataset_id FROM lakewatch_window)").execute(&mut *db).await?;
+    sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("CREATE TEMP TABLE lakewatch_names AS SELECT * FROM lakewatch_datasets WHERE last_viewed_ms>0 OR id IN (SELECT dataset_id FROM lakewatch_window)").execute(&mut *db).await?;
     sqlx::query("CREATE TEMP TABLE lakewatch_frames AS SELECT * FROM lakewatch_payloads")
         .execute(&mut *db)
         .await?;
@@ -453,7 +510,7 @@ mod tests {
     use super::*;
     use crate::model::{CHECKPOINT, OBSERVE};
     #[tokio::test]
-    async fn policy_expires_raw_reports_but_keeps_an_idle_readers_path() {
+    async fn policy_keeps_an_idle_pointer_without_pinning_ancestry() {
         let policy = Policy::new(7, r#"{"orders":{"days":4,"consumers":{"audit":10}}}"#).unwrap();
         assert_eq!(policy.days_for("other", "audit"), 7);
         assert!(Policy::new(0, "{}").is_err());
@@ -509,8 +566,12 @@ mod tests {
             assert_eq!(model.recent.len(), 1);
             assert_eq!(model.recent[0].consumer, "audit");
             let d = &model.datasets["orders"];
-            assert_eq!(d.timeline.len(), 3);
-            assert_eq!(d.lag("head", "base").bytes, Some(20));
+            assert_eq!(d.timeline.len(), 1);
+            let lag = d.lag("head", "base");
+            assert!(lag.history_evicted && !lag.diverged);
+            assert_eq!(lag.revisions, None);
+            assert_eq!(lag.bytes, None);
+            assert!(!d.revisions.contains_key("base"));
         }
         cap.sweep(&mut db, &view, &policy, now + 3 * DAY)
             .await
@@ -521,6 +582,11 @@ mod tests {
             .await
             .unwrap();
         let restored = disk::unpack(&payload).unwrap();
+        assert!(
+            restored.datasets["orders"]
+                .lag("head", "base")
+                .history_evicted
+        );
         assert_eq!(
             restored.datasets["orders"].refs["main"].readers
                 [&("quiet".to_string(), "".to_string())]

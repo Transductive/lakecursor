@@ -55,6 +55,12 @@ impl Ingestion for Store {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DatasetView {
+    dataset: String,
+}
+
 pub fn router(app: App) -> Router {
     Router::new()
         .route(
@@ -70,6 +76,17 @@ pub fn router(app: App) -> Router {
         .route(
             "/api/v1/storage",
             get(async |State(app): State<App>| app.store.admin(Action::Usage).await.map(Json)),
+        )
+        .route(
+            "/api/v1/storage/view",
+            post(
+                async |State(app): State<App>, Json(input): Json<DatasetView>| {
+                    app.store
+                        .admin(Action::Viewed(input.dataset))
+                        .await
+                        .map(Json)
+                },
+            ),
         )
         .route(
             "/api/v1/storage/preview",

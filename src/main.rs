@@ -38,7 +38,16 @@ struct Options {
     retention_days: u32,
     #[arg(long, env = "LAKEWATCH_RETENTION_RULES", default_value = "{}")]
     retention_rules: String,
-    /// Maximum retained storage in decimal MB. The oldest reports roll off first.
+    /// Capacity priority. UI_BEHAVIOR tracks deliberate dataset views.
+    #[arg(
+        long,
+        env = "LAKEWATCH_EVICTION_POLICY",
+        value_enum,
+        ignore_case = true,
+        default_value = "OLDEST_FIRST"
+    )]
+    eviction_policy: lakewatch::retention::EvictionPolicy,
+    /// Maximum retained storage in decimal MB.
     #[arg(long, env="LAKEWATCH_STORAGE_BUDGET_MB", default_value_t=50, value_parser=clap::value_parser!(u32).range(1..))]
     storage_budget_mb: u32,
     /// Run simulated activity in an isolated Arrow store.
@@ -54,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
     let mut retention =
         lakewatch::retention::Policy::new(opts.retention_days, &opts.retention_rules)?;
     retention.budget_mb = opts.storage_budget_mb;
+    retention.eviction_policy = opts.eviction_policy;
     let store = Store::open_with_policy(
         if opts.demo {
             "memory"

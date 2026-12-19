@@ -80,11 +80,23 @@ pub async fn initialize(db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<
     };
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS lakewatch_datasets (
-        id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL
+        id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, last_viewed_ms BIGINT NOT NULL DEFAULT 0
     )",
     )
     .execute(&mut *tx)
     .await?;
+    let has_views:i64=sqlx::query_scalar(if sqlite {
+        "SELECT COUNT(*) FROM pragma_table_info('lakewatch_datasets') WHERE name='last_viewed_ms'"
+    } else {
+        "SELECT COUNT(*) FROM pg_attribute WHERE attrelid='lakewatch_datasets'::regclass AND attname='last_viewed_ms'"
+    }).fetch_one(&mut *tx).await?;
+    if has_views == 0 {
+        sqlx::query(
+            "ALTER TABLE lakewatch_datasets ADD COLUMN last_viewed_ms BIGINT NOT NULL DEFAULT 0",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query(&format!("CREATE TABLE IF NOT EXISTS lakewatch_events (
         seq {seq} PRIMARY KEY, received BIGINT NOT NULL, dataset_id INTEGER NOT NULL REFERENCES lakewatch_datasets(id),
         body_bytes INTEGER NOT NULL, event_id TEXT UNIQUE NOT NULL

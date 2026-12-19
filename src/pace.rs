@@ -45,12 +45,6 @@ impl Work {
             }
         }
     }
-    pub fn anchors(&self, now: i64) -> impl Iterator<Item = &str> {
-        self.samples
-            .iter()
-            .filter(move |s| now - s.time <= 5 * MINUTE)
-            .flat_map(|s| [s.head.as_str(), s.checkpoint.as_str()])
-    }
     pub fn reset_window(&mut self) {
         self.samples.clear();
     }

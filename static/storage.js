@@ -114,6 +114,16 @@ async function load() {
         : "Lakewatch tables and indexes. ") +
       "At capacity, the oldest reports roll off first. Current reader positions are preserved.";
   }
+  const byView = data.policy.eviction_policy === "UI_BEHAVIOR";
+  if (byView) {
+    $("allocation-note").textContent =
+      (memory
+        ? ""
+        : data.engine === "SQLite"
+          ? "SQLite file. "
+          : "Lakewatch tables and indexes. ") +
+      "At capacity, Lakewatch clears history from never-viewed tables first, then the least recently viewed. It removes each table’s oldest reports first.";
+  }
   $("days").textContent = days(data.policy.days) + " default";
   $("window").textContent = data.oldest_ms
     ? age(data.as_of_ms - data.oldest_ms)
@@ -161,6 +171,13 @@ async function load() {
       count(t.reports),
       count(t.revisions),
       t.oldest_ms ? new Date(t.oldest_ms).toLocaleString() : "—",
+      ...(byView
+        ? [
+            t.last_viewed_ms
+              ? new Date(t.last_viewed_ms).toLocaleString()
+              : "Never",
+          ]
+        : []),
       days(t.days),
       consumers.join("  /  ") || "—",
     ])

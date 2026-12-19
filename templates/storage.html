@@ -44,7 +44,8 @@
 <p id="cleanup-status" role="status"></p>
 </section>
 <section class="panel rules"><h2>Storage by table</h2>
-<div class="scroll"><table><thead><tr><th>Table</th><th id="report-size" title="Uncompressed report bodies, event IDs and dataset keys">Before compression</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th><th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
+{% if ui_behavior %}<p>UI_BEHAVIOR stores one view time per table. Live refreshes and incoming reports do not count. Age limits still apply.</p>{% endif %}
+<div class="scroll"><table><thead><tr><th>Table</th><th id="report-size" title="Uncompressed report bodies, event IDs and dataset keys">Before compression</th><th>Reports</th><th>Snapshots</th><th>Oldest report</th>{% if ui_behavior %}<th title="Last deliberate dataset or reader detail open">Last viewed</th>{% endif %}<th>Retention</th><th>Consumer retention</th></tr></thead><tbody id="rule-rows"></tbody></table></div>
 <p id="empty-rules" hidden>Tables appear when readers report their first positions.</p></section>
 </div>
 <dialog id="confirm-cleanup" aria-labelledby="confirm-title">

@@ -1056,3 +1056,153 @@ async fn arrow_clear_rebuilds_partial_batches_and_recent_history() {
     assert!(s.report(report(1200)).await.unwrap().duplicate);
     assert!(!s.report(report(0)).await.unwrap().duplicate);
 }
+
+#[tokio::test]
+async fn dashboard_views_are_opt_in() {
+    let s = memory().await;
+    s.report(checkpoint("r", "base")).await.unwrap();
+    assert!(!get(&s, "/").await.contains("data-ui-behavior"));
+    storage_post(&s, "view", json!({"dataset":"sales.orders"}), 400).await;
+    assert!(usage(&s).await["tables"][0]["last_viewed_ms"].is_null());
+}
+
+async fn view_priority(url: &str) {
+    use lakewatch::retention::{EvictionPolicy, Policy};
+    let settings = || {
+        let mut p = Policy::new(7, "{}").unwrap();
+        p.eviction_policy = EvictionPolicy::UiBehavior;
+        p.budget_mb = 1;
+        p
+    };
+    let s = Store::open_with_policy(url, settings()).await.unwrap();
+    let receipt = |i: i64| Event {
+        dataset: if i % 2 == 0 { "watched" } else { "older" }.into(),
+        engine: "x".repeat(225),
+        ..checkpoint(&format!("event-{i:0220}"), "same")
+    };
+    for i in 0..20 {
+        s.report(receipt(i)).await.unwrap();
+    }
+    let observation = |id: &str, rev: &str, parent: &str| Event {
+        parent: parent.into(),
+        bytes: Some(10),
+        observed_head: rev == "head",
+        ..event(id, "revision.observed", rev)
+    };
+    s.report(checkpoint("quiet", "base")).await.unwrap();
+    s.report(observation("mid", "middle", "base"))
+        .await
+        .unwrap();
+    s.report(observation("new", "head", "middle"))
+        .await
+        .unwrap();
+    assert!(
+        get(&s, "/?page=datasets")
+            .await
+            .contains("data-ui-behavior")
+    );
+    let graph = lineage(&s).await;
+    assert_eq!(graph["consumers"][0]["revisions_behind"], 2);
+    let before = usage(&s).await;
+    assert!(
+        before["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["last_viewed_ms"].is_null())
+    );
+    storage_post(&s, "view", json!({"dataset":"absent"}), 400).await;
+    let older = storage_post(&s, "view", json!({"dataset":"older"}), 200).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let watched = storage_post(&s, "view", json!({"dataset":"watched"}), 200).await;
+    assert!(watched["last_viewed_ms"].as_i64() > older["last_viewed_ms"].as_i64());
+    let mut n = 20;
+    let info = loop {
+        for i in n..n + 50 {
+            s.report(receipt(i)).await.unwrap();
+        }
+        n += 50;
+        let info = usage(&s).await;
+        assert!(info["allocated_bytes"].as_i64().unwrap() <= 1_000_000);
+        if info["rolled_reports"].as_i64().unwrap() > 5 {
+            break info;
+        }
+        assert!(n < 4000);
+    };
+    let tables = info["tables"].as_array().unwrap();
+    assert_eq!(tables[0]["name"], "older");
+    assert!(tables[0]["reports"].as_i64().unwrap() < n / 2);
+    assert_eq!(tables[1]["name"], "sales.orders");
+    assert_eq!(tables[1]["reports"], 0);
+    assert_eq!(tables[2]["name"], "watched");
+    assert_eq!(tables[2]["reports"], n / 2);
+    assert_eq!(
+        info["reports"].as_i64().unwrap() + info["rolled_reports"].as_i64().unwrap(),
+        n + 3
+    );
+    if url != "memory" {
+        drop(s);
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    } else {
+        check_evicted(&s, &watched).await;
+        return;
+    }
+    let s = Store::open_with_policy(url, settings()).await.unwrap();
+    check_evicted(&s, &watched).await;
+    assert!(s.report(receipt(0)).await.unwrap().duplicate);
+    assert!(s.report(receipt(n - 1)).await.unwrap().duplicate);
+    assert!(!s.report(receipt(1)).await.unwrap().duplicate);
+}
+async fn check_evicted(s: &Store, watched: &Value) {
+    assert_eq!(
+        usage(s).await["tables"][2]["last_viewed_ms"],
+        watched["last_viewed_ms"]
+    );
+    let graph = lineage(s).await;
+    let quiet = &graph["consumers"][0];
+    assert_eq!(quiet["checkpoint"], "base");
+    assert_eq!(quiet["history_evicted"], true);
+    assert_eq!(quiet["diverged"], false);
+    assert_eq!(quiet["checkpoint_expired"], false);
+    assert!(quiet["revisions_behind"].is_null());
+    assert!(get(s, "/?page=consumers").await.contains("Lag unknown."));
+    let snapshot = overview(s).await;
+    let row = snapshot["consumers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["dataset"] == "sales.orders")
+        .unwrap();
+    for key in ["revisions", "bytes", "records", "files", "milliseconds"] {
+        assert!(row["lag"][key].is_null());
+    }
+    assert_eq!(row["status"], "Unknown");
+    s.report(Event {
+        parent: "base".into(),
+        bytes: Some(10),
+        ..event("backfill", "revision.observed", "middle")
+    })
+    .await
+    .unwrap();
+    let graph = lineage(s).await;
+    assert_eq!(graph["consumers"][0]["history_evicted"], false);
+    assert_eq!(graph["consumers"][0]["revisions_behind"], 2);
+}
+
+#[tokio::test]
+async fn arrow_ui_behavior() {
+    view_priority("memory").await;
+}
+#[tokio::test]
+async fn sqlite_ui_behavior() {
+    let dir = tempfile::tempdir().unwrap();
+    view_priority(&format!("sqlite://{}/ui.db?mode=rwc", dir.path().display())).await;
+}
+#[tokio::test]
+#[ignore = "requires an empty disposable PostgreSQL database"]
+async fn postgres_ui_behavior() {
+    if let Ok(url) = std::env::var("LAKEWATCH_TEST_UI_POSTGRES") {
+        assert!(url.starts_with("postgres"));
+        view_priority(&url).await;
+    }
+}

@@ -62,7 +62,19 @@ impl Sql {
             }
             for report in archive::read(&mut db, rows).await? {
                 seq = report.seq;
-                model.apply(report.event, report.received);
+                model.apply_at(report.event, report.received, seq);
+            }
+        }
+        if policy.ui_behavior() {
+            for row in sqlx::query(
+                "SELECT name,last_viewed_ms FROM lakewatch_datasets WHERE last_viewed_ms>0",
+            )
+            .fetch_all(&mut db)
+            .await?
+            {
+                if let Some(d) = model.datasets.get_mut(&row.try_get::<String, _>("name")?) {
+                    d.last_viewed_ms = Some(row.try_get("last_viewed_ms")?);
+                }
             }
         }
         retention::recent(&mut db, &mut model).await?;
@@ -78,6 +90,43 @@ impl Sql {
 }
 #[tonic::async_trait]
 impl Backend for Sql {
+    async fn viewed(
+        &mut self,
+        view: &RwLock<Model>,
+        policy: &Policy,
+        name: &str,
+        now: i64,
+        pending: &mut Pending,
+    ) -> anyhow::Result<()> {
+        let mut tx = self.db.begin().await?;
+        let new = !self.cap.names.contains_key(name);
+        if new {
+            disk::dataset_id(&mut tx, name).await?;
+        }
+        sqlx::query("UPDATE lakewatch_datasets SET last_viewed_ms=$1 WHERE name=$2")
+            .bind(now)
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
+        let mut bytes = disk::allocation(&mut tx, self.cap.sqlite).await?;
+        let mut candidate = None;
+        if bytes > self.cap.limit {
+            *pending = None;
+            let mut next = view.read().await.clone();
+            bytes = self.cap.roll(&mut tx, &mut next, policy, now).await?;
+            retention::recent(&mut tx, &mut next).await?;
+            candidate = Some(next);
+        }
+        tx.commit().await?;
+        if new || candidate.is_some() {
+            self.cap.refresh(&mut self.db).await?;
+        }
+        if let Some(next) = candidate {
+            *view.write().await = next;
+        }
+        self.cap.allocated = bytes;
+        Ok(())
+    }
     async fn sweep(
         &mut self,
         view: &RwLock<Model>,
@@ -230,7 +279,7 @@ impl Backend for Sql {
                 if bytes > cap.limit {
                     *pending = None;
                     let mut next = view.read().await.clone();
-                    next.apply(event.clone(), now);
+                    next.apply_at(event.clone(), now, seq);
                     let conn = transaction
                         .as_deref_mut()
                         .context("rollover requires a transaction")?;
@@ -253,7 +302,7 @@ impl Backend for Sql {
                 if let Some(next) = candidate {
                     *model = next;
                 } else {
-                    model.apply(event, now);
+                    model.apply_at(event, now, seq);
                 }
                 return Ok(Ok(Receipt {
                     event_id,

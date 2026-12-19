@@ -10,6 +10,23 @@ let live = sessionStorage.getItem("paused") !== "true";
 const hiddenSeries = new Set();
 const expanded = new Set();
 
+// Explicit interactions only. Refreshing the DOM and restoring expanded
+// rows must not turn background polling into a retention signal.
+function recordDatasetView(dataset) {
+  if (!document.body.hasAttribute("data-ui-behavior") || !dataset) return;
+  fetch("/api/v1/storage/view", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataset }),
+    referrerPolicy: "no-referrer",
+    keepalive: true,
+  })
+    .then((response) => {
+      if (!response.ok) console.warn("Could not record dataset view");
+    })
+    .catch(() => console.warn("Could not record dataset view"));
+}
+
 function keyOf(row) {
   const { name, instance, dataset, ref } = row.dataset;
   return JSON.stringify([name, instance, dataset, ref]);
@@ -76,6 +93,7 @@ $("body").addEventListener("click", async (event) => {
       $(".inspect", row).setAttribute("aria-expanded", "false");
     } else {
       expanded.add(key);
+      recordDatasetView(row.dataset.dataset);
       expandRow(row);
     }
   }

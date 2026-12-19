@@ -142,6 +142,8 @@ pub struct Model {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Dataset {
+    #[serde(skip)]
+    pub(crate) last_viewed_ms: Option<i64>,
     pub format: String,
     // Indexed by event time, then first-seen order. Placeholders are not reports.
     pub(crate) next_ordinal: usize,
@@ -184,6 +186,10 @@ pub struct Revision {
     pub(crate) children: usize,
     pub operation: String,
     pub last_received: i64,
+    #[serde(default)]
+    pub(crate) last_seq: i64,
+    #[serde(default)]
+    pub(crate) evicted: bool,
     pub expired: bool,
 }
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
@@ -194,6 +200,7 @@ pub struct Lag {
     pub bytes: Option<i64>,
     pub files: Option<i64>,
     pub diverged: bool,
+    pub history_evicted: bool,
 }
 impl Dataset {
     // Walk only the reported ancestry. Missing edges cannot prove divergence.
@@ -221,11 +228,18 @@ impl Dataset {
                     bytes: counts[1],
                     files: counts[2],
                     diverged: false,
+                    history_evicted: false,
                 };
             }
             let Some(node) = self.revisions.get(id) else {
                 break;
             };
+            if node.evicted {
+                return Lag {
+                    history_evicted: true,
+                    ..Lag::default()
+                };
+            }
             if node.root {
                 return Lag {
                     diverged: self.revisions.contains_key(checkpoint),
@@ -322,7 +336,10 @@ impl Model {
         }
         Ok(())
     }
-    pub fn apply(&mut self, mut e: Event, received: i64) {
+    pub fn apply(&mut self, e: Event, received: i64) {
+        self.apply_at(e, received, 0);
+    }
+    pub(crate) fn apply_at(&mut self, mut e: Event, received: i64, seq: i64) {
         let t = e.timestamp_ms.unwrap_or(received);
         e.timestamp_ms = Some(t);
         let d = self.datasets.entry(e.dataset.clone()).or_default();
@@ -333,6 +350,7 @@ impl Model {
             let rev = d.revisions.entry(e.revision.clone()).or_default();
             rev.expired = true;
             rev.last_received = received;
+            rev.last_seq = seq;
         }
         let mut discovered = false;
         if matches!(e.kind.as_str(), COMMIT | OBSERVE) {
@@ -345,6 +363,8 @@ impl Model {
             }
             let rev = d.revisions.entry(e.revision.clone()).or_default();
             rev.last_received = received;
+            rev.last_seq = seq;
+            rev.evicted = false;
             if let Some(previous) = rev.timestamp.or(rev.observed) {
                 d.timeline
                     .remove(&(previous, rev.ordinal, e.revision.clone()));

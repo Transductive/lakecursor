@@ -19,8 +19,11 @@ function start() {
   const url = new URL(location.href);
   if (
     [...picker.options].some((o) => o.value === url.searchParams.get("dataset"))
-  )
+  ) {
     picker.value = url.searchParams.get("dataset");
+    if (performance.getEntriesByType("navigation")[0]?.type === "navigate")
+      window.recordDatasetView(picker.value);
+  }
   if (
     [...windowSize.options].some(
       (o) => o.value === url.searchParams.get("limit"),
@@ -414,6 +417,7 @@ function start() {
     const c = data.consumers.find((c) => clientKey(c) === key);
     if (!c) return;
     panel.scrollTop = 0;
+    window.recordDatasetView(data.dataset);
     selectedClient = key;
     const id = position(c);
     selection = positions.has(id) ? id : "";
@@ -425,6 +429,7 @@ function start() {
 
   function select(id, move = true) {
     if (!positions.has(id)) return;
+    window.recordDatasetView(data.dataset);
     panel.scrollTop = 0;
     selectedClient = "";
     selection = id;
@@ -473,7 +478,7 @@ function start() {
         ["Checkpoint", c.checkpoint, true],
         ["Processing", c.current, true],
         ["Expected next", c.next, true],
-        ["Byte lag", c.byte_lag],
+        ["Byte lag", c.history_evicted ? "Unknown" : c.byte_lag],
         [
           "Head seen",
           c.head_observed_ms
@@ -495,6 +500,14 @@ function start() {
             "p",
             null,
             "Checkpoint snapshot expired. Resume may require a new starting point.",
+          ),
+        );
+      if (c.history_evicted)
+        box.append(
+          el(
+            "p",
+            null,
+            "Lag unknown. Lakewatch evicted part of the snapshot history. The last reported pointer is preserved.",
           ),
         );
       if (c.diverged)
@@ -962,6 +975,7 @@ function start() {
     document.dispatchEvent(new Event("lineage-updated"));
   };
   picker.onchange = () => {
+    window.recordDatasetView(picker.value);
     toggle(false);
     updateUrl();
     load(true);

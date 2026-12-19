@@ -45,7 +45,7 @@
 <td class="source" title="{{ r.dataset }} · {{ r.reference }}">{{ r.dataset }}<small><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.reference }}</small></td>
 <td class="position"><code title="Checkpoint · {{ self.value(r.checkpoint) }}">{{ self.value(r.checkpoint) }}</code><code title="Observed head · {{ self.value(r.head) }}">{{ self.value(r.head) }}</code></td>
 <td class="num bytes" {% if r.lag.bytes.is_some() %}title="{{ self.metric(*r.lag.bytes) }} bytes"{% else %}title="No complete byte count for this position"{% endif %}>
-<strong>{{ self.bytes(*r.lag.bytes) }}</strong>
+{% if r.lag.history_evicted %}<strong title="Lag unknown. Part of the snapshot history was evicted.">Unknown</strong>{% else %}<strong>{{ self.bytes(*r.lag.bytes) }}</strong>{% endif %}
 {% if r.lag.bytes.unwrap_or(0)>0 %}<span class="meter"><span style="width: {{ self.bar_width(*r.lag.bytes) }}%"></span></span>{% endif %}
 </td>
 <td class="num records" data-label="Records">{{ self.metric(*r.lag.records) }}</td>
