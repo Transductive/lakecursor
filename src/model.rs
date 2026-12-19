@@ -14,6 +14,16 @@ pub const STALE_MS: i64 = 120_000;
 pub const MINUTE: i64 = 60_000;
 
 impl Event {
+    // Original v1 protobuf senders omitted the scalar at position zero.
+    pub(crate) fn restore_proto_defaults(&mut self) {
+        if self.kind == PROGRESS
+            && !self.format.eq_ignore_ascii_case("hudi")
+            && let Some(batch) = &mut self.spark_batch
+        {
+            batch.file_position.get_or_insert(0);
+        }
+    }
+
     pub fn normalize(&mut self, now: i64) -> Result<(), &'static str> {
         if self.reference.is_empty() {
             self.reference = "main".into();
@@ -116,22 +126,30 @@ impl Event {
             return Err("current and next belong to consumer.progress");
         }
         if let Some(p) = &self.spark_batch {
-            let matches_position = match self.kind.as_str() {
-                PROGRESS => {
-                    p.revision == self.current && p.added_files.is_none_or(|n| p.file_position < n)
-                }
-                PROCESSED => {
-                    p.revision == self.revision
-                        && p.added_files == Some(p.file_position)
-                        && p.file_position > 0
-                }
-                _ => false,
-            };
+            let matches_position =
+                match (self.format.eq_ignore_ascii_case("hudi"), self.kind.as_str()) {
+                    (true, PROCESSED) => {
+                        p.revision == self.revision
+                            && p.file_position.is_none()
+                            && p.added_files.is_none()
+                    }
+                    (false, PROGRESS) => {
+                        p.revision == self.current
+                            && p.file_position.is_some_and(|pos| {
+                                pos >= 0 && p.added_files.is_none_or(|n| pos < n)
+                            })
+                    }
+                    (false, PROCESSED) => {
+                        p.revision == self.revision
+                            && p.added_files == p.file_position
+                            && p.file_position.is_some_and(|pos| pos > 0)
+                    }
+                    _ => false,
+                };
             if self.engine != "Spark"
                 || self.split_progress.is_some()
                 || !matches_position
                 || p.batch_id < 0
-                || p.file_position < 0
                 || [p.input_rows, p.duration_ms]
                     .into_iter()
                     .flatten()
@@ -141,7 +159,7 @@ impl Event {
                     .flatten()
                     .any(|n| !n.is_finite() || n < 0.0)
             {
-                return Err("invalid Spark batch or Iceberg file position");
+                return Err("invalid Spark batch or source offset");
             }
         }
         if let Some(p) = &self.split_progress {
@@ -216,7 +234,7 @@ pub struct Dataset {
     #[serde(skip)]
     pub(crate) last_viewed_ms: Option<i64>,
     pub format: String,
-    // Indexed by event time, then first-seen order. Placeholders are not reports.
+    // Ordered by Hudi completion instant or event time, then first-seen order.
     pub(crate) next_ordinal: usize,
     pub(crate) timeline: BTreeSet<(i64, usize, String)>,
     pub revisions: HashMap<String, Revision>,
@@ -325,6 +343,14 @@ pub struct Lag {
     pub diverged: bool,
     pub history_evicted: bool,
 }
+fn completion_order(id: &str, fallback: i64) -> i64 {
+    // A Hudi completion instant sorts chronologically but need not be in UTC.
+    if id.len() == 17 && id.bytes().all(|b| b.is_ascii_digit()) {
+        return id.parse().unwrap_or(fallback);
+    }
+    fallback
+}
+
 impl Dataset {
     // Avoid a second ancestry walk when both positions match.
     pub fn reader_lag(
@@ -486,6 +512,16 @@ impl Model {
         e.timestamp_ms = Some(t);
         let d = self.datasets.entry(e.dataset.clone()).or_default();
         if !e.format.is_empty() {
+            if d.format.is_empty()
+                && e.format.eq_ignore_ascii_case("hudi")
+                && !d.timeline.is_empty()
+            {
+                // A custom reporter may identify the table format after the first observations.
+                d.timeline = std::mem::take(&mut d.timeline)
+                    .into_iter()
+                    .map(|(t, order, id)| (completion_order(&id, t), order, id))
+                    .collect();
+            }
             d.format.clone_from(&e.format);
         }
         if e.kind == EXPIRE {
@@ -503,13 +539,20 @@ impl Model {
             {
                 d.revisions.entry(e.parent.clone()).or_default().children += 1;
             }
+            let order = |t| {
+                if d.format.eq_ignore_ascii_case("hudi") {
+                    completion_order(&e.revision, t)
+                } else {
+                    t
+                }
+            };
             let rev = d.revisions.entry(e.revision.clone()).or_default();
             rev.last_received = received;
             rev.last_seq = seq;
             rev.evicted = false;
             if let Some(previous) = rev.timestamp.or(rev.observed) {
                 d.timeline
-                    .remove(&(previous, rev.ordinal, e.revision.clone()));
+                    .remove(&(order(previous), rev.ordinal, e.revision.clone()));
             } else {
                 discovered = true;
                 rev.ordinal = d.next_ordinal;
@@ -536,7 +579,7 @@ impl Model {
                 rev.timestamp = Some(rev.timestamp.map_or(t, |old| old.min(t)));
             }
             d.timeline.insert((
-                rev.timestamp.or(rev.observed).unwrap_or(t),
+                order(rev.timestamp.or(rev.observed).unwrap_or(t)),
                 rev.ordinal,
                 e.revision.clone(),
             ));

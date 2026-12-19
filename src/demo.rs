@@ -1,7 +1,9 @@
 use crate::{model::*, protocol::Event, store::Store};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use std::collections::VecDeque;
 use std::time::Duration;
 
+const HUDI: usize = 1;
 const TABLES: [&str; 6] = [
     "commerce.orders",
     "analytics.clickstream",
@@ -29,22 +31,26 @@ const JOBS: [(&str, &str, usize, usize); 12] = [
 #[derive(Default)]
 struct Simulation {
     seq: [usize; 6],
+    instants: VecDeque<String>,
     id: u64,
     sizes: [std::collections::VecDeque<(i64, i64)>; 6],
     last_fork: [usize; 6],
 }
-fn revision(i: usize, n: usize) -> String {
-    format!(
-        "{}",
-        8_352_631_084_u64 + ((n as u64 * 7919 + i as u64 * 99991) % 10_000_019)
-    )
-}
 impl Simulation {
+    fn revision(&self, i: usize, n: usize) -> String {
+        if i == HUDI {
+            return self.instants[self.seq[i] - n].clone();
+        }
+        format!(
+            "{}",
+            8_352_631_084_u64 + ((n as u64 * 7919 + i as u64 * 99991) % 10_000_019)
+        )
+    }
     async fn send(&mut self, store: &Store, i: usize, t: i64, mut e: Event) -> anyhow::Result<()> {
         self.id += 1;
         e.event_id = format!("demo-{}", self.id);
         e.dataset = TABLES[i].into();
-        e.format = "Iceberg".into();
+        e.format = if i == HUDI { "Hudi" } else { "Iceberg" }.into();
         e.timestamp_ms = Some(t);
         store
             .report(e)
@@ -62,11 +68,20 @@ impl Simulation {
             let n = self.seq[i];
             if commit {
                 self.seq[i] += 1;
+                if i == HUDI {
+                    self.instants.push_front(
+                        DateTime::from_timestamp_millis(t)
+                            .unwrap()
+                            .format("%Y%m%d%H%M%S%3f")
+                            .to_string(),
+                    );
+                    self.instants.truncate(14);
+                }
                 // Vary reported sizes by dataset so the same revision lag can
                 // represent very different amounts of outstanding work.
                 let records = (1100 + (slot % 15) * 271) * [65, 470, 55, 22, 15, 165][i];
                 let bytes = records * [230, 345, 495, 805, 115, 218][i];
-                let rewrite = (n + 1).is_multiple_of(12);
+                let rewrite = i != HUDI && (n + 1).is_multiple_of(12);
                 self.sizes[i].push_front(if rewrite { (0, 0) } else { (bytes, records) });
                 self.sizes[i].truncate(13);
                 self.send(
@@ -79,9 +94,13 @@ impl Simulation {
                         committed_at_ms: Some(t),
                         consumer: observer.into(),
                         operation: if rewrite { "replace" } else { "append" }.into(),
-                        revision: revision(i, n + 1),
+                        revision: self.revision(i, n + 1),
                         root: n == 0,
-                        parent: if n > 0 { revision(i, n) } else { String::new() },
+                        parent: if n > 0 {
+                            self.revision(i, n)
+                        } else {
+                            String::new()
+                        },
                         records: Some(records),
                         bytes: Some(bytes),
                         files: Some(1 + bytes / 128_000_000),
@@ -93,9 +112,9 @@ impl Simulation {
             // The demo's QA branch periodically rebases onto a recent main
             // snapshot. Report the actual edges and a separate release tag.
             let head = self.seq[i];
-            if t >= start && head >= 5 && head >= self.last_fork[i] + 3 {
+            if i != HUDI && t >= start && head >= 5 && head >= self.last_fork[i] + 3 {
                 self.last_fork[i] = head;
-                let mut parent = revision(i, head - 2);
+                let mut parent = self.revision(i, head - 2);
                 for step in 1..=2 {
                     let id = format!("{}", 9_100_000_000u64 + head as u64 * 10 + step);
                     self.send(
@@ -129,7 +148,7 @@ impl Simulation {
                         consumer: observer.into(),
                         reference: "release".into(),
                         reference_type: "tag".into(),
-                        revision: revision(i, head - 1),
+                        revision: self.revision(i, head - 1),
                         ..Default::default()
                     },
                 )
@@ -154,7 +173,16 @@ impl Simulation {
                         t,
                         Event {
                             kind: PROCESSED.into(),
-                            revision: revision(i, done),
+                            revision: self.revision(i, done),
+                            spark_batch: (i == HUDI && engine == "Spark").then(|| {
+                                crate::protocol::SparkBatch {
+                                    batch_id: done as i64,
+                                    revision: self.revision(i, done),
+                                    input_rows: Some(records),
+                                    duration_ms: Some(1000 + slot % 3000),
+                                    ..Default::default()
+                                }
+                            }),
                             processed_bytes: Some(bytes),
                             processed_records: Some(records),
                             duration_ms: Some(1000 + slot % 3000),
@@ -171,21 +199,21 @@ impl Simulation {
                             t,
                             Event {
                                 kind: CHECKPOINT.into(),
-                                revision: revision(i, done),
+                                revision: self.revision(i, done),
                                 ..job.clone()
                             },
                         )
                         .await?;
                     }
-                    if lag > 0 {
+                    if lag > 0 && i != HUDI {
                         self.send(
                             store,
                             i,
                             t,
                             Event {
                                 kind: PROGRESS.into(),
-                                current: revision(i, done + 1),
-                                next: revision(i, done + 2),
+                                current: self.revision(i, done + 1),
+                                next: self.revision(i, done + 2),
                                 ..job
                             },
                         )
@@ -209,7 +237,7 @@ pub async fn start(store: Store) -> anyhow::Result<()> {
         Event {
             kind: CHECKPOINT.into(),
             consumer: "orders-audit".into(),
-            revision: revision(0, 1),
+            revision: sim.revision(0, 1),
             ..Default::default()
         },
     )
@@ -242,7 +270,7 @@ pub async fn start(store: Store) -> anyhow::Result<()> {
             kind: PROCESSED.into(),
             consumer: "inventory-sync".into(),
             instance: "worker-04".into(),
-            revision: revision(3, sim.seq[3] - 18),
+            revision: sim.revision(3, sim.seq[3] - 18),
             ..Default::default()
         },
     )

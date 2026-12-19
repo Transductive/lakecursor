@@ -1,6 +1,6 @@
 base_url = "https://transductive.github.io/lakewatch/"
 title = "Lakewatch"
-description = "Follow Apache Flink and Spark readers across Apache Iceberg snapshots."
+description = "Follow Apache Flink and Spark readers across Apache Iceberg snapshots and Apache Hudi completion instants."
 author = "Transductive"
 generate_feeds = false
 

@@ -19,9 +19,11 @@ docker compose up -d --build lakewatch
 docker compose run --rm flink-smoke
 docker compose run --rm spark-smoke
 docker compose run --rm mixed-smoke
+docker compose run --rm hudi-spark-smoke
+docker compose run --rm hudi-flink-smoke
 ```
 
-The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn -f flink/pom.xml package` or `mvn -f spark/pom.xml package` for unit tests and the corresponding Javadoc JAR.
+The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside `flink`, `spark`, `hudi-flink` or `hudi-spark` for unit tests and the corresponding Javadoc JAR.
 
 ## Check the website
 

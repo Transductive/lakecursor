@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [flink, spark, mixed]
+        engine: [flink, spark, mixed, hudi-spark, hudi-flink]
     env:
       LAKEWATCH_BASIC_USER: ci
       LAKEWATCH_BASE_PATH: /lakewatch

@@ -4,14 +4,16 @@
 
 POST one JSON object to `/api/v1/events`, or call `lakewatch.v1.Ingestion/Report` using [the protobuf definition](../proto/lakewatch.proto). The HTTP field `type` maps to protobuf `kind`. Both transports limit messages to 16 KiB.
 
-Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs as strings to preserve precision.
+Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs and Hudi completion instants as strings to preserve precision.
+
+For a Hudi table, use `format: "Hudi"`, `revision_type: "instant"` on observations and a 17-digit completion time as the revision. Link adjacent completed write boundaries through `parent`. Omit the parent when the preceding boundary is unknown. Include `committed_at_ms` only when the UTC time is known. A Spark Hudi completion can include `spark_batch` with the matching revision, batch ID and measured batch counters. Omit Iceberg file offsets.
 
 | Type | Required additional fields | Effect |
 | --- | --- | --- |
 | `revision.observed` | `revision` | Record lineage and optionally set `observed_head: true` to advance the reference |
 | `revision.expired` | `revision` | Mark a confirmed snapshot expiration without moving any pointer |
 | `reference.updated` | `revision` | Move a reference, including an intentional rollback |
-| `consumer.processed` | `consumer`, `revision` | Advance the last fully processed snapshot, the primary lag position |
+| `consumer.processed` | `consumer`, `revision` | Advance the last fully processed revision, the primary lag position |
 | `consumer.checkpoint` | `consumer`, `revision` | Record the position covered by a completed checkpoint, when available |
 | `consumer.progress` | `consumer`, `current` | Report processing and optional `next` without advancing either completed position |
 

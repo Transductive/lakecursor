@@ -4,6 +4,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = tonic_prost_build::configure();
     for field in [
         "Event.spark_batch",
+        "SparkBatch.file_position",
         "SparkBatch.added_files",
         "SparkBatch.input_rows",
         "SparkBatch.duration_ms",

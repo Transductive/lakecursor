@@ -52,6 +52,7 @@ struct Position {
     spark_batch: Option<crate::protocol::SparkBatch>,
     split_progress: Option<crate::protocol::SplitProgress>,
     consumer: String,
+    engine: String,
     instance: String,
     reference: String,
     processed: String,
@@ -104,6 +105,7 @@ pub async fn get(
                 spark_batch: r.spark_batch.clone(),
                 split_progress: r.split_progress.clone(),
                 consumer: consumer.clone(),
+                engine: r.engine.clone(),
                 instance: instance.clone(),
                 reference: name.clone(),
                 processed: r.position().to_owned(),
@@ -128,12 +130,14 @@ pub async fn get(
         .iter()
         .rev()
         .take(limit)
-        .map(|(time, _, id)| {
+        .map(|(_, _, id)| {
             let r = &dataset.revisions[id];
             let kind = if !r.kind.is_empty() {
                 &r.kind
             } else if dataset.format.eq_ignore_ascii_case("iceberg") {
                 "snapshot"
+            } else if dataset.format.eq_ignore_ascii_case("hudi") {
+                "instant"
             } else {
                 "revision"
             };
@@ -145,7 +149,7 @@ pub async fn get(
                 kind: kind.into(),
                 operation: r.operation.clone(),
                 expired: r.expired,
-                timestamp_ms: *time,
+                timestamp_ms: r.timestamp.or(r.observed).expect("indexed observation"),
                 committed: r.timestamp.is_some(),
                 size: format_bytes(r.counts[1]),
                 records: r.counts[0].map(grouped),

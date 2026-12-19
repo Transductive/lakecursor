@@ -11,6 +11,14 @@ An orders reader has finished snapshot **41**. Snapshot **42** rewrites existing
 
 The first step crosses a compaction. The snapshot count drops while the byte count stays the same. If the durable checkpoint still points to **41**, a restart may have to cover all three steps again. The numbers here are short labels for opaque IDs. In a real table the parent links determine the order.
 
+## Reading a Hudi timeline
+
+Select **analytics.clickstream** in the demo and use **Consumer** to follow either engine. Each node is a completed write boundary on the active timeline. The 17-digit identifier is the completion instant. Multiple writes that finish in the same millisecond share a boundary. The timeline uses `main` as its single reference.
+
+If a write starts early and finishes late, follow completion order. The window stays in this order when another reader fills in older history. **Seen** is the observation time when the client supplied no UTC commit timestamp. Lakewatch leaves the commit time gap unknown in that case.
+
+The [Spark listener](../hudi-spark/README.md) reports completed batches and the [Flink wrapper](../hudi-flink/README.md) reports acknowledged splits. Both use observed links. Archived history may leave a gap. A count of completed writes alone cannot tell you how many bytes an incremental query still has to read.
+
 ## Reading the dashboard
 
 **Processing lag** counts parent edges from the observed head to the last fully processed snapshot. The overview returns this position in `processed`, its time in `processed_ms` and its distance in `lag`. For older readers that only send checkpoints, the last checkpoint supplies the position until the first explicit processing completion. The `lag_source` field identifies `processed`, `checkpoint` or null. In-flight work alone leaves lag unknown.

@@ -4,6 +4,7 @@
 <h3>{{ r.name }}</h3>
 <p>{{ r.dataset }} · {{ r.reference }}</p>
 <dl>
+{% if !r.format.is_empty() %}<dt>Format</dt><dd>{% include "format_mark.html" %}{{ r.format }}</dd>{% endif %}
 <dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
 {% if !r.instance.is_empty() %}<dt>Instance</dt><dd>{{ r.instance }}</dd>{% endif %}
 <dt>Head seen</dt><dd>{{ self.timestamp(*r.head_observed_ms) }}</dd>
@@ -11,7 +12,7 @@
 </dl>
 </section>
 <section>
-<h3>Revision positions</h3>
+<h3>{% if r.format.eq_ignore_ascii_case("hudi") %}Completion instants{% else %}Revision positions{% endif %}</h3>
 <dl>
 <dt>Processed</dt><dd><code>{{ self.value(r.processed) }}</code></dd>
 {% if !r.current.is_empty() %}<dt>In flight</dt><dd><code>{{ r.current }}</code></dd>{% endif %}
@@ -45,9 +46,9 @@
 {% if let Some(p)=r.spark_batch %}
 <section class="spark-detail">
 <h3>Spark micro-batch {{ p.batch_id }}</h3>
-<p>End offset in snapshot <code>{{ p.revision }}</code></p>
+<p>{% if r.format.eq_ignore_ascii_case("hudi") %}Through instant{% else %}End offset in snapshot{% endif %} <code>{{ p.revision }}</code></p>
 <dl>
-<dt>File position</dt><dd>{{ p.file_position }}{% if let Some(n)=p.added_files %} of {{ n }}{% endif %}</dd>
+{% if let Some(pos)=p.file_position %}<dt>File position</dt><dd>{{ pos }}{% if let Some(n)=p.added_files %} of {{ n }}{% endif %}</dd>{% endif %}
 {% if p.input_rows.is_some() %}<dt>Input rows</dt><dd>{{ self.metric(*p.input_rows) }}</dd>{% endif %}
 {% if p.duration_ms.is_some() %}<dt>Trigger duration</dt><dd>{{ self.duration(*p.duration_ms) }}</dd>{% endif %}
 {% if let Some(n)=p.input_rows_per_second %}<dt>Input rate</dt><dd>{{ self.rows_per_second(**n) }}</dd>{% endif %}
@@ -58,7 +59,7 @@
 {% if let Some(p)=r.split_progress %}
 <section class="worker-detail">
 <h3>Source workers <span>{{ p.finished }} of {{ p.total }} splits finished</span></h3>
-<p>Through snapshot <code>{{ p.revision }}</code> · Worker totals since the coordinator started</p>
+<p>Through {% if r.format.eq_ignore_ascii_case("hudi") %}instant{% else %}snapshot{% endif %} <code>{{ p.revision }}</code> · Worker totals since the coordinator started</p>
 <div class="worker-grid">
 {% for w in p.workers %}
 <div class="worker">
@@ -73,7 +74,7 @@
 </section>
 {% endif %}
 {% if !r.replay_until.is_empty() %}<p>Replaying from an earlier revision. Previous position <code>{{ r.replay_until }}</code></p>{% endif %}
-{% if r.checkpoint_expired %}<p>The checkpoint snapshot has expired. Resuming may require a new starting point.</p>{% endif %}
+{% if r.checkpoint_expired %}<p>The checkpoint revision has expired. Resuming may require a new starting point.</p>{% endif %}
 {% if let Some(lag)=r.checkpoint_lag %}
 <details class="checkpoint-detail">
 <summary>Checkpoint lag · {{ self.bytes(*lag.bytes) }}</summary>
@@ -85,14 +86,14 @@
 <dt>Revisions</dt><dd>{% if let Some(n)=lag.revisions %}{{ n }}{% else %}—{% endif %}</dd>
 <dt>Commit time gap</dt><dd>{{ self.duration(*lag.milliseconds) }}</dd>
 </dl>
-{% if lag.history_evicted %}<p>Checkpoint lag unknown. Part of the snapshot history was evicted.</p>
+{% if lag.history_evicted %}<p>Checkpoint lag unknown. Part of the revision history was evicted.</p>
 {% else if lag.diverged %}<p>The checkpoint is outside the observed head’s ancestry.</p>{% endif %}
 </details>
 {% endif %}
 {% if r.lag_source == Some("checkpoint") %}<p>Processing lag uses the last checkpoint until this reader reports a processing completion.</p>{% endif %}
 {% if r.processed.is_empty() %}<p>No completed revision reported.</p>
 {% else if r.head.is_empty() %}<p>No head reported for this reference.</p>
-{% else if r.lag.history_evicted %}<p>Lag unknown. Lakewatch evicted part of the snapshot history between the processed revision and the head. The last reported pointer is preserved.</p>
+{% else if r.lag.history_evicted %}<p>Lag unknown. Lakewatch evicted part of the revision history between the processed revision and the head. The last reported pointer is preserved.</p>
 {% else if r.lag.diverged %}<p>The processed revision is outside the observed head’s ancestry.</p>
 {% else if r.lag.revisions.is_none() %}<p>The reported lineage does not yet connect the processed revision to the observed head.</p>
 {% else if r.lag.bytes.is_none() %}<p>At least one outstanding revision has no usable byte count.</p>{% endif %}

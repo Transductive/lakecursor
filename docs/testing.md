@@ -10,6 +10,12 @@ Start an updated Lakewatch server with `docker compose up -d --build lakewatch`.
 
 Use `docker compose run --rm spark-smoke` for the listener removal and maintenance tests. A second disposable Iceberg table gets a real [data file rewrite](https://iceberg.apache.org/docs/1.10.2/spark-procedures/), a [branch append](https://iceberg.apache.org/docs/1.10.2/spark-writes/), a tag and an expired root snapshot. The test explicitly submits the observed catalog facts and test reader positions. The production Spark listener follows one incremental main-branch query. It does not manage tables or poll for expiration. The server test in [lineage_stress.rs](../tests/lineage_stress.rs) covers 32 branches, 2,048 synthetic revisions, 512 rewrites, 512 expirations, duplicate retries and pointer rollbacks.
 
+## Hudi reader checks
+
+Start the main service, then run `docker compose run --rm hudi-spark-smoke`. The [Spark test](../hudi-spark/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
+
+Run `docker compose run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. It exercises the coordinator callbacks with fixture data and does not test Parquet file reads.
+
 ## Memory benchmark
 
 One local Docker Desktop run, Linux release build, 24 logical CPUs, 31 GiB Docker limit, default 50 MB storage budget, PostgreSQL 17. The [script](../tools/reader_bench.py) seeds 100 shared snapshots and issues two events per reader, one processing completion with engine-specific detail and one checkpoint. Half the readers report three Flink workers and half report a Spark micro-batch. Events arrive sequentially through the real HTTP server.

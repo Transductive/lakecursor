@@ -186,6 +186,9 @@ body:has(.expanded-view) {
   font-weight: 650;
   letter-spacing: -0.35px;
 }
+.node-id.instant code { font-size: 12px; letter-spacing: -0.45px; }
+#window-count .icon { width: 16px; height: 16px; vertical-align: middle; }
+.lineage-row .project-mark, .marker .project-mark { width: 16px; height: 16px; margin: 0; }
 .node-id svg {
   color: var(--lane);
   width: 17px;

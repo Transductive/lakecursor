@@ -1,13 +1,13 @@
 # Lakewatch
 
-**Where is each streaming reader on your Iceberg table?**
+**Where is each streaming reader on your Iceberg or Hudi table?**
 
 Lakewatch is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
-It puts Flink and Spark consumers on the same snapshot graph. Follow a reader to the
-branch head, see how much data it has left, and compare that position with the
-snapshot it could resume from.
+Follow Flink and Spark consumers through Iceberg snapshots or Hudi completion
+instants. Compare the last processed position with the latest observed write
+and the point where a reader could resume.
 
-**Rust · Apache Iceberg · Apache Flink · Apache Spark · OpenTelemetry**
+**Rust · Apache Iceberg · Apache Hudi · Apache Flink · Apache Spark · OpenTelemetry**
 
 The service receives metadata from readers. It needs no table credentials, producer
 integration or heartbeats. Run it in memory with Arrow and DataFusion, or connect
@@ -59,12 +59,12 @@ The smoke data lives in memory until the service stops.
 
 ## Connect a Reader
 
-Build both Java 17 add-ons with `docker compose run --rm sdk`.
-Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your engine.
+Build the Java 17 add-ons with `docker compose run --rm sdk`.
+Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table format and engine.
 The archive also includes Javadocs, the wire contract and example reports.
 The current `0.1.0-SNAPSHOT` builds from source.
 
-### Apache Flink
+### Iceberg on Apache Flink
 
 Wrap an existing streaming Iceberg source before passing it to `env.fromSource`.
 Keep the original source UID when restoring from a savepoint.
@@ -82,17 +82,21 @@ The coordinator reports split assignments and consecutive completed plans.
 Iceberg owns the checkpoint format. See the [Flink guide](flink/README.md)
 for parallelism, restore behavior and connector compatibility.
 
-### Apache Spark
+### Iceberg on Apache Spark
 
-Attach the listener to the driver before starting a named query. Here `writer`
-is an existing streaming writer for a single incremental Iceberg source.
+Attach the listener to the driver before starting a named query. Use a single
+incremental Iceberg source and a checkpoint directory unique to the query.
 
 ```java
 import io.transductive.lakewatch.LakewatchSpark;
 
+String table = "prod.sales.orders";
+var orders = spark.readStream().format("iceberg").load(table);
 try (var watch = LakewatchSpark.watch(
-        spark, "http://lakewatch:7878", "orders-rollup", "prod.sales.orders")) {
-    var query = writer.queryName("orders-rollup").start();
+        spark, "http://lakewatch:7878", "orders-rollup", table)) {
+    var query = orders.writeStream().queryName("orders-rollup")
+            .format("parquet").option("path", outputPath)
+            .option("checkpointLocation", checkpointPath).start();
     query.awaitTermination();
 }
 ```
@@ -101,6 +105,14 @@ A partial batch shows its file position while processing lag stays at the last
 completed snapshot. The [Spark guide](spark/README.md) covers offsets, durable
 checkpoint reporting and the extra metadata refresh per advancing batch.
 
+### Apache Hudi
+
+For a Hudi table at version 8 or later, start with the [Spark listener](hudi-spark/README.md)
+or the [Flink Source V2 wrapper](hudi-flink/README.md). Both use completed write
+instants. A Spark batch reports rows and duration when available. Flink advances
+after the workers acknowledge the splits. The dashboard can show the distance
+in instants even when byte counts are unknown.
+
 ## Features and Scope
 
 | Component | Current support |
@@ -108,6 +120,8 @@ checkpoint reporting and the extra metadata refresh per advancing batch.
 | [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
 | [Flink](flink/README.md) | Flink 1.20.6, Iceberg 1.10.2, streaming sources |
 | [Spark](spark/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
+| [Hudi on Spark](hudi-spark/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
+| [Hudi on Flink](hudi-flink/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
 | [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON and gRPC, retries, optional engine-specific details |
 | [Storage](docs/storage.md) | Arrow, PostgreSQL and SQLite, seven days and 50 MB by default |
 | [OpenTelemetry](docs/observability.md) | Processing lag, optional checkpoint lag and observed work |
@@ -136,6 +150,6 @@ cargo test --locked
 cargo test --locked -- --include-ignored
 ```
 
-The [Actions workflows](.github/workflows) verify the server, both connectors
+The [Actions workflows](.github/workflows) verify the server, all four connectors
 and the static documentation. The site stays in private build artifacts.
 Version tags produce a private release with the server image, SDK and field guide.

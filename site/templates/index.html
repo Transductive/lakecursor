@@ -3,9 +3,9 @@
 <div class="sky">
 <section class="wrap hero">
 <div>
-<p class="eyebrow">Apache Iceberg · by Transductive</p>
+<p class="eyebrow">Apache Iceberg &amp; Hudi · by Transductive</p>
 <h1>Where are your <span>streaming readers?</span></h1>
-<p class="lead">Follow Flink and Spark readers on the same snapshot graph. See how much data remains and where each job could resume.</p>
+<p class="lead">Track Flink and Spark readers across Iceberg snapshots and Hudi completion instants. See how much data remains and where each job could resume.</p>
 <div class="links"><a class="primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started <span>→</span></a>
 <a href="{{ get_url(path='@/docs/_index.md') }}">Read the field guide</a></div>
 </div>
@@ -38,8 +38,8 @@
 <div class="sample"><div class="label">Terminal <span>Docker Compose</span></div>{{ section.content | safe }}</div>
 </section>
 <section class="wrap learn">
-<p class="eyebrow">The field guide</p><h2>From a stream to a snapshot</h2>
-<div class="grid">{% for slug in ["flink","spark","readers","storage","observability","api"] %}
+<p class="eyebrow">The field guide</p><h2>Follow a streaming reader</h2>
+<div class="grid">{% for slug in ["flink","spark","readers","hudi-flink","hudi-spark","api","storage","observability","deployment"] %}
 {% set doc = get_page(path="docs/" ~ slug ~ ".md") %}
 <a class="item" href="{{ doc.permalink }}"><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
 {% endfor %}</div>

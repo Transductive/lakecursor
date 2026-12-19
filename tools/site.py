@@ -23,10 +23,12 @@ REPO = "https://github.com/Transductive/lakewatch/blob/main/"
 
 # Reuse the repository's guides. Only navigation and summaries live here.
 GUIDES = [
-    ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect real jobs to an Iceberg table.", "docs/getting-started.md"),
+    ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg or Hudi.", "docs/getting-started.md"),
     ("Start here", "readers", "Reading the graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
-    ("Integrations", "flink", "Apache Flink", "Follow split assignments and completed plans across parallel workers.", "flink/README.md"),
-    ("Integrations", "spark", "Apache Spark", "Read micro-batch offsets and attach a listener to an existing query.", "spark/README.md"),
+    ("Iceberg", "flink", "Iceberg on Flink", "Follow split assignments and completed plans across parallel workers.", "flink/README.md"),
+    ("Iceberg", "spark", "Iceberg on Spark", "Read micro-batch offsets and attach a listener to an existing query.", "spark/README.md"),
+    ("Hudi", "hudi-spark", "Hudi on Spark", "Track a named streaming query through completed writes on a Hudi table.", "hudi-spark/README.md"),
+    ("Hudi", "hudi-flink", "Hudi on Flink", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "hudi-flink/README.md"),
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
@@ -67,7 +69,7 @@ weight = {index}
 [extra]
 category = "{category}"
 first = {str(category != last).lower()}
-api = {str(slug in ("spark", "flink")).lower()}
+api = {str(slug in ("spark", "flink", "hudi-spark", "hudi-flink")).lower()}
 +++
 '''
         (source / f"content/docs/{slug}.md").write_text(front + body, encoding="utf-8")
@@ -76,7 +78,7 @@ api = {str(slug in ("spark", "flink")).lower()}
 
 def api_docs():
     with tarfile.open(SDK, "r:gz") as archive:
-        for engine in ("flink", "spark"):
+        for engine in ("flink", "spark", "hudi-spark", "hudi-flink"):
             jar, = [path for path in archive.getnames()
                     if path.startswith(f"lakewatch-{engine}-") and path.endswith("-javadoc.jar")]
             with ZipFile(io.BytesIO(archive.extractfile(jar).read())) as docs:
@@ -127,7 +129,7 @@ def check():
                 raise ValueError(f"Missing local asset on {page}: {url}")
             if ref.fragment and target in pages and unquote(ref.fragment) not in pages[target].ids:
                 raise ValueError(f"Missing fragment on {page}: {url}")
-    print(f"Verified {len(pages)} HTML pages including both Java APIs", flush=True)
+    print(f"Verified {len(pages)} HTML pages including all four Java APIs", flush=True)
 
 
 def build(reuse):

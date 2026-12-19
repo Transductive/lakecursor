@@ -100,6 +100,7 @@ impl Row<'_> {
     }
     fn decode(&self) -> anyhow::Result<Event> {
         let mut e = Event::decode(self.body)?;
+        e.restore_proto_defaults();
         e.event_id = self.id.into();
         e.dataset = self.dataset.into();
         Ok(e)

@@ -41,7 +41,7 @@ Processing lag uses the last completed position. A legacy checkpoint-only client
 
 Set `engine` consistently. Attach at most one extension to progress or processing events. Its revision must match current or revision respectively. Omit unavailable extensions entirely.
 
-- **Spark** uses `spark_batch` with engine `Spark`. Send batch_id, revision and file_position. The position is an exclusive file offset. For partial work it is less than added_files when known. On completion both values must be equal and positive. Optional input_rows, duration_ms, input_rows_per_second and processed_rows_per_second describe the entire micro-batch. All numbers must be nonnegative and finite.
+- **Spark** uses `spark_batch` with engine `Spark`. Send batch_id and revision. For Hudi, specify format `Hudi` on consumer.processed and use the completed write instant. Omit file_position and added_files. For Iceberg, send file_position as an exclusive file offset. For partial work it is less than added_files when known. On completion both values must be equal and positive. Optional input_rows, duration_ms, input_rows_per_second and processed_rows_per_second describe the entire micro-batch. All numbers must be nonnegative and finite.
 - **Flink** uses `split_progress` with revision, total, finished and workers. Finished is less than total on progress and equal on completion. Use up to 1,024 unique zero-based subtask IDs. Each worker supplies subtask, current, split, last_finished, last_split and completed. Split numbers start at one within each plan. Use zero and an empty revision for an absent assignment or completion. Completed counts work in this execution. Never persist monitoring identifiers in engine checkpoints.
 
 ## Failures and compatibility

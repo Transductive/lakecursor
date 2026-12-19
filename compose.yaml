@@ -75,6 +75,7 @@ services:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
     volumes:
       - ./java:/java:ro
+      - ./java-flink:/java-flink:ro
       - ./flink/pom.xml:/work/pom.xml:ro
       - ./flink/src:/work/src:ro
       - flink-maven:/root/.m2
@@ -103,6 +104,7 @@ services:
       LAKEWATCH_PROXY_URL:
     volumes:
       - ./java:/suite/java:ro
+      - ./java-flink:/suite/java-flink:ro
       - ./spark/src:/suite/spark/src:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
       - ./flink/src:/suite/flink/src:ro
@@ -112,12 +114,59 @@ services:
       - flink-maven:/cache/flink
     command: ["sh", "tools/mixed.sh"]
 
+  hudi-spark-smoke:
+    profiles: [smoke]
+    image: maven:3.9-eclipse-temurin-17
+    depends_on: [lakewatch]
+    working_dir: /work
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
+      LAKEWATCH_PROXY_URL:
+      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+    volumes:
+      - ./java:/java:ro
+      - ./java-hudi:/java-hudi:ro
+      - ./hudi-spark/pom.xml:/work/pom.xml:ro
+      - ./hudi-spark/src:/work/src:ro
+      - hudi-spark-maven:/root/.m2
+    command:
+      - mvn
+      - -B
+      - -ntp
+      - -Psmoke
+      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
+      - verify
+
+  hudi-flink-smoke:
+    profiles: [smoke]
+    image: maven:3.9-eclipse-temurin-17
+    depends_on: [lakewatch]
+    working_dir: /work
+    environment:
+      LAKEWATCH_BASIC_USER:
+      LAKEWATCH_BASIC_PASSWORD:
+      LAKEWATCH_BASIC_PASSWORD_FILE:
+      LAKEWATCH_PROXY_URL:
+      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+    volumes:
+      - ./java:/java:ro
+      - ./java-hudi:/java-hudi:ro
+      - ./java-flink:/java-flink:ro
+      - ./hudi-flink/pom.xml:/work/pom.xml:ro
+      - ./hudi-flink/src:/work/src:ro
+      - hudi-flink-maven:/root/.m2
+    command: ["mvn", "-B", "-ntp", "-Psmoke", "verify"]
+
   sdk:
     profiles: [package]
     image: maven:3.9-eclipse-temurin-17
     working_dir: /suite
     volumes:
       - ./java:/suite/java:ro
+      - ./java-flink:/suite/java-flink:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
       - ./spark/src:/suite/spark/src:ro
       - ./spark/README.md:/suite/spark/README.md:ro
@@ -126,12 +175,23 @@ services:
       - ./flink/README.md:/suite/flink/README.md:ro
       - ./tools:/suite/tools:ro
       - ./proto:/suite/proto:ro
+      - ./java-hudi:/suite/java-hudi:ro
+      - ./hudi-spark/pom.xml:/suite/hudi-spark/pom.xml:ro
+      - ./hudi-spark/src:/suite/hudi-spark/src:ro
+      - ./hudi-spark/README.md:/suite/hudi-spark/README.md:ro
+      - hudi-spark-maven:/cache/hudi-spark
+      - ./hudi-flink/pom.xml:/suite/hudi-flink/pom.xml:ro
+      - ./hudi-flink/src:/suite/hudi-flink/src:ro
+      - ./hudi-flink/README.md:/suite/hudi-flink/README.md:ro
+      - hudi-flink-maven:/cache/hudi-flink
       - ./dist:/dist
       - spark-maven:/cache/spark
       - flink-maven:/cache/flink
     command: ["sh", "tools/package.sh"]
 
 volumes:
+  hudi-spark-maven:
+  hudi-flink-maven:
   spark-maven:
   flink-maven:
   lakewatch-data:

@@ -16,6 +16,8 @@ Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such
 
 ## Metric reference
 
+For Hudi the corresponding series are `lag.instants`, `checkpoint.lag.instants` and `instant.duration`. The distance counts completed write boundaries along known links. Spark reports the batch metrics it can measure and omits file position and file count. The reader may be several instants behind with no byte estimate.
+
 The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKEWATCH_OTEL_CHECKPOINT_LAG=false` to suppress the four checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
 
 | Suffix | Meaning |

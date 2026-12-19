@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 out=$(mktemp -d)
-for engine in flink spark; do
+for engine in flink spark hudi-spark hudi-flink; do
     mvn -B -ntp -f "$engine/pom.xml" "-Dmaven.repo.local=/cache/$engine/repository" package
     cp "$engine"/target/lakewatch-"$engine"-*.jar "$out/"
     cp "$engine/README.md" "$out/$engine.md"

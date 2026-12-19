@@ -43,12 +43,12 @@ message Event {
   optional SparkBatch spark_batch = 29;
 }
 
-// A successful Structured Streaming micro-batch. File position is the
-// exclusive end offset within revision. Row counts cover the whole batch.
+// A successful Structured Streaming micro-batch. Iceberg reports an exclusive
+// file position. Hudi reports a completed instant. Counts cover the whole batch.
 message SparkBatch {
   int64 batch_id = 1;
   string revision = 2;
-  int64 file_position = 3;
+  optional int64 file_position = 3;
   optional int64 added_files = 4;
   optional int64 input_rows = 5;
   optional int64 duration_ms = 6;

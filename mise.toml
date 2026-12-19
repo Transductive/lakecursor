@@ -3,7 +3,7 @@ zola = "0.23.6"
 "aqua:rhysd/actionlint" = "1.7.12"
 
 [tasks."site:check"]
-description = "Build and verify the field guide and both Javadocs"
+description = "Build and verify the field guide and all four Javadocs"
 run = "python3 tools/site.py"
 run_windows = "py tools/site.py"
 

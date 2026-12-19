@@ -1509,6 +1509,71 @@ async fn savepoint_restart_discards_previous_run_but_preserves_real_lag() {
 }
 
 #[tokio::test]
+async fn hudi_offsets_use_completed_instants_without_iceberg_file_counts() {
+    let s = memory().await;
+    let done = "20261219130523704";
+    let head = "20261219130524897";
+    post(
+        &s,
+        &json!({"event_id":"head","dataset":"sales.orders",
+        "consumer":"audit","type":"revision.observed","parent":done,"revision":head,
+        "observed_head":true}),
+        200,
+    )
+    .await;
+    post(
+        &s,
+        &json!({"event_id":"late-history","dataset":"sales.orders","format":"Hudi",
+        "consumer":"audit","type":"revision.observed","revision":done}),
+        200,
+    )
+    .await;
+    let latest: Value =
+        serde_json::from_str(&get(&s, "/api/v1/lineage?dataset=sales.orders&limit=1").await)
+            .unwrap();
+    assert_eq!(latest["revisions"][0]["id"], head);
+    assert!(
+        latest["revisions"][0]["timestamp_ms"].as_i64().unwrap() <= Utc::now().timestamp_millis()
+    );
+    let mut batch = json!({"event_id":"processed","dataset":"sales.orders","format":"Hudi",
+        "consumer":"audit","engine":"Spark","type":"consumer.processed","revision":done,
+        "spark_batch":{"revision":done,"batch_id":12,"input_rows":4}});
+    post(&s, &batch, 200).await;
+    let row = &overview(&s).await["consumers"][0];
+    assert_eq!(row["format"], "Hudi");
+    assert_eq!(row["lag"]["revisions"], 1);
+    assert!(row["lag"]["bytes"].is_null());
+    assert_eq!(row["spark_batch"], batch["spark_batch"]);
+    let graph = lineage(&s).await;
+    assert_eq!(graph["revisions"][0]["kind"], "instant");
+    assert_eq!(graph["consumers"][0]["engine"], "Spark");
+    let html = get(&s, "/?page=consumers").await;
+    assert!(html.contains("Through instant") && html.contains("Spark micro-batch 12"));
+    assert!(html.contains("./marks/hudi.ico") && html.contains("./marks/spark.ico"));
+    assert!(!html.contains("File position"));
+    batch["event_id"] = json!("bad-position");
+    batch["spark_batch"]["file_position"] = json!(0);
+    post(&s, &batch, 400).await;
+}
+
+#[tokio::test]
+async fn legacy_spark_zero_offsets_survive_grpc() {
+    use lakewatch::protocol::ingestion_server::Ingestion;
+    let s = memory().await;
+    let event: Event = serde_json::from_value(json!({"event_id":"legacy","dataset":"sales.orders",
+        "engine":"Spark","format":"Iceberg","consumer":"reader","type":"consumer.progress",
+        "current":"321","spark_batch":{"revision":"321","batch_id":1}}))
+    .unwrap();
+    Ingestion::report(&s, tonic::Request::new(event))
+        .await
+        .unwrap();
+    assert_eq!(
+        overview(&s).await["consumers"][0]["spark_batch"]["file_position"],
+        0
+    );
+}
+
+#[tokio::test]
 async fn spark_batches_are_scoped_to_spark_and_optional_fields_stay_absent() {
     let store = memory().await;
     let mut report = json!({

@@ -90,7 +90,7 @@ final class SplitTracker {
         Plan plan = new Plan(revision, ids.size());
         int number = 0;
         for (String id : ids) {
-            if (pending.putIfAbsent(id, new Split(plan, ++number)) != null) {
+            if (inherited.containsKey(id) || pending.putIfAbsent(id, new Split(plan, ++number)) != null) {
                 throw new IllegalStateException("Overlapping split IDs");
             }
         }

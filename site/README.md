@@ -18,7 +18,7 @@ The build runs the SDK unit tests and Java 17 Javadoc with warnings treated as e
 
 ## Edit a guide
 
-The [build script](../tools/site.py) reads the integration READMEs, [usage guides](../docs), [deployment guide](../deploy/README.md) and [SDK contract](../proto/SDK-v1.md). Edit those Markdown files directly. Titles, summaries and navigation order live in the GUIDES list. The build assembles a temporary Zola content tree. The [API index](content/docs/api.md) and [development guide](content/docs/development.md) live here. The generated Javadoc lives under `api/flink/` and `api/spark/` in the output.
+The [build script](../tools/site.py) reads the integration READMEs, [usage guides](../docs), [deployment guide](../deploy/README.md) and [SDK contract](../proto/SDK-v1.md). Edit those Markdown files directly. Titles, summaries and navigation order live in the GUIDES list. The build assembles a temporary Zola content tree. The [API index](content/docs/api.md) and [development guide](content/docs/development.md) live here. The generated Javadoc lives under `api/flink/`, `api/spark/`, `api/hudi-flink/` and `api/hudi-spark/` in the output.
 
 ## Private delivery
 

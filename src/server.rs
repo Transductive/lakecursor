@@ -34,6 +34,24 @@ impl IntoResponse for Error {
     }
 }
 
+async fn project_mark(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let (mime, bytes): (&str, &[u8]) = match name.as_str() {
+        "flink.png" => ("image/png", include_bytes!("../static/marks/flink.png")),
+        "spark.ico" => ("image/x-icon", include_bytes!("../static/marks/spark.ico")),
+        "hudi.ico" => ("image/x-icon", include_bytes!("../static/marks/hudi.ico")),
+        "iceberg.png" => ("image/png", include_bytes!("../static/marks/iceberg.png")),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        [
+            ("content-type", mime),
+            ("cache-control", "private, max-age=86400"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 async fn report(State(app): State<App>, Json(event): Json<Event>) -> Result<Json<Receipt>, Error> {
     app.store.report(event).await.map(Json)
 }
@@ -41,7 +59,9 @@ async fn report(State(app): State<App>, Json(event): Json<Event>) -> Result<Json
 #[tonic::async_trait]
 impl Ingestion for Store {
     async fn report(&self, req: Request<Event>) -> Result<tonic::Response<Receipt>, Status> {
-        self.report(req.into_inner())
+        let mut event = req.into_inner();
+        event.restore_proto_defaults();
+        self.report(event)
             .await
             .map(tonic::Response::new)
             .map_err(|err| match err {
@@ -111,6 +131,7 @@ pub fn router(app: App) -> Router {
                 )
             }),
         )
+        .route("/marks/{name}", get(project_mark))
         .route("/api/v1/events", post(report).get(web::events))
         .route("/api/v1/overview", get(web::overview))
         .route("/api/v1/lineage", get(crate::lineage::get))

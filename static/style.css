@@ -586,12 +586,16 @@ tbody tr:hover {
   height: 19px;
   fill: currentColor;
 }
-.flink {
-  color: #e84f78;
+.project-mark {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-inline-end: 6px;
 }
-.spark {
-  color: #ef731e;
-}
+.engine .project-mark { width: 23px; height: 23px; margin: 0; }
+.engine:has(img) { background: #f5f7fa; }
+.source small .project-mark { width: 15px; height: 15px; margin-right: 4px; }
 code,
 pre {
   font:
@@ -643,6 +647,7 @@ dialog h2 {
   font-size: 21px;
   padding-right: 32px;
 }
+.sample-format { margin-top: 18px; width: fit-content; }
 dialog h3 {
   margin-top: 22px;
   margin-bottom: 8px;

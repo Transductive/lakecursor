@@ -77,6 +77,26 @@ $("#theme").onclick = () => {
   const dark = document.documentElement.classList.toggle("dark");
   localStorage.setItem("theme", dark ? "dark" : "light");
 };
+const example = ["observation", "processed"].map(id => $("#" + id));
+const iceberg = example.map(pre => pre.textContent);
+const hudi = [
+  {
+    event_id: "hudi-observation-001", type: "revision.observed",
+    dataset: "sales.orders_hudi", format: "Hudi", consumer: "orders-rollup",
+    observed_head: true, revision_type: "instant",
+    revision: "20261219144613271", parent: "20261219144522983",
+  },
+  {
+    event_id: "hudi-read-001", type: "consumer.processed",
+    dataset: "sales.orders_hudi", format: "Hudi", consumer: "orders-rollup",
+    revision: "20261219144522983",
+  },
+].map(event => JSON.stringify(event, null, 2));
+$("#sample-format").onchange = e => {
+  const useHudi = e.target.value === "Hudi";
+  $("#sample-kind").textContent = useHudi ? "Observed write instant" : "Observed snapshot";
+  example.forEach((pre, i) => { pre.textContent = (useHudi ? hudi : iceberg)[i]; });
+};
 $("#endpoint").textContent = new URL("./api/v1/events", location.href).href;
 $("body").addEventListener("click", async (event) => {
   const target = event.target;

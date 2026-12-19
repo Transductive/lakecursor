@@ -79,6 +79,18 @@ function start() {
     else i.append(svg("use", { href: "#i-" + name }));
     return i;
   }
+  const marks = new Map([
+      ["flink", "flink.png"], ["spark", "spark.ico"],
+      ["iceberg", "iceberg.png"], ["hudi", "hudi.ico"],
+  ]);
+  function project(name, fallback) {
+    const file = marks.get(name?.toLowerCase());
+    if (!file) return icon(fallback);
+    const img = el("img", "project-mark");
+    img.src = "./marks/" + file;
+    img.alt = name;
+    return img;
+  }
   const fmt = (t) => new Date(t).toISOString().slice(11, 19);
   const clientKey = (c) =>
     JSON.stringify([c.reference, c.consumer, c.instance]);
@@ -219,7 +231,9 @@ function start() {
           refs[0].name + (refs.length > 1 ? " +" + (refs.length - 1) : ""),
         );
       const label = el("span", "node-id");
-      label.append(icon("datasets"), el("code", null, id));
+      if (data.format.toLowerCase() === "hudi") label.classList.add("instant");
+      else label.append(icon("datasets"));
+      label.append(el("code", null, id));
       const meta = el("span", "node-caption");
       meta.append(
         el(
@@ -229,7 +243,7 @@ function start() {
             ? "Expired"
             : n.operation === "replace"
               ? "Rewrite"
-              : fmt(n.timestamp_ms),
+              : (n.committed ? "" : "Seen ") + fmt(n.timestamp_ms),
         ),
         el("span", null, n.size),
       );
@@ -252,18 +266,23 @@ function start() {
       let marker = clients.get(key);
       if (!marker) {
         const button = el("button", "marker");
-        button.append(icon("consumers"), el("b", null, c.consumer));
+        button.append(el("b", null, c.consumer));
         button.onclick = () => focusClient(key);
         marker = { button };
         clients.set(key, marker);
         $("#markers").append(button);
+      }
+      if (marker.engine !== c.engine) {
+        marker.button.querySelector("img, svg")?.remove();
+        marker.button.prepend(project(c.engine, "consumers"));
+        marker.engine = c.engine;
       }
       marker.id = id;
       marker.offset = counts.get(id) || 0;
       counts.set(id, marker.offset + 1);
       marker.button.classList.toggle("stacked", marker.offset > 0);
       marker.button.title =
-        [c.consumer, c.instance].filter(Boolean).join(" · ") +
+        [c.consumer, c.engine, c.instance].filter(Boolean).join(" · ") +
         " · " +
         (c.current ? "Processing " : "Processed ") +
         id;
@@ -277,12 +296,15 @@ function start() {
     }
     message.hidden = !!positions.size;
     message.textContent = "No revision metadata yet";
-    $("#window-count").textContent =
+    const hudi = data.format.toLowerCase() === "hudi";
+    $("#window-count").replaceChildren(
+      project(data.format, "datasets"),
+      (data.format || "Unspecified format") + " · " +
       positions.size +
       " of " +
       data.total +
-      " revisions · " +
-      (data.format || "Unspecified format");
+      (hudi ? " completion instants" : " revisions"),
+    );
     redraw();
     if (requestedRef) {
       const ref = data.references.find((r) => r.name === requestedRef);
@@ -450,7 +472,7 @@ function start() {
             ? "At head"
             : c.revisions_behind.toLocaleString("en-US") + " behind";
       const details = [
-        c.reference,
+        c.engine, c.reference,
         state + " " + id,
         !positions.has(id) && "Outside window",
       ].filter(Boolean).join(" · ");
@@ -577,7 +599,7 @@ function start() {
       const box = section("Consumer pointer");
       box.append(
         el("strong", "revision-name", c.consumer),
-        el("p", null, [c.instance, c.reference].filter(Boolean).join(" · ")),
+        el("p", null, [c.engine, c.instance, c.reference].filter(Boolean).join(" · ")),
       );
       facts(box, [
         [
@@ -624,10 +646,10 @@ function start() {
             ? null
             : n.toLocaleString("en-US", { maximumSignificantDigits: 4 }) + " rows/s";
         facts(batch, [
-          ["End snapshot", b.revision, true],
+          [data.format.toLowerCase() === "hudi" ? "End instant" : "End snapshot", b.revision, true],
           [
             "File position",
-            b.file_position + (b.added_files == null ? "" : " of " + b.added_files),
+            b.file_position == null ? null : b.file_position + (b.added_files == null ? "" : " of " + b.added_files),
           ],
           ["Input rows", b.input_rows?.toLocaleString("en-US")],
           [
@@ -661,7 +683,7 @@ function start() {
           el(
             "p",
             null,
-            "Checkpoint snapshot expired. Resume may require a new starting point.",
+            "Checkpoint revision expired. Resume may require a new starting point.",
           ),
         );
       if (c.history_evicted)
@@ -669,7 +691,7 @@ function start() {
           el(
             "p",
             null,
-            "Lag unknown. Lakewatch evicted part of the snapshot history. The last reported pointer is preserved.",
+            "Lag unknown. Lakewatch evicted part of the revision history. The last reported pointer is preserved.",
           ),
         );
       if (c.diverged)
@@ -706,7 +728,7 @@ function start() {
       facts(box, [
         ["Parent", n.parent || (n.root ? "Root" : "Unknown"), !!n.parent],
         ["Operation", n.operation || null],
-        ...(n.expired ? [["Snapshot", "Expired"]] : []),
+        ...(n.expired ? [["Revision", "Expired"]] : []),
         ["Size", n.size],
         ["Records", n.records],
         ["Files", n.files],
@@ -716,7 +738,7 @@ function start() {
       if (n.parent && !positions.has(n.parent))
         box.append(el("p", null, "Parent outside loaded revisions"));
     }
-    const pointers = section("Branches & tags", data.references.length);
+    const pointers = section(data.format.toLowerCase() === "hudi" ? "Timeline" : "Branches & tags", data.references.length);
     for (const r of data.references) {
       const b = el(
         "button",
@@ -767,8 +789,8 @@ function start() {
             .join(" · "),
         ),
       );
-      b.append(icon("consumers"), name, el("code", null, id || "—"));
-      b.title = [c.consumer, c.instance, c.reference, id]
+      b.append(project(c.engine, "consumers"), name, el("code", null, id || "—"));
+      b.title = [c.consumer, c.engine, c.instance, c.reference, id]
         .filter(Boolean)
         .join(" · ");
       b.onclick = () => focusClient(key);

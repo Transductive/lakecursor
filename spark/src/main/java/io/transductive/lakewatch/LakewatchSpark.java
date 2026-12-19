@@ -24,8 +24,12 @@ import java.util.concurrent.TimeUnit;
  * <p>Register before starting the query. The listener never changes the query plan,
  * checkpoint files or executor code. Reporting is best effort and uses a bounded queue.
  * <pre>{@code
- * try (var listener = LakewatchSpark.watch(spark, endpoint, "rollup", "prod.sales.orders")) {
- *     var query = writer.queryName("rollup").start();
+ * String table = "prod.sales.orders";
+ * var orders = spark.readStream().format("iceberg").load(table);
+ * try (var listener = LakewatchSpark.watch(spark, endpoint, "rollup", table)) {
+ *     var query = orders.writeStream().queryName("rollup")
+ *             .format("parquet").option("path", outputPath)
+ *             .option("checkpointLocation", checkpointPath).start();
  *     query.awaitTermination();
  * }
  * }</pre>

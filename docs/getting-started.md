@@ -56,6 +56,19 @@ The [Spark Structured Streaming add-on](../spark/README.md) observes a named Ice
 
 Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
+## Follow Hudi readers
+
+Select **analytics.clickstream** in the demo on port 7879. This simulated Hudi table shows Flink and Spark at different points on one timeline. The demo supplies illustrative sizes. Real Hudi readers can report a distance in instants with unknown byte lag.
+
+With the main server on port 7878, run the two smoke tests separately. Each creates a disposable test table.
+
+```sh
+docker compose run --rm hudi-spark-smoke
+docker compose run --rm hudi-flink-smoke
+```
+
+See [Hudi on Spark](../hudi-spark/README.md) for the query listener and [Hudi on Flink](../hudi-flink/README.md) for the Source V2 wrapper and MiniCluster fixtures.
+
 ## Send two reports
 
 Run this PowerShell example against the main service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the processed snapshot.

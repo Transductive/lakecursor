@@ -1,6 +1,8 @@
 /target/
 /flink/target/
 /spark/target/
+/hudi-spark/target/
+/hudi-flink/target/
 *.db
 *.db-*
 *.sqlite*

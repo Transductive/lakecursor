@@ -202,6 +202,7 @@ pub async fn read(db: &mut AnyConnection, rows: Vec<AnyRow>) -> anyhow::Result<V
                 "wrong payload size for report {seq}"
             );
             let mut event = Event::decode(body.as_slice())?;
+            event.restore_proto_defaults();
             event.dataset = row.try_get("dataset")?;
             event.event_id = row.try_get("event_id")?;
             Ok(Report {

@@ -1,9 +1,10 @@
 <dialog id="connect" aria-label="Connect a reader">
 <button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reader</h2>
-<p>Report snapshots discovered by your reader and mark each fully processed snapshot. If checkpointing is enabled, also send <code>consumer.checkpoint</code> with the revision covered by a completed checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
+<p>Report Iceberg snapshots or Hudi write instants discovered by your reader. Mark each fully processed position. If checkpointing is enabled, also send <code>consumer.checkpoint</code> with the revision covered by a completed checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
 <h3>HTTP · POST</h3><code id="endpoint">/api/v1/events</code>
-<div class="sample"><strong>Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
+<label class="select sample-format"><select id="sample-format" aria-label="Example table format"><option>Iceberg</option><option>Hudi</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+<div class="sample"><strong id="sample-kind">Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
 <pre id="observation">{
   "event_id": "observation-001",
   "type": "revision.observed",

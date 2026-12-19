@@ -40,6 +40,8 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                 if !instance.is_empty() {
                     attrs.push(attr("instance", instance));
                 }
+                let hudi = d.format.eq_ignore_ascii_case("hudi");
+                let distance_unit = if hudi { "{instant}" } else { "{snapshot}" };
                 let mut emit =
                     |name: &'static str, unit: &str, value: Option<Value>, start: Option<i64>| {
                         let Some(value) = value else {
@@ -110,7 +112,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                     emit(
                         "spark.batch.file.position",
                         "{file}",
-                        Some(Value::AsInt(batch.file_position)),
+                        batch.file_position.map(Value::AsInt),
                         None,
                     );
                     emit(
@@ -128,8 +130,12 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                     None,
                 );
                 emit(
-                    "lag.snapshots",
-                    "{snapshot}",
+                    if hudi {
+                        "lag.instants"
+                    } else {
+                        "lag.snapshots"
+                    },
+                    distance_unit,
                     lag.revisions.map(|n| Value::AsInt(n as i64)),
                     None,
                 );
@@ -148,8 +154,12 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                         None,
                     );
                     emit(
-                        "checkpoint.lag.snapshots",
-                        "{snapshot}",
+                        if hudi {
+                            "checkpoint.lag.instants"
+                        } else {
+                            "checkpoint.lag.snapshots"
+                        },
+                        distance_unit,
                         durable.revisions.map(|n| Value::AsInt(n as i64)),
                         None,
                     );
@@ -179,7 +189,11 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                     None,
                 );
                 emit(
-                    "snapshot.duration",
+                    if hudi {
+                        "instant.duration"
+                    } else {
+                        "snapshot.duration"
+                    },
                     "s",
                     r.work.duration_ms.map(seconds),
                     None,
@@ -351,7 +365,7 @@ mod tests {
         event.engine = "Spark".into();
         event.spark_batch = Some(crate::protocol::SparkBatch {
             revision: "1".into(),
-            file_position: 2,
+            file_position: Some(2),
             added_files: Some(2),
             input_rows: Some(0),
             duration_ms: Some(125),
@@ -368,6 +382,61 @@ mod tests {
             Value::AsDouble(0.125)
         );
         assert!(!values.contains_key("lakewatch.reader.spark.batch.processed.rate"));
+    }
+
+    #[test]
+    fn hudi_gauges_count_instants_and_omit_unmeasured_files() {
+        let mut model = Model::default();
+        let event = Event {
+            dataset: "orders".into(),
+            format: "Hudi".into(),
+            consumer: "rollup".into(),
+            engine: "Spark".into(),
+            revision: "20261219122000100".into(),
+            ..Default::default()
+        };
+        model.apply(
+            Event {
+                kind: OBSERVE.into(),
+                observed_head: true,
+                ..event.clone()
+            },
+            100,
+        );
+        model.apply(
+            Event {
+                kind: PROCESSED.into(),
+                spark_batch: Some(crate::protocol::SparkBatch {
+                    revision: event.revision.clone(),
+                    input_rows: Some(5),
+                    ..Default::default()
+                }),
+                ..event.clone()
+            },
+            200,
+        );
+        model.apply(
+            Event {
+                kind: CHECKPOINT.into(),
+                ..event
+            },
+            300,
+        );
+        let values = gauges(&model, true);
+        assert_eq!(values["lakewatch.reader.lag.instants"], Value::AsInt(0));
+        assert_eq!(
+            values["lakewatch.reader.checkpoint.lag.instants"],
+            Value::AsInt(0)
+        );
+        assert_eq!(
+            values["lakewatch.reader.spark.batch.input.rows"],
+            Value::AsInt(5)
+        );
+        assert!(
+            !values
+                .keys()
+                .any(|k| k.contains("snapshot") || k.contains("file"))
+        );
     }
 
     #[test]
