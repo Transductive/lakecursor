@@ -7,14 +7,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** Ordered HTTP delivery from the driver's reporting thread. */
+/** Ordered delivery from the driver's reporting thread. */
 final class SparkReports {
     static final ObjectMapper JSON = new ObjectMapper();
     private final LakewatchSpark.Config config;
     private final long started;
-    private ReportHttp http;
+    private final ReportTransport transport;
 
-    SparkReports(LakewatchSpark.Config config, long started) {
+    SparkReports(LakewatchSpark.Config config, long started, ReportTransport transport) {
+        this.transport = transport;
         this.config = config;
         this.started = started;
     }
@@ -31,14 +32,6 @@ final class SparkReports {
         msg.put("format", "Iceberg");
         msg.put("engine", "Spark");
         msg.putAll(fields);
-        byte[] body = JSON.writeValueAsBytes(msg);
-        if (http == null) http = new ReportHttp(config.endpoint());
-        int status;
-        try {
-            status = http.post(body);
-        } catch (IOException e) {
-            status = http.post(body);
-        }
-        if (status / 100 != 2) throw new IOException("Rejected Lakewatch report");
+        transport.send(msg);
     }
 }

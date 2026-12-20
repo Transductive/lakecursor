@@ -4,6 +4,8 @@ Observe one incremental Hudi source from a Spark driver. Lakewatch reports the l
 
 ## Connect a reader
 
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+
 Build with `mvn package` in `hudi-spark/` and pass `target/lakewatch-hudi-spark-0.1.0-SNAPSHOT.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
 
 Use your existing Hudi-enabled Spark session and checkpoint location. Pass the same table root to the observer and `load`. Choose a stable dataset label shared with other readers, and a unique query name.
@@ -14,7 +16,7 @@ import io.transductive.lakewatch.LakewatchHudiSpark;
 String path = "s3a://warehouse/sales/orders";
 String name = "orders-rollup";
 try (var observer = LakewatchHudiSpark.watch(
-        spark, "http://lakewatch:7878", name, path, "sales.orders")) {
+        spark, "lakewatch", name, path, "sales.orders")) {
     var query = spark.readStream().format("hudi").load(path)
             .writeStream().queryName(name)
             .format("parquet").option("path", outputPath)
@@ -27,7 +29,7 @@ The short form tracks processing only. If the checkpoint location is durable, op
 
 ```java
 var config = new LakewatchHudiSpark.Config(
-        "http://lakewatch:7878", name, path, "sales.orders", true);
+        "lakewatch", name, path, "sales.orders", true);
 var observer = LakewatchHudiSpark.watch(spark, config);
 ```
 

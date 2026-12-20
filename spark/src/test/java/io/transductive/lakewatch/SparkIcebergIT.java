@@ -22,6 +22,7 @@ class SparkIcebergIT {
     private static final String QUERY = "spark-iceberg";
     private final String dataset = "smoke.spark_" + UUID.randomUUID().toString().substring(0, 8);
     private final String url = System.getProperty("lakewatch.url", System.getenv().getOrDefault("LAKEWATCH_URL", ""));
+    private final String endpoint = System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", url);
     private final boolean checkpoints = Boolean.parseBoolean(System.getProperty("lakewatch.checkpoints", "true"));
     private final CopyOnWriteArrayList<JsonNode> reports = new CopyOnWriteArrayList<>();
 
@@ -40,12 +41,8 @@ class SparkIcebergIT {
         server.createContext("/api/v1/events", exchange -> {
             try (exchange) {
                 byte[] body = exchange.getRequestBody().readAllBytes();
-                int code = 200;
-                if (!url.isBlank()) {
-                    code = new ReportHttp(url).post(body);
-                }
-                if (code / 100 == 2) reports.add(SparkReports.JSON.readTree(body));
-                exchange.sendResponseHeaders(code, -1);
+                reports.add(SparkReports.JSON.readTree(body));
+                exchange.sendResponseHeaders(200, -1);
             }
         });
         server.start();
@@ -61,7 +58,10 @@ class SparkIcebergIT {
             System.out.println("Spark reading " + dataset + " through " + head);
             var config = new LakewatchSpark.Config("http://127.0.0.1:" + server.getAddress().getPort(),
                     QUERY, TABLE, dataset, checkpoints);
-            try (var observer = LakewatchSpark.watch(spark, config)) {
+            // Capture JSON locally for field assertions. Only the real reader sends to Lakewatch.
+            try (var observer = LakewatchSpark.watch(spark, config);
+                 var deployed = endpoint.isBlank() ? null : LakewatchSpark.watch(spark,
+                         new LakewatchSpark.Config(endpoint, QUERY, TABLE, dataset, checkpoints))) {
                 drain(spark, dir);
                 String finalKind = checkpoints ? "consumer.checkpoint" : "consumer.processed";
                 await(() -> reports.stream().anyMatch(e -> e.path("type").asText().equals(finalKind)

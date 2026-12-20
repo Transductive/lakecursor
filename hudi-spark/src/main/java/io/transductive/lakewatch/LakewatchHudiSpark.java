@@ -39,7 +39,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
     /**
      * Driver-side query selection and reporting settings.
      * Configure authentication and an optional forward proxy in the driver environment.
-     * @param endpoint HTTP(S) base URL with any gateway path and no embedded credentials
+     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
      * @param queryName unique name passed to the streaming writer
      * @param basePath Hudi table root passed to the streaming reader, never sent to Lakewatch
      * @param dataset stable Lakewatch label, shared with other readers of this table
@@ -49,7 +49,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
                          boolean reportCheckpoints) {
         /**
          * Creates a validated configuration.
-         * @param endpoint Lakewatch base URL
+         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
          * @param queryName streaming writer name
          * @param basePath Hudi table root
          * @param dataset shared table label
@@ -57,9 +57,9 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
          * @throws IllegalArgumentException for invalid endpoints or blank identifiers
          */
         public Config {
-            ReportHttp.base(endpoint);
+            ReportTransport.endpoint(endpoint);
             if (queryName.isBlank() || basePath.isBlank() || dataset.isBlank()) {
-                throw new IllegalArgumentException("Expected an HTTP(S) endpoint, query name, base path and dataset");
+                throw new IllegalArgumentException("Expected an endpoint, query name, base path and dataset");
             }
         }
     }
@@ -67,7 +67,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
     /**
      * Registers a processing-only listener for a Hudi table version 8 or later.
      * @param spark session that owns the query
-     * @param endpoint Lakewatch HTTP(S) base URL
+     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
      * @param queryName stable name of the streaming query
      * @param basePath same table root used by the Hudi source
      * @param dataset stable public label shared with other readers
@@ -93,6 +93,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
 
     private final SparkSession spark;
     private final Config config;
+    private final ReportTransport transport;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
                 var t = new Thread(task, "lakewatch-hudi-spark");
@@ -104,6 +105,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
     private LakewatchHudiSpark(SparkSession spark, Config config) {
         this.spark = spark;
         this.config = config;
+        this.transport = new ReportTransport(config.endpoint(), HudiSparkReports.JSON::writeValueAsBytes);
     }
 
     @Override public synchronized void onQueryStarted(QueryStartedEvent event) {
@@ -158,7 +160,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
 
         Run(UUID id, long started) {
             this.id = id;
-            reports = new HudiSparkReports(config, started);
+            reports = new HudiSparkReports(config, started, transport);
         }
 
         void report(long batch, String start, String end, long time, Map<String, Object> metrics) {
@@ -189,6 +191,8 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
         } catch (InterruptedException interrupted) {
             worker.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            transport.close();
         }
     }
 }

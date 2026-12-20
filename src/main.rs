@@ -2,7 +2,7 @@ use clap::Parser;
 use lakewatch::{
     demo,
     protocol::ingestion_server::IngestionServer,
-    server::{App, router},
+    server::{App, DEFAULT_MAX_REPORT_BYTES, router_with_limit},
     store::Store,
 };
 use std::net::SocketAddr;
@@ -20,6 +20,9 @@ struct Options {
     base_path: String,
     #[arg(long, env = "LAKEWATCH_GRPC", default_value = "127.0.0.1:50051")]
     grpc: SocketAddr,
+    /// Maximum bytes per Protobuf message or HTTP JSON report.
+    #[arg(long, env="LAKEWATCH_MAX_REPORT_BYTES", default_value_t=DEFAULT_MAX_REPORT_BYTES, value_parser=clap::value_parser!(u32).range(1..))]
+    max_report_bytes: u32,
     /// Use memory (Arrow + DataFusion), or pass a PostgreSQL or SQLite URL for persistence.
     #[arg(
         long,
@@ -113,11 +116,14 @@ async fn main() -> anyhow::Result<()> {
         http.local_addr()?,
         grpc.local_addr()?
     );
-    let routes = auth
-        .clone()
-        .protect(lakewatch::server::mount(router(app), &opts.base_path)?);
+    let max_bytes = opts.max_report_bytes as usize;
+    println!("Maximum report size | {max_bytes} bytes");
+    let routes = auth.clone().protect(lakewatch::server::mount(
+        router_with_limit(app, max_bytes),
+        &opts.base_path,
+    )?);
     let service = tonic::service::interceptor::InterceptedService::new(
-        IngestionServer::new(store).max_decoding_message_size(16384),
+        IngestionServer::new(store).max_decoding_message_size(max_bytes),
         auth,
     );
     tokio::select! {

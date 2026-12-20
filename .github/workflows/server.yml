@@ -67,6 +67,7 @@ jobs:
       LAKEWATCH_BASIC_USER: ci
       LAKEWATCH_BASE_PATH: /lakewatch
       LAKEWATCH_URL: http://127.0.0.1:7878/lakewatch/
+      LAKEWATCH_REPORT_ENDPOINT: 127.0.0.1:50051
       LAKEWATCH_MIXED_SNAPSHOTS: '8'
       SPARK_LOCAL_IP: 127.0.0.1
     steps:

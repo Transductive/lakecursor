@@ -81,7 +81,13 @@ struct DatasetView {
     dataset: String,
 }
 
+pub const DEFAULT_MAX_REPORT_BYTES: u32 = 1_048_576;
+
 pub fn router(app: App) -> Router {
+    router_with_limit(app, DEFAULT_MAX_REPORT_BYTES as usize)
+}
+
+pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
     Router::new()
         .route(
             "/healthz",
@@ -132,7 +138,13 @@ pub fn router(app: App) -> Router {
             }),
         )
         .route("/marks/{name}", get(project_mark))
-        .route("/api/v1/events", post(report).get(web::events))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .route(
+            "/api/v1/events",
+            post(report)
+                .get(web::events)
+                .layer(DefaultBodyLimit::max(max_report_bytes)),
+        )
         .route("/api/v1/overview", get(web::overview))
         .route("/api/v1/lineage", get(crate::lineage::get))
         .route(
@@ -184,7 +196,6 @@ pub fn router(app: App) -> Router {
             get(async || include_str!("../proto/reader-v1.jsonl")),
         )
         .route("/", get(web::page))
-        .layer(DefaultBodyLimit::max(16384))
         .with_state(app)
 }
 

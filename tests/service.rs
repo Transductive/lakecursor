@@ -1372,6 +1372,100 @@ async fn processing_advances_without_checkpoints_and_late_barriers_are_independe
     assert_eq!(pointer["checkpoint_lag"]["revisions"], 2);
 }
 
+fn large_report(n: u32) -> Event {
+    use lakewatch::protocol::{SplitProgress, WorkerPosition};
+    let current = "1".repeat(96);
+    Event {
+        kind: "consumer.progress".into(),
+        event_id: format!("large-{n}"),
+        dataset: "sales.orders".into(),
+        consumer: "reader".into(),
+        engine: "Flink".into(),
+        current: current.clone(),
+        split_progress: Some(SplitProgress {
+            revision: current.clone(),
+            total: 256,
+            finished: 0,
+            workers: (0..256)
+                .map(|subtask| WorkerPosition {
+                    subtask,
+                    current: current.clone(),
+                    split: subtask + 1,
+                    ..Default::default()
+                })
+                .collect(),
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn report_limit_applies_to_both_encodings() {
+    use lakewatch::server::{DEFAULT_MAX_REPORT_BYTES, router_with_limit};
+    use prost::Message;
+    let event = large_report(0);
+    assert!(event.encoded_len() > 16_384);
+    for (limit, accepted) in [(DEFAULT_MAX_REPORT_BYTES as usize, true), (16_384, false)] {
+        let store = memory().await;
+        let api = router_with_limit(
+            App {
+                store: store.clone(),
+                demo: false,
+                grpc_port: 0,
+            },
+            limit,
+        );
+        let res = api
+            .oneshot(
+                Request::post("/api/v1/events")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&event).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), if accepted { 200 } else { 413 });
+        let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", socket.local_addr().unwrap());
+        let task = tokio::spawn(
+            tonic::transport::Server::builder()
+                .add_service(IngestionServer::new(store).max_decoding_message_size(limit))
+                .serve_with_incoming(TcpListenerStream::new(socket)),
+        );
+        let mut client = IngestionClient::connect(url).await.unwrap();
+        let result = client.report(large_report(1)).await;
+        if accepted {
+            assert_eq!(result.unwrap().into_inner().event_id, "large-1");
+        } else {
+            assert_eq!(result.unwrap_err().code(), tonic::Code::OutOfRange);
+        }
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn large_worker_reports_split_archive_frames_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/large.db?mode=rwc", dir.path().display());
+    let store = Store::open(&url).await.unwrap();
+    for n in 0..200 {
+        store.report(large_report(n)).await.unwrap();
+    }
+    let stats: Value = serde_json::from_str(&get(&store, "/api/v1/storage").await).unwrap();
+    assert_eq!(stats["archived_reports"], 100);
+    assert!(stats["batches"].as_u64().unwrap() > 1);
+    drop(store);
+    let store = Store::open(&url).await.unwrap();
+    assert!(store.report(large_report(0)).await.unwrap().duplicate);
+    assert_eq!(
+        overview(&store).await["consumers"][0]["split_progress"]["workers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        256
+    );
+}
+
 #[tokio::test]
 async fn source_workers_are_scoped_to_one_reader_and_replace_previous_assignments() {
     let s = memory().await;

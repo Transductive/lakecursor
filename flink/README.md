@@ -19,7 +19,7 @@ import org.apache.iceberg.flink.source.IcebergSource;
 // Existing Flink environment, Iceberg TableLoader and projected Iceberg Schema.
 var iceberg = IcebergSource.forRowData()
         .tableLoader(loader).project(schema).streaming(true).build();
-var config = new LakewatchClient.Config("http://lakewatch:7878",
+var config = new LakewatchClient.Config("lakewatch",
         "sales.orders", "orders-rollup", "main");
 
 var rows = env.fromSource(LakewatchIceberg.wrap(iceberg, config),
@@ -88,7 +88,7 @@ mvn -Psmoke "-Dlakewatch.url=http://127.0.0.1:7878" "-Dlakewatch.mode=rescale" "
 - Each assignment opens work for a worker. An Iceberg completion acknowledgement closes only its matching split. A returned split remains outstanding. Completed later plans wait for earlier ones. In the UI, split numbers start at one within each plan. Workers can receive several assignments after a restore. The UI shows the first outstanding assignment known to the coordinator for each worker.
 - **Processed** means the source acknowledged all planned splits through that snapshot. A downstream transaction may still be open. Lag uses Iceberg snapshot summaries. Actual bytes and records processed stay unknown because the wrapper does not inspect records.
 - **Checkpoint** uses the last fully processed revision captured at the barrier and advances on Flink's successful acknowledgement. Without checkpointing, completed splits still advance processing.
-- The coordinator coalesces worker changes every 250 ms. It emits no heartbeat and sends no file paths or rows. For more than 1,024 observed workers only aggregate progress is sent. HTTP delivery is best effort through one ordered 128-report queue with one transport retry per request.
+- The coordinator coalesces worker changes every 250 ms. It emits no heartbeat and sends no file paths or rows. For more than 1,024 observed workers only aggregate progress is sent. If Lakewatch rejects a report above `LAKEWATCH_MAX_REPORT_BYTES` (default 1 MiB), the coordinator retries with aggregate counts and the same pointer. Delivery is best effort through one ordered 128-report queue with one transport retry per request.
 
 ## Adding or removing Lakewatch
 
@@ -111,10 +111,10 @@ Each coordinator includes its start time in reports to Lakewatch. The first repo
 
 ## Deployment
 
-Use the full Lakewatch HTTP(S) base URL in the reader configuration, including a gateway path such as `https://metrics.example.org/lakewatch/`. The client adds `api/v1/events`. Keep user information, query strings and fragments out of this URL. Set the following variables in the Flink JobManager environment.
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path. Keep credentials out of the address. Set the following variables in the Flink JobManager environment.
 
 - For Basic Auth set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` pointing to a mounted UTF-8 secret or `LAKEWATCH_BASIC_PASSWORD`. Leave all three unset for an open deployment. Credentials stay out of job configuration and checkpoints.
-- For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and supports HTTPS destinations through CONNECT. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
+- For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and uses CONNECT for gRPC and HTTPS destinations. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
 - Restrict the endpoint and credentials to trusted jobs. Use TLS outside isolated local networks.
 
-Build from the repository with the sibling `java/` directory present. The shared HTTP transport is compiled into the JAR. No additional Lakewatch runtime dependency is needed.
+Build from the repository with the sibling `java/`, `java-flink/`, and `proto/` directories present. Maven generates the gRPC client from the shared schema and bundles its dependencies in the JAR. No additional Lakewatch runtime dependency is needed.

@@ -19,6 +19,7 @@ services:
       - LAKEWATCH_RETENTION_RULES
       - LAKEWATCH_EVICTION_POLICY
       - LAKEWATCH_STORAGE_BUDGET_MB
+      - LAKEWATCH_MAX_REPORT_BYTES
       - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-memory}
 
   demo:
@@ -34,6 +35,7 @@ services:
       LAKEWATCH_BASIC_PASSWORD:
       LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_GRPC: 0.0.0.0:50052
+      LAKEWATCH_MAX_REPORT_BYTES:
       LAKEWATCH_EVICTION_POLICY: ${LAKEWATCH_DEMO_EVICTION_POLICY:-${LAKEWATCH_EVICTION_POLICY:-OLDEST_FIRST}}
       LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
 
@@ -49,8 +51,11 @@ services:
       LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_PROXY_URL:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MAX_REPORT_BYTES:
+      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-lakewatch:50051}}
     volumes:
       - ./java:/java:ro
+      - ./proto:/proto:ro
       - ./spark/pom.xml:/work/pom.xml:ro
       - ./spark/src:/work/src:ro
       - spark-maven:/root/.m2
@@ -73,8 +78,11 @@ services:
       LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_PROXY_URL:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MAX_REPORT_BYTES:
+      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-lakewatch:50051}}
     volumes:
       - ./java:/java:ro
+      - ./proto:/proto:ro
       - ./java-flink:/java-flink:ro
       - ./flink/pom.xml:/work/pom.xml:ro
       - ./flink/src:/work/src:ro
@@ -97,6 +105,8 @@ services:
     environment:
       SPARK_LOCAL_IP: 127.0.0.1
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MAX_REPORT_BYTES:
+      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-lakewatch:50051}}
       LAKEWATCH_MIXED_SNAPSHOTS: ${LAKEWATCH_MIXED_SNAPSHOTS:-10}
       LAKEWATCH_BASIC_USER:
       LAKEWATCH_BASIC_PASSWORD:
@@ -104,6 +114,7 @@ services:
       LAKEWATCH_PROXY_URL:
     volumes:
       - ./java:/suite/java:ro
+      - ./proto:/suite/proto:ro
       - ./java-flink:/suite/java-flink:ro
       - ./spark/src:/suite/spark/src:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
@@ -126,8 +137,11 @@ services:
       LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_PROXY_URL:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MAX_REPORT_BYTES:
+      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-lakewatch:50051}}
     volumes:
       - ./java:/java:ro
+      - ./proto:/proto:ro
       - ./java-hudi:/java-hudi:ro
       - ./hudi-spark/pom.xml:/work/pom.xml:ro
       - ./hudi-spark/src:/work/src:ro
@@ -151,8 +165,11 @@ services:
       LAKEWATCH_BASIC_PASSWORD_FILE:
       LAKEWATCH_PROXY_URL:
       LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+      LAKEWATCH_MAX_REPORT_BYTES:
+      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-lakewatch:50051}}
     volumes:
       - ./java:/java:ro
+      - ./proto:/proto:ro
       - ./java-hudi:/java-hudi:ro
       - ./java-flink:/java-flink:ro
       - ./hudi-flink/pom.xml:/work/pom.xml:ro
@@ -166,6 +183,7 @@ services:
     working_dir: /suite
     volumes:
       - ./java:/suite/java:ro
+      - ./proto:/suite/proto:ro
       - ./java-flink:/suite/java-flink:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
       - ./spark/src:/suite/spark/src:ro
@@ -174,7 +192,6 @@ services:
       - ./flink/src:/suite/flink/src:ro
       - ./flink/README.md:/suite/flink/README.md:ro
       - ./tools:/suite/tools:ro
-      - ./proto:/suite/proto:ro
       - ./java-hudi:/suite/java-hudi:ro
       - ./hudi-spark/pom.xml:/suite/hudi-spark/pom.xml:ro
       - ./hudi-spark/src:/suite/hudi-spark/src:ro

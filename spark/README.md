@@ -13,7 +13,7 @@ import io.transductive.lakewatch.LakewatchSpark;
 
 String name = "orders-rollup";
 String table = "prod.sales.orders";
-try (var observer = LakewatchSpark.watch(spark, "http://lakewatch:7878", name, table)) {
+try (var observer = LakewatchSpark.watch(spark, "lakewatch", name, table)) {
     var query = spark.readStream().format("iceberg").load(table)
             .writeStream().queryName(name)
             .format("parquet").option("path", outputPath)
@@ -26,7 +26,7 @@ For a query with durable checkpoint storage, opt into recovery positions and cho
 
 ```java
 var config = new LakewatchSpark.Config(
-        "http://lakewatch:7878", name, table, "sales.orders", true);
+        "lakewatch", name, table, "sales.orders", true);
 var observer = LakewatchSpark.watch(spark, config);
 ```
 
@@ -51,10 +51,10 @@ The test writes Iceberg snapshots to a temporary Hadoop catalog and limits the s
 
 ## Deployment
 
-Use the full Lakewatch HTTP(S) base URL in the reader configuration, including a gateway path such as `https://metrics.example.org/lakewatch/`. The client adds `api/v1/events`. Keep user information, query strings and fragments out of this URL. Set the following variables in the Spark driver environment.
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path. Keep credentials out of the address. Set the following variables in the Spark driver environment.
 
 - For Basic Auth set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` pointing to a mounted UTF-8 secret or `LAKEWATCH_BASIC_PASSWORD`. Leave all three unset for an open deployment. Credentials stay out of job configuration and checkpoints.
-- For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and supports HTTPS destinations through CONNECT. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
+- For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and uses CONNECT for gRPC and HTTPS destinations. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
 - Restrict the endpoint and credentials to trusted jobs. Use TLS outside isolated local networks.
 
-Build from the repository with the sibling `java/` directory present. The shared HTTP transport is compiled into the JAR. No additional Lakewatch runtime dependency is needed.
+Build from the repository with the sibling `java/` and `proto/` directories present. Maven generates the gRPC client from the shared schema and bundles its dependencies in the JAR. No additional Lakewatch runtime dependency is needed.

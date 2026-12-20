@@ -64,6 +64,9 @@ Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table fo
 The archive also includes Javadocs, the wire contract and example reports.
 The current `0.1.0-SNAPSHOT` builds from source.
 
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The server limits each report to 1 MiB by default. Set `LAKEWATCH_MAX_REPORT_BYTES` to adjust this independently of the storage budget.
+
 ### Iceberg on Apache Flink
 
 Wrap an existing streaming Iceberg source before passing it to `env.fromSource`.
@@ -74,7 +77,7 @@ import io.transductive.lakewatch.LakewatchClient;
 import io.transductive.lakewatch.LakewatchIceberg;
 
 var reader = new LakewatchClient.Config(
-    "http://lakewatch:7878", "prod.sales.orders", "orders-audit", "main");
+    "lakewatch", "prod.sales.orders", "orders-audit", "main");
 var source = LakewatchIceberg.wrap(iceberg, reader);
 ```
 
@@ -93,7 +96,7 @@ import io.transductive.lakewatch.LakewatchSpark;
 String table = "prod.sales.orders";
 var orders = spark.readStream().format("iceberg").load(table);
 try (var watch = LakewatchSpark.watch(
-        spark, "http://lakewatch:7878", "orders-rollup", table)) {
+        spark, "lakewatch", "orders-rollup", table)) {
     var query = orders.writeStream().queryName("orders-rollup")
             .format("parquet").option("path", outputPath)
             .option("checkpointLocation", checkpointPath).start();

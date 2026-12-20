@@ -15,7 +15,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** One ordered queue per coordinator. No table reads or HTTP calls on the Flink coordinator thread. */
+/** One ordered queue per coordinator. No table reads or network calls on the Flink coordinator thread. */
 final class HudiFlinkReporter implements AutoCloseable {
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(HudiFlinkReporter.class);
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -29,12 +29,13 @@ final class HudiFlinkReporter implements AutoCloseable {
                 return thread;
             });
     private HoodieTableMetaClient reader;
-    private ReportHttp http;
+    private final ReportTransport transport;
     private String previousHead;
     private final LinkedHashSet<String> confirmed = new LinkedHashSet<>();
 
     HudiFlinkReporter(LakewatchHudiFlink.Config config, HoodieTableMetaClient table) {
         this.config = config;
+        this.transport = new ReportTransport(config.endpoint(), JSON::writeValueAsBytes);
         this.table = table;
     }
 
@@ -120,19 +121,7 @@ final class HudiFlinkReporter implements AutoCloseable {
     }
 
     private void send(Map<String, Object> report) throws IOException {
-        byte[] body = JSON.writeValueAsBytes(report);
-        // Preserve the pointer if a large worker list exceeds the HTTP event size.
-        if (body.length > 16384 && report.remove("split_progress") != null) {
-            body = JSON.writeValueAsBytes(report);
-        }
-        if (http == null) http = new ReportHttp(config.endpoint());
-        int status;
-        try {
-            status = http.post(body);
-        } catch (IOException e) {
-            status = http.post(body);
-        }
-        if (status / 100 != 2) throw new IOException("Lakewatch returned HTTP " + status);
+        transport.send(report);
     }
 
     @FunctionalInterface
@@ -159,6 +148,8 @@ final class HudiFlinkReporter implements AutoCloseable {
         } catch (InterruptedException error) {
             sender.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            transport.close();
         }
     }
 }

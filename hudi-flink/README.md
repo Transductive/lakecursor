@@ -4,6 +4,8 @@ Use this add-on when you already build a streaming `HoodieSource<T>` with the Fl
 
 ## Attach to a streaming source
 
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+
 Run `mvn -f hudi-flink/pom.xml package` from the Lakewatch checkout. Include `hudi-flink/target/lakewatch-hudi-flink-0.1.0-SNAPSHOT.jar` in the job. Keep the existing source UID, type information and watermark strategy.
 
 In the example, `hoodie` is the existing unbounded `HoodieSource<RowData>` and `metaClient` is the same `HoodieTableMetaClient` used to construct it. Both readers of a shared table should use the same dataset name and distinct consumer names.
@@ -12,7 +14,7 @@ In the example, `hoodie` is the existing unbounded `HoodieSource<RowData>` and `
 import io.transductive.lakewatch.LakewatchHudiFlink;
 
 var reader = new LakewatchHudiFlink.Config(
-    "http://lakewatch:7878/", "prod.sales.orders", "orders-flink");
+    "lakewatch", "prod.sales.orders", "orders-flink");
 var watched = LakewatchHudiFlink.wrap(hoodie, metaClient, reader);
 var orders = env.fromSource(watched, watermarks, "Orders", rowType)
         .uid("orders-source");
@@ -27,6 +29,7 @@ Set Basic credentials and any HTTP forward proxy on the JobManager using the [de
 Hudi can include several writes in one discovery batch. The coordinator uses the batch's completion-time offset, distinct from its requested instant. For example, if an earlier write finishes late, completion order can differ from the order in which writes began.
 
 - **Head** comes from the active Hudi write timeline. On a nonempty discovery, a background worker refreshes table metadata and reports up to 100 recent write boundaries in completion order. Writes completed in the same millisecond share a boundary. The first visible write can have an unknown predecessor.
+- **Report size** defaults to 1 MiB on the server. If a worker list exceeds the configured limit, the reporter retries with the pointer and aggregate counts. Above 1,024 workers it sends only counts.
 - **In progress** shows assignment and completion counts for the oldest open batch. Worker numbers belong to the current execution. Files, paths, rows and credentials stay out of events.
 - **Processed** advances after Hudi readers acknowledge every split of the batch and all earlier batches. Idle polls, empty discoveries and assignments alone never advance it.
 - **Checkpoint** shows the processed boundary captured at a barrier once Flink confirms the checkpoint. Without checkpointing, this position stays absent.

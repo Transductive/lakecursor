@@ -2,7 +2,9 @@
 <button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reader</h2>
 <p>Report Iceberg snapshots or Hudi write instants discovered by your reader. Mark each fully processed position. If checkpointing is enabled, also send <code>consumer.checkpoint</code> with the revision covered by a completed checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
-<h3>HTTP · POST</h3><code id="endpoint">/api/v1/events</code>
+<h3>gRPC · Protobuf · port {{ grpc }}</h3><code>lakewatch.v1.Ingestion/Report</code>
+<p>Flink and Spark use gRPC by default. Pass the server host and port to the reader. Use <code>grpcs://</code> for TLS.</p>
+<h3>HTTP · JSON · POST</h3><code id="endpoint">/api/v1/events</code>
 <label class="select sample-format"><select id="sample-format" aria-label="Example table format"><option>Iceberg</option><option>Hudi</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <div class="sample"><strong id="sample-kind">Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
 <pre id="observation">{
@@ -27,6 +29,5 @@
   "consumer": "orders-rollup",
   "revision": "72036"
 }</pre>
-<h3>gRPC · server port {{ grpc }}</h3><code>lakewatch.v1.Ingestion/Report</code>
 <p><a href="./SDK-v1.md">Reader SDK v1</a> · <a href="./reader-v1.jsonl" download>Examples</a> · <a href="./lakewatch.proto" download>Download protobuf schema</a></p>
 </dialog>

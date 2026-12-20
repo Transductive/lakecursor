@@ -41,7 +41,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     /**
      * Driver-side query selection and reporting settings.
      * Configure authentication and an optional forward proxy in the driver environment.
-     * @param endpoint HTTP(S) base URL with any gateway path and no embedded credentials
+     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
      * @param queryName unique name passed to the streaming writer
      * @param table catalog identifier resolved by the same Spark session as the query
      * @param dataset stable Lakewatch label, shared with other readers of this table
@@ -51,7 +51,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
                          boolean reportCheckpoints) {
         /**
          * Creates a validated configuration.
-         * @param endpoint Lakewatch base URL
+         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
          * @param queryName streaming writer name
          * @param table catalog table identifier
          * @param dataset shared table label
@@ -59,9 +59,9 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
          * @throws IllegalArgumentException for invalid endpoints or blank identifiers
          */
         public Config {
-            ReportHttp.base(endpoint);
+            ReportTransport.endpoint(endpoint);
             if (queryName.isBlank() || table.isBlank() || dataset.isBlank()) {
-                throw new IllegalArgumentException("Expected an HTTP(S) endpoint, query name, table and dataset");
+                throw new IllegalArgumentException("Expected an endpoint, query name, table and dataset");
             }
         }
     }
@@ -69,7 +69,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     /**
      * Registers a processing-only listener using the table identifier as the dataset.
      * @param spark session that will run the query
-     * @param endpoint Lakewatch HTTP(S) base URL
+     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
      * @param queryName stable name of the query to observe
      * @param table catalog identifier of the Iceberg source
      * @return registration to close after the query finishes
@@ -93,6 +93,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
 
     private final SparkSession spark;
     private final Config config;
+    private final ReportTransport transport;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
                 var t = new Thread(task, "lakewatch-spark");
@@ -104,6 +105,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     private LakewatchSpark(SparkSession spark, Config config) {
         this.spark = spark;
         this.config = config;
+        this.transport = new ReportTransport(config.endpoint(), SparkReports.JSON::writeValueAsBytes);
     }
 
     @Override public synchronized void onQueryStarted(QueryStartedEvent event) {
@@ -158,7 +160,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
 
         Run(UUID id, long started) {
             this.id = id;
-            reports = new SparkReports(config, started);
+            reports = new SparkReports(config, started, transport);
         }
 
         void report(long batch, String start, String end, long time, Map<String, Object> metrics) {
@@ -189,6 +191,8 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
         } catch (InterruptedException interrupted) {
             worker.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            transport.close();
         }
     }
 }

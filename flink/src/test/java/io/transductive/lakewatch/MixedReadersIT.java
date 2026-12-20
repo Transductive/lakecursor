@@ -38,7 +38,7 @@ class MixedReadersIT {
         var env = StreamExecutionEnvironment.createLocalEnvironment(workers, config);
         env.setParallelism(workers);
         if (!name.equals("flink-audit")) env.enableCheckpointing(1500);
-        var reader = new LakewatchClient.Config(url, dataset, name, "main");
+        var reader = new LakewatchClient.Config(System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", url), dataset, name, "main");
         MockIcebergSource.deploy(env, LakewatchIceberg.wrap(table.catchUpSource(), reader));
         var graph = env.getStreamGraph();
         graph.setJobName(name);

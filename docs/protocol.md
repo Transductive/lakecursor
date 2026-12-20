@@ -2,7 +2,11 @@
 
 ## Send a report
 
-POST one JSON object to `/api/v1/events`, or call `lakewatch.v1.Ingestion/Report` using [the protobuf definition](../proto/lakewatch.proto). The HTTP field `type` maps to protobuf `kind`. Both transports limit messages to 16 KiB.
+Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+
+The default RPC is `lakewatch.v1.Ingestion/Report` using [the Protobuf definition](../proto/lakewatch.proto). HTTP clients POST one JSON object to `/api/v1/events`. The HTTP field `type` maps to Protobuf `kind`.
+
+Set `LAKEWATCH_MAX_REPORT_BYTES` or `--max-report-bytes` on the server to limit each encoded message or JSON request body. The default is 1 MiB (1,048,576 bytes). This is independent of the retained storage budget. When Lakewatch rejects a large worker list with gRPC OUT_OF_RANGE or HTTP 413, Flink retries with the same event ID, reader position and split totals, omitting individual workers. If you set the same byte limit on the JobManager, Flink can send the summary directly. More than 1,024 workers always use aggregate counts.
 
 Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs and Hudi completion instants as strings to preserve precision.
 

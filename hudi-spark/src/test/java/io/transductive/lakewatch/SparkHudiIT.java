@@ -21,6 +21,7 @@ class SparkHudiIT {
 
     private final String dataset = "smoke.hudi_spark_" + UUID.randomUUID().toString().substring(0, 8);
     private final String url = System.getProperty("lakewatch.url", System.getenv().getOrDefault("LAKEWATCH_URL", ""));
+    private final String endpoint = System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", url);
     private final boolean checkpoints = Boolean.parseBoolean(System.getProperty("lakewatch.checkpoints", "true"));
     private final CopyOnWriteArrayList<JsonNode> reports = new CopyOnWriteArrayList<>();
 
@@ -30,9 +31,8 @@ class SparkHudiIT {
         server.createContext("/api/v1/events", exchange -> {
             try (exchange) {
                 byte[] body = exchange.getRequestBody().readAllBytes();
-                int status = url.isBlank() ? 200 : new ReportHttp(url).post(body);
-                if (status / 100 == 2) reports.add(HudiSparkReports.JSON.readTree(body));
-                exchange.sendResponseHeaders(status, -1);
+                reports.add(HudiSparkReports.JSON.readTree(body));
+                exchange.sendResponseHeaders(200, -1);
             }
         });
         server.start();
@@ -60,7 +60,10 @@ class SparkHudiIT {
             System.out.println("Hudi Spark reading " + dataset + " through " + head);
             var config = new LakewatchHudiSpark.Config("http://127.0.0.1:" + server.getAddress().getPort(),
                     QUERY, path, dataset, checkpoints);
-            try (var observer = LakewatchHudiSpark.watch(spark, config)) {
+            // Capture JSON locally for field assertions. Only the real reader sends to Lakewatch.
+            try (var observer = LakewatchHudiSpark.watch(spark, config);
+                 var deployed = endpoint.isBlank() ? null : LakewatchHudiSpark.watch(spark,
+                         new LakewatchHudiSpark.Config(endpoint, QUERY, path, dataset, checkpoints))) {
                 drain(spark, path, dir);
                 long deadline = System.nanoTime() + 12_000_000_000L;
                 while (reports.size() < (checkpoints ? 5 : 4)) {

@@ -13,7 +13,16 @@ import java.util.function.Consumer;
 final class SplitTracker {
     record Worker(int subtask, String current, int split, String last_finished, int last_split,
                   long completed) {}
-    record Progress(String revision, int total, int finished, List<Worker> workers) {}
+    record Progress(String revision, int total, int finished, List<Worker> workers)
+            implements ReportTransport.Splits {
+        @Override public Map<String, Object> fields(boolean includeWorkers) {
+            var positions = includeWorkers ? workers.stream().map(w -> Map.of(
+                    "subtask", w.subtask(), "current", w.current(), "split", w.split(),
+                    "last_finished", w.last_finished(), "last_split", w.last_split(),
+                    "completed", w.completed())).toList() : List.of();
+            return Map.of("revision", revision, "total", total, "finished", finished, "workers", positions);
+        }
+    }
 
     private static final class Plan {
         final String revision;

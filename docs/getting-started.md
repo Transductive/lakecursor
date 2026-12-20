@@ -32,6 +32,7 @@ cargo run --locked -- --demo
 | Option | Environment | Native default |
 | --- | --- | --- |
 | `--http` | `LAKEWATCH_HTTP` | `127.0.0.1:7878` |
+| `--max-report-bytes` | `LAKEWATCH_MAX_REPORT_BYTES` | `1048576` |
 | `--grpc` | `LAKEWATCH_GRPC` | `127.0.0.1:50051` |
 | `--database-url` | `LAKEWATCH_DATABASE_URL` | `memory` |
 | `--storage-budget-mb` | `LAKEWATCH_STORAGE_BUDGET_MB` | `50` |

@@ -11,7 +11,11 @@ Use one transport per attempt. The [schema](lakewatch.proto) defines field numbe
 | HTTP | POST `<base>/api/v1/events`, UTF-8 JSON object, `Content-Type: application/json` | 200 with `{"event_id":"...","duplicate":false}` |
 | gRPC | Unary `/lakewatch.v1.Ingestion/Report` with binary Event | OK with Receipt |
 
-Both accept messages up to 16,384 bytes. HTTP uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for all snapshot IDs, including 64-bit Iceberg IDs. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
+Java readers use Protobuf over gRPC by default. Pass a host (default port 50051), `grpc://host:port`, or `grpcs://host` for TLS (default port 443). Use an explicit HTTP(S) URL for JSON.
+
+The server accepts up to 1 MiB (1,048,576 bytes) per encoded Protobuf message or JSON body by default. Set `LAKEWATCH_MAX_REPORT_BYTES` or `--max-report-bytes` to change it. An oversized report gets gRPC OUT_OF_RANGE or HTTP 413. Flink retries without worker details and keeps the split counts and pointer. Set the same environment variable on the Java reader to skip the oversized upload and send the summary directly. The storage budget is independent.
+
+HTTP uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for all snapshot IDs, including 64-bit Iceberg IDs. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
 
 With Basic Auth, send `Authorization: Basic <base64(UTF-8(user + ":" + password))>` on HTTPS or lowercase `authorization` metadata on TLS gRPC. Never follow redirects with report credentials. Preserve any path prefix in the HTTP base. gRPC uses its fixed service path.
 
@@ -51,7 +55,8 @@ Set `engine` consistently. Attach at most one extension to progress or processin
 | 400, 415, 422 | INVALID_ARGUMENT | Correct the request and content type |
 | 401 | UNAUTHENTICATED | Correct deployment credentials |
 | 409 | ALREADY_EXISTS | Resolve conflicting IDs or metadata |
-| 413, 507 | RESOURCE_EXHAUSTED or message-size rejection | Reduce the message size or review capacity |
+| 413 | OUT_OF_RANGE | Reduce the encoded report size |
+| 507 | RESOURCE_EXHAUSTED | Review the storage budget |
 | 503 | UNAVAILABLE | Back off and retry within a bounded retry window |
 
 Readers should tolerate unknown response fields. Existing field numbers and meanings stay stable in v1. New features use additive optional fields. Breaking changes require a new package and HTTP version. Legacy heartbeat and revision.committed messages remain accepted for old clients. New readers use the six types above.

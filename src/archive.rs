@@ -7,7 +7,9 @@ use sqlx::{AnyConnection, Row, any::AnyRow};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const BATCH: usize = 100;
-const MAX_FRAME: usize = BATCH * (16384 + 32);
+// Bound decompression independently of today's ingress setting. This also
+// accommodates frames written before reports could exceed 16 KiB.
+const MAX_FRAME: usize = 2 * 1024 * 1024;
 
 #[derive(Message)]
 struct Entry {
@@ -51,7 +53,23 @@ impl Frame {
         Ok(frame)
     }
 
-    async fn insert(mut self, db: &mut AnyConnection) -> anyhow::Result<()> {
+    async fn insert(self, db: &mut AnyConnection) -> anyhow::Result<()> {
+        let mut frame = Self::default();
+        let mut size = 0;
+        for item in self.items {
+            let bytes = prost::length_delimiter_len(item.encoded_len()) + item.encoded_len() + 1;
+            if !frame.items.is_empty() && size + bytes > MAX_FRAME {
+                std::mem::take(&mut frame).write(db).await?;
+                size = 0;
+            }
+            size += bytes;
+            frame.items.push(item);
+        }
+        // Singletons are stored uncompressed, even for an oversized entry.
+        frame.write(db).await
+    }
+
+    async fn write(mut self, db: &mut AnyConnection) -> anyhow::Result<()> {
         let count = self.items.len();
         ensure!((1..=BATCH).contains(&count), "invalid report batch size");
         let first = self.items[0].seq;

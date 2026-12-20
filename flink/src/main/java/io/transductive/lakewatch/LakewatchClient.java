@@ -15,7 +15,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Ordered, best-effort HTTP reporter for a single reader execution.
+ * Ordered, best-effort reporter for a single reader execution.
  * The source wrapper manages this client for you. Custom readers should create one client
  * per execution and close it on shutdown. Calls enqueue metadata on a bounded background
  * queue. An outage or a full queue can drop observations.
@@ -30,7 +30,7 @@ public final class LakewatchClient implements AutoCloseable {
     /**
      * Stable identity for a source, also used when restoring a job.
      * Set Basic credentials and the optional forward proxy in the JobManager environment.
-     * @param endpoint HTTP(S) base including any gateway prefix, without credentials or query
+     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
      * @param dataset catalog-qualified label shared by readers of the same table
      * @param consumer unique logical reader name within this dataset and branch
      * @param reference branch followed by the source, usually {@code main}
@@ -40,16 +40,16 @@ public final class LakewatchClient implements AutoCloseable {
             implements Serializable {
         /**
          * Creates a validated configuration.
-         * @param endpoint Lakewatch base URL
+         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
          * @param dataset table label
          * @param consumer logical reader name
          * @param reference Iceberg branch
          * @throws IllegalArgumentException for invalid endpoints or blank identifiers
          */
         public Config {
-            ReportHttp.base(endpoint);
+            ReportTransport.endpoint(endpoint);
             if (dataset.isBlank() || consumer.isBlank() || reference.isBlank()) {
-                throw new IllegalArgumentException("Expected an HTTP(S) endpoint and nonempty reader identifiers");
+                throw new IllegalArgumentException("Expected an endpoint and nonempty reader identifiers");
             }
         }
     }
@@ -69,7 +69,7 @@ public final class LakewatchClient implements AutoCloseable {
                            Long bytes, Long records, Long files) implements Serializable {}
 
     private final Config config;
-    private ReportHttp http;
+    private final ReportTransport transport;
     private final String instance;
     private final long runStartedMs = System.currentTimeMillis();
     private final ThreadPoolExecutor sender = new ThreadPoolExecutor(
@@ -86,6 +86,7 @@ public final class LakewatchClient implements AutoCloseable {
      */
     public LakewatchClient(Config config, String instance) {
         this.config = config;
+        this.transport = new ReportTransport(config.endpoint(), JSON::writeValueAsBytes);
         this.instance = instance;
     }
 
@@ -175,17 +176,8 @@ public final class LakewatchClient implements AutoCloseable {
         try {
             sender.execute(() -> {
                 try {
-                    byte[] body = JSON.writeValueAsBytes(event);
-                    // One transport retry with the same ID, in order.
-                    if (http == null) http = new ReportHttp(config.endpoint());
-                    int status;
-                    try {
-                        status = http.post(body);
-                    } catch (IOException e) {
-                        status = http.post(body);
-                    }
-                    if (status / 100 != 2) LOG.warn("Lakewatch rejected {} (HTTP {})", event.get("type"), status);
-                } catch (IOException | RuntimeException e) {
+                    transport.send(event);
+                } catch (IOException | RuntimeException | LinkageError e) {
                     LOG.warn("Lakewatch report dropped: {}", e.getClass().getSimpleName());
                 }
             });
@@ -203,6 +195,8 @@ public final class LakewatchClient implements AutoCloseable {
         } catch (InterruptedException e) {
             sender.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            transport.close();
         }
     }
 }

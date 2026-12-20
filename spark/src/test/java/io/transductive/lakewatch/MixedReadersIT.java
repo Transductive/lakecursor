@@ -20,7 +20,7 @@ class MixedReadersIT {
 
     private LakewatchSpark watch(SparkSession spark, String name, boolean checkpoint) {
         return LakewatchSpark.watch(spark, new LakewatchSpark.Config(
-                System.getProperty("lakewatch.url"), name, TABLE, dataset, checkpoint));
+                System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", System.getProperty("lakewatch.url")), name, TABLE, dataset, checkpoint));
     }
 
     private StreamingQuery start(SparkSession spark, String name, int files, long interval) throws Exception {

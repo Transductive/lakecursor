@@ -62,7 +62,7 @@ class LakewatchSmokeIT {
         var env = StreamExecutionEnvironment.createLocalEnvironment(parallelism, config);
         env.setParallelism(parallelism);
         if (checkpoints) env.enableCheckpointing(2000);
-        var reader = new LakewatchClient.Config(endpoint, dataset, name, "main");
+        var reader = new LakewatchClient.Config(System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", endpoint), dataset, name, "main");
         var iceberg = "catchup".equals(System.getProperty("lakewatch.mode"))
                 ? source.catchUpSource() : source.source();
         MockIcebergSource.deploy(env, LakewatchIceberg.wrap(iceberg, reader));
