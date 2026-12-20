@@ -13,8 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ReportTransportTest {
     @Test void endpointsSelectOneTransport() {
-        assertEquals("grpc://lakewatch:50051", ReportTransport.endpoint("lakewatch").toString());
-        assertEquals("grpc://lakewatch:5432", ReportTransport.endpoint("lakewatch:5432").toString());
+        assertEquals("http://lakewatch:7878/", ReportTransport.endpoint("lakewatch").toString());
+        assertEquals("http://lakewatch:5432/", ReportTransport.endpoint("lakewatch:5432").toString());
+        assertEquals("grpc://lakewatch:50051", ReportTransport.endpoint("grpc://lakewatch").toString());
         assertEquals("grpcs://host:443", ReportTransport.endpoint("grpcs://host").toString());
         assertEquals("https://host/lw/", ReportTransport.endpoint("https://host/lw").toString());
         for (String invalid : List.of("grpc://x:y@host", "host/path", "grpc://host?token=abc",
@@ -29,19 +30,6 @@ class ReportTransportTest {
             assertThrows(java.io.IOException.class,
                     () -> ReportSettings.read(Map.of("LAKEWATCH_MAX_REPORT_BYTES", invalid)));
         }
-    }
-
-    @Test void protobufPreservesOptionalZerosAndOpaqueIds() {
-        var event = ReportTransport.protobuf(Map.of("type", "consumer.processed",
-                "revision", "9223372036854775807", "processed_bytes", 0L,
-                "spark_batch", Map.of("batch_id", 7L, "file_position", 0L, "input_rows_per_second", 0.5)));
-        assertEquals("consumer.processed", event.getKind());
-        assertEquals("9223372036854775807", event.getRevision());
-        assertTrue(event.hasProcessedBytes());
-        assertFalse(event.hasProcessedRecords());
-        assertTrue(event.getSparkBatch().hasFilePosition());
-        assertFalse(event.getSparkBatch().hasInputRows());
-        assertEquals(0.5, event.getSparkBatch().getInputRowsPerSecond());
     }
 
     @Test void oversizedReportsKeepPointerAndCountsUnderTheSameId() throws Exception {

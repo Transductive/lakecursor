@@ -11,7 +11,7 @@ Set a single credential at deployment. The server reads it at startup. Every HTT
 | LAKEWATCH_BASIC_PASSWORD | Same | Password from an environment secret instead of a file |
 | LAKEWATCH_BASE_PATH | Server | HTTP mount point when a proxy preserves the prefix. Defaults to / |
 | LAKEWATCH_MAX_REPORT_BYTES | Server, optionally Java readers | Maximum bytes per gRPC message or HTTP report body, server default 1048576. Set the same value on readers to skip oversized uploads. |
-| LAKEWATCH_REPORT_ENDPOINT | Compose smoke jobs | Reader endpoint, defaults to `lakewatch:50051` on the internal network |
+| LAKEWATCH_REPORT_ENDPOINT | Compose smoke jobs | Reader endpoint, defaults to the HTTP dashboard URL |
 | LAKEWATCH_URL | Compose smoke jobs | Full HTTP(S) base URL of Lakewatch, including any public prefix |
 | LAKEWATCH_PROXY_URL | Java reporters | Optional HTTP forward proxy URL with explicit port |
 
@@ -52,9 +52,18 @@ The dashboard uses relative links and API paths. The Connect panel calculates th
 
 ## Forward proxy
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
 
-Compose smoke jobs read the dashboard through `LAKEWATCH_URL`. Override `LAKEWATCH_REPORT_ENDPOINT` to send reports to a separate listener. When only `LAKEWATCH_URL` is supplied, reports use that HTTP(S) address for compatibility.
+For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
+
+Compose smoke jobs read the dashboard through `LAKEWATCH_URL`. Override `LAKEWATCH_REPORT_ENDPOINT` to send reports to a separate listener. The smoke images use the thin readers. To test the optional transport, extract the SDK and mount its gRPC JAR into the container. Set `LAKEWATCH_GRPC_JAR` to the mounted path for Maven's integration test classpath. For example, from a shell with the SDK extracted in the current directory, run
+
+```sh
+docker compose run --rm \
+  -v "$(realpath lakewatch-grpc-*.jar):/opt/lakewatch-grpc.jar:ro" \
+  -e LAKEWATCH_GRPC_JAR=/opt/lakewatch-grpc.jar \
+  -e LAKEWATCH_REPORT_ENDPOINT=grpc://lakewatch:50051 flink-smoke
+```
 
 To route Lakewatch requests through a network proxy, set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. This does not change Iceberg catalog or data connections. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
 

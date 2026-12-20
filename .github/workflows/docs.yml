@@ -30,6 +30,7 @@ jobs:
           tar -xzf dist/lakewatch-sdk-v1.tar.gz -C "$RUNNER_TEMP/sdk"
           cd "$RUNNER_TEMP/sdk"
           sha256sum --check SHA256SUMS
+          test -s lakewatch-grpc-*.jar
           for engine in flink spark hudi-spark hudi-flink; do
             test -s lakewatch-"$engine"-*-javadoc.jar
           done

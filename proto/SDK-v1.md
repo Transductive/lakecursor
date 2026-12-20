@@ -9,13 +9,16 @@ Use one transport per attempt. The [schema](lakewatch.proto) defines field numbe
 | Transport | Request | Success |
 | --- | --- | --- |
 | HTTP | POST `<base>/api/v1/events`, UTF-8 JSON object, `Content-Type: application/json` | 200 with `{"event_id":"...","duplicate":false}` |
+| HTTP | POST `<base>/api/v1/events`, binary Event, `Content-Type: application/protobuf` | 200 with the same JSON receipt |
 | gRPC | Unary `/lakewatch.v1.Ingestion/Report` with binary Event | OK with Receipt |
 
-Java readers use Protobuf over gRPC by default. Pass a host (default port 50051), `grpc://host:port`, or `grpcs://host` for TLS (default port 443). Use an explicit HTTP(S) URL for JSON.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
+
+For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
 
 The server accepts up to 1 MiB (1,048,576 bytes) per encoded Protobuf message or JSON body by default. Set `LAKEWATCH_MAX_REPORT_BYTES` or `--max-report-bytes` to change it. An oversized report gets gRPC OUT_OF_RANGE or HTTP 413. Flink retries without worker details and keeps the split counts and pointer. Set the same environment variable on the Java reader to skip the oversized upload and send the summary directly. The storage budget is independent.
 
-HTTP uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for all snapshot IDs, including 64-bit Iceberg IDs. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
+HTTP JSON uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for all snapshot IDs, including 64-bit Iceberg IDs. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
 
 With Basic Auth, send `Authorization: Basic <base64(UTF-8(user + ":" + password))>` on HTTPS or lowercase `authorization` metadata on TLS gRPC. Never follow redirects with report credentials. Preserve any path prefix in the HTTP base. gRPC uses its fixed service path.
 

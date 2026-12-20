@@ -67,7 +67,6 @@ jobs:
       LAKEWATCH_BASIC_USER: ci
       LAKEWATCH_BASE_PATH: /lakewatch
       LAKEWATCH_URL: http://127.0.0.1:7878/lakewatch/
-      LAKEWATCH_REPORT_ENDPOINT: 127.0.0.1:50051
       LAKEWATCH_MIXED_SNAPSHOTS: '8'
       SPARK_LOCAL_IP: 127.0.0.1
     steps:
@@ -93,6 +92,9 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -u "ci:$(cat "$LAKEWATCH_BASIC_PASSWORD_FILE")" "${LAKEWATCH_URL}healthz"
           if [[ "${{ matrix.engine }}" == mixed ]]; then
+            mvn -B -ntp -f java-grpc/pom.xml package
+            export LAKEWATCH_GRPC_JAR="$(realpath java-grpc/target/lakewatch-grpc-*.jar)"
+            export LAKEWATCH_REPORT_ENDPOINT=grpc://127.0.0.1:50051
             LAKEWATCH_MAVEN_CACHE="$RUNNER_TEMP/mixed" sh tools/mixed.sh
           else
             mvn -B -ntp -f "${{ matrix.engine }}/pom.xml" -Psmoke verify

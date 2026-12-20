@@ -2,11 +2,17 @@
 
 ## Send a report
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
 
-The default RPC is `lakewatch.v1.Ingestion/Report` using [the Protobuf definition](../proto/lakewatch.proto). HTTP clients POST one JSON object to `/api/v1/events`. The HTTP field `type` maps to Protobuf `kind`.
+For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
 
-Set `LAKEWATCH_MAX_REPORT_BYTES` or `--max-report-bytes` on the server to limit each encoded message or JSON request body. The default is 1 MiB (1,048,576 bytes). This is independent of the retained storage budget. When Lakewatch rejects a large worker list with gRPC OUT_OF_RANGE or HTTP 413, Flink retries with the same event ID, reader position and split totals, omitting individual workers. If you set the same byte limit on the JobManager, Flink can send the summary directly. More than 1,024 workers always use aggregate counts.
+## One event model
+
+POST one JSON object (`application/json`) or one serialized [Protobuf Event](../proto/lakewatch.proto) (`application/protobuf`) to `/api/v1/events`. Send the raw message without gRPC framing. Both return a JSON receipt with `event_id` and `duplicate`. The optional gRPC method `lakewatch.v1.Ingestion/Report` returns a Protobuf receipt.
+
+All three paths use the same generated Rust `Event` and the same validation, deduplication and projection code. The JSON field `type` maps to `kind`. A `consumer.processed` event advances the processing pointer. A `consumer.checkpoint` event records a separate durable position. Lakewatch computes lag from the retained ancestry and returns unknown when the necessary links are missing.
+
+Set `LAKEWATCH_MAX_REPORT_BYTES` or `--max-report-bytes` on the server to limit each gRPC message or HTTP request body. The default is 1 MiB (1,048,576 bytes). This is independent of the retained storage budget. When Lakewatch rejects a large worker list with gRPC OUT_OF_RANGE or HTTP 413, Flink retries with the same event ID, reader position and split totals, omitting individual workers. If you set the same byte limit on the JobManager, Flink can send the summary directly. More than 1,024 workers always use aggregate counts.
 
 Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs and Hudi completion instants as strings to preserve precision.
 

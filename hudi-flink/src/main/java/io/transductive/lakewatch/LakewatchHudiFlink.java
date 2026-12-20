@@ -33,7 +33,7 @@ public final class LakewatchHudiFlink<T> implements Source<T, HoodieSourceSplit,
 
     /**
      * Stable reporter identity. Basic credentials and forward proxy settings come from the JobManager.
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param dataset catalog-qualified alias shared across readers
      * @param consumer distinct logical source name
      * @serial exclude
@@ -41,7 +41,7 @@ public final class LakewatchHudiFlink<T> implements Source<T, HoodieSourceSplit,
     public record Config(String endpoint, String dataset, String consumer) implements Serializable {
         /**
          * Validates the endpoint and identity.
-         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+         * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
          * @param dataset table label
          * @param consumer logical reader name
          * @throws IllegalArgumentException if the URL or labels are invalid

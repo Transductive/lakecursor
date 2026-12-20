@@ -41,7 +41,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     /**
      * Driver-side query selection and reporting settings.
      * Configure authentication and an optional forward proxy in the driver environment.
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param queryName unique name passed to the streaming writer
      * @param table catalog identifier resolved by the same Spark session as the query
      * @param dataset stable Lakewatch label, shared with other readers of this table
@@ -51,7 +51,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
                          boolean reportCheckpoints) {
         /**
          * Creates a validated configuration.
-         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+         * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
          * @param queryName streaming writer name
          * @param table catalog table identifier
          * @param dataset shared table label
@@ -69,7 +69,7 @@ public final class LakewatchSpark extends StreamingQueryListener implements Auto
     /**
      * Registers a processing-only listener using the table identifier as the dataset.
      * @param spark session that will run the query
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param queryName stable name of the query to observe
      * @param table catalog identifier of the Iceberg source
      * @return registration to close after the query finishes

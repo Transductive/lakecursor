@@ -30,7 +30,7 @@ public final class LakewatchClient implements AutoCloseable {
     /**
      * Stable identity for a source, also used when restoring a job.
      * Set Basic credentials and the optional forward proxy in the JobManager environment.
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param dataset catalog-qualified label shared by readers of the same table
      * @param consumer unique logical reader name within this dataset and branch
      * @param reference branch followed by the source, usually {@code main}
@@ -40,7 +40,7 @@ public final class LakewatchClient implements AutoCloseable {
             implements Serializable {
         /**
          * Creates a validated configuration.
-         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+         * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
          * @param dataset table label
          * @param consumer logical reader name
          * @param reference Iceberg branch

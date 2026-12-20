@@ -48,8 +48,6 @@
               <compileSourceRoots>
                 <compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot>
                 <compileSourceRoot>${project.basedir}/../java/src/main/java</compileSourceRoot>
-                <compileSourceRoot>${project.build.directory}/generated-sources/protobuf/java</compileSourceRoot>
-                <compileSourceRoot>${project.build.directory}/generated-sources/protobuf/grpc-java</compileSourceRoot>
               </compileSourceRoots>
             </configuration>
           </execution>
@@ -59,14 +57,14 @@
         <artifactId>maven-javadoc-plugin</artifactId>
         <version>3.12.0</version>
         <configuration>
-          <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../java/src/main/java${path.separator}${project.build.directory}/generated-sources/protobuf/java${path.separator}${project.build.directory}/generated-sources/protobuf/grpc-java</sourcepath>
+          <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../java/src/main/java</sourcepath>
           <subpackages>io.transductive.lakewatch</subpackages>
           <doclint>all</doclint>
           <failOnWarnings>true</failOnWarnings>
           <notimestamp>true</notimestamp>
           <nohelp>true</nohelp>
           <detectJavaApiLink>false</detectJavaApiLink>
-          <windowtitle>Lakewatch · Spark API</windowtitle>
+          <windowtitle>Lakewatch Â· Spark API</windowtitle>
         </configuration>
         <executions>
           <execution>

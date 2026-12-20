@@ -111,10 +111,10 @@ Each coordinator includes its start time in reports to Lakewatch. The first repo
 
 ## Deployment
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path. Keep credentials out of the address. Set the following variables in the Flink JobManager environment.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix. For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies. Keep credentials out of the address. Set the following variables in the Flink JobManager environment.
 
 - For Basic Auth set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` pointing to a mounted UTF-8 secret or `LAKEWATCH_BASIC_PASSWORD`. Leave all three unset for an open deployment. Credentials stay out of job configuration and checkpoints.
 - For an HTTP forward proxy set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128`. This applies only to Lakewatch requests and uses CONNECT for gRPC and HTTPS destinations. The client does not follow redirects or implement proxy authentication. Omit this setting to use JVM networking defaults.
 - Restrict the endpoint and credentials to trusted jobs. Use TLS outside isolated local networks.
 
-Build from the repository with the sibling `java/`, `java-flink/`, and `proto/` directories present. Maven generates the gRPC client from the shared schema and bundles its dependencies in the JAR. No additional Lakewatch runtime dependency is needed.
+Build the thin reader from the repository with the sibling `java/` and `java-flink/` directories present. For the optional shared transport, run `mvn -f java-grpc/pom.xml package` from the repository root and add the resulting JAR to the same classpath.

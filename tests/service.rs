@@ -44,6 +44,49 @@ async fn memory() -> Store {
     Store::open("memory").await.unwrap()
 }
 
+async fn binary_post(routes: Router, body: Vec<u8>, status: u16) -> Value {
+    let response = routes
+        .oneshot(
+            Request::post("/api/v1/events")
+                .header("content-type", "application/protobuf")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), status);
+    if status != 200 {
+        return Value::Null;
+    }
+    assert_eq!(
+        response.headers()["accept-post"],
+        "application/json, application/protobuf"
+    );
+    serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn binary_http_rejects_corrupt_and_invalid_events() {
+    use prost::Message;
+    let store = memory().await;
+    binary_post(api(store.clone()), vec![0xff], 400).await;
+    binary_post(api(store.clone()), Event::default().encode_to_vec(), 400).await;
+    let receipt = binary_post(
+        api(store.clone()),
+        commit("binary", "snap", "").encode_to_vec(),
+        200,
+    )
+    .await;
+    assert_eq!(receipt, json!({"event_id":"binary","duplicate":false}));
+    assert!(
+        store
+            .report(commit("binary", "snap", ""))
+            .await
+            .unwrap()
+            .duplicate
+    );
+}
+
 #[tokio::test]
 async fn published_reader_v1_vectors_work_across_transports() {
     use lakewatch::protocol::ingestion_server::Ingestion;
@@ -57,6 +100,8 @@ async fn published_reader_v1_vectors_work_across_transports() {
             json!({"event_id":input["event_id"],"duplicate":false})
         );
         let event: Event = serde_json::from_value(input).unwrap();
+        let binary = binary_post(api(s.clone()), prost::Message::encode_to_vec(&event), 200).await;
+        assert_eq!(binary, json!({"event_id":event.event_id,"duplicate":true}));
         let retry = Ingestion::report(&s, tonic::Request::new(event))
             .await
             .unwrap()
@@ -1415,6 +1460,12 @@ async fn report_limit_applies_to_both_encodings() {
             },
             limit,
         );
+        binary_post(
+            api.clone(),
+            large_report(2).encode_to_vec(),
+            if accepted { 200 } else { 413 },
+        )
+        .await;
         let res = api
             .oneshot(
                 Request::post("/api/v1/events")

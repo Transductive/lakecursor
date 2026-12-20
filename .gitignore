@@ -1,5 +1,6 @@
 /target/
 /flink/target/
+/java-grpc/target/
 /spark/target/
 /hudi-spark/target/
 /hudi-flink/target/

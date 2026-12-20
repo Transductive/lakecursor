@@ -4,7 +4,7 @@ Observe one incremental Hudi source from a Spark driver. Lakewatch reports the l
 
 ## Connect a reader
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix. For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
 Build with `mvn package` in `hudi-spark/` and pass `target/lakewatch-hudi-spark-0.1.0-SNAPSHOT.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
 

@@ -4,7 +4,7 @@ Use this add-on when you already build a streaming `HoodieSource<T>` with the Fl
 
 ## Attach to a streaming source
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix. For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
 Run `mvn -f hudi-flink/pom.xml package` from the Lakewatch checkout. Include `hudi-flink/target/lakewatch-hudi-flink-0.1.0-SNAPSHOT.jar` in the job. Keep the existing source UID, type information and watermark strategy.
 

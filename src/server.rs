@@ -5,11 +5,13 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, FromRequest, Request as HttpRequest, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use prost::Message;
 use tonic::{Request, Status};
 
 #[derive(Clone)]
@@ -52,8 +54,44 @@ async fn project_mark(axum::extract::Path(name): axum::extract::Path<String>) ->
         .into_response()
 }
 
-async fn report(State(app): State<App>, Json(event): Json<Event>) -> Result<Json<Receipt>, Error> {
-    app.store.report(event).await.map(Json)
+// Both encodings feed the same generated Event and the same store projection.
+struct ReportBody(Event);
+
+impl FromRequest<App> for ReportBody {
+    type Rejection = Response;
+
+    async fn from_request(request: HttpRequest, state: &App) -> Result<Self, Response> {
+        let binary = request
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/protobuf"));
+        if !binary {
+            return Json::<Event>::from_request(request, state)
+                .await
+                .map(|Json(event)| Self(event))
+                .map_err(IntoResponse::into_response);
+        }
+        let bytes = Bytes::from_request(request, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let mut event = Event::decode(bytes)
+            .map_err(|_| Error::Invalid("malformed Protobuf event").into_response())?;
+        event.restore_proto_defaults();
+        Ok(Self(event))
+    }
+}
+
+async fn report(
+    State(app): State<App>,
+    ReportBody(event): ReportBody,
+) -> Result<impl IntoResponse, Error> {
+    let receipt = app.store.report(event).await?;
+    Ok((
+        [("accept-post", "application/json, application/protobuf")],
+        Json(receipt),
+    ))
 }
 
 #[tonic::async_trait]

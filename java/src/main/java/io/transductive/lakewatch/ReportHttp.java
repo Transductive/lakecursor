@@ -12,6 +12,8 @@ final class ReportHttp {
     private final URI base;
     private final Proxy proxy;
     private final String authorization;
+    private boolean acceptsProtobuf;
+    private boolean rejectedProtobuf;
 
     static URI base(String endpoint) {
         URI uri = URI.create(endpoint);
@@ -47,15 +49,26 @@ final class ReportHttp {
         return connection;
     }
 
-    int post(byte[] body) throws IOException {
+    boolean acceptsProtobuf() { return acceptsProtobuf && !rejectedProtobuf; }
+
+    int post(byte[] body) throws IOException { return post(body, false); }
+
+    int post(byte[] body, boolean binary) throws IOException {
         var connection = open("api/v1/events");
         try {
             connection.setRequestMethod("POST");
-            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Content-Type", binary ? "application/protobuf" : "application/json");
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(body.length);
             try (var out = connection.getOutputStream()) { out.write(body); }
-            return connection.getResponseCode();
+            int status = connection.getResponseCode();
+            if (binary && status == 415) rejectedProtobuf = true;
+            if (status / 100 == 2) {
+                var accepted = connection.getHeaderField("Accept-Post");
+                acceptsProtobuf = accepted != null && java.util.Arrays.stream(accepted.split(","))
+                        .anyMatch(type -> "application/protobuf".equalsIgnoreCase(type.trim()));
+            }
+            return status;
         } finally {
             connection.disconnect();
         }

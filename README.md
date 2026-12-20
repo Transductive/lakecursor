@@ -64,7 +64,9 @@ Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table fo
 The archive also includes Javadocs, the wire contract and example reports.
 The current `0.1.0-SNAPSHOT` builds from source.
 
-Pass a host such as `lakewatch` to use Protobuf over gRPC on port 50051. Use `grpc://host:port` for a custom port or `grpcs://metrics.example.org` for TLS on port 443. An explicit HTTP(S) URL such as `https://metrics.example.org/lakewatch/` selects JSON and preserves the gateway path.
+The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
+
+For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
 The server limits each report to 1 MiB by default. Set `LAKEWATCH_MAX_REPORT_BYTES` to adjust this independently of the storage budget.
 
 ### Iceberg on Apache Flink
@@ -125,7 +127,7 @@ in instants even when byte counts are unknown.
 | [Spark](spark/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
 | [Hudi on Spark](hudi-spark/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
 | [Hudi on Flink](hudi-flink/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
-| [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON and gRPC, retries, optional engine-specific details |
+| [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON, HTTP Protobuf and optional gRPC, retries, optional engine-specific details |
 | [Storage](docs/storage.md) | Arrow, PostgreSQL and SQLite, seven days and 50 MB by default |
 | [OpenTelemetry](docs/observability.md) | Processing lag, optional checkpoint lag and observed work |
 | [Deployment](deploy/README.md) | Basic Auth, reverse proxies and an optional Java forward proxy |

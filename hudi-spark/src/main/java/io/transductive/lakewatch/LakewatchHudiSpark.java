@@ -39,7 +39,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
     /**
      * Driver-side query selection and reporting settings.
      * Configure authentication and an optional forward proxy in the driver environment.
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param queryName unique name passed to the streaming writer
      * @param basePath Hudi table root passed to the streaming reader, never sent to Lakewatch
      * @param dataset stable Lakewatch label, shared with other readers of this table
@@ -49,7 +49,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
                          boolean reportCheckpoints) {
         /**
          * Creates a validated configuration.
-         * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+         * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
          * @param queryName streaming writer name
          * @param basePath Hudi table root
          * @param dataset shared table label
@@ -67,7 +67,7 @@ public final class LakewatchHudiSpark extends StreamingQueryListener implements 
     /**
      * Registers a processing-only listener for a Hudi table version 8 or later.
      * @param spark session that owns the query
-     * @param endpoint gRPC host (default port 50051), grpcs:// for TLS, or an explicit HTTP(S) JSON URL
+     * @param endpoint HTTP(S) base URL, host (HTTP port 7878), or grpc(s):// with the optional gRPC JAR
      * @param queryName stable name of the streaming query
      * @param basePath same table root used by the Hudi source
      * @param dataset stable public label shared with other readers
