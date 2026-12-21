@@ -25,19 +25,11 @@ final class HudiSparkReports {
     private String processed;
     private String head;
 
-    static String offset(String raw) throws IOException {
-        if (raw == null) return null;
-        var json = JSON.readTree(raw);
-        String value = json.path("offsetCommitTime").textValue();
-        return value != null && value.matches("[0-9]{17}") && !"00000000000000000".equals(value)
-                ? value : null;
-    }
-
-    void advance(HudiTimeline timeline, String end, long time, Map<String, Object> metrics) throws IOException {
+    boolean advance(HudiTimeline timeline, String end, long time, Map<String, Object> metrics) throws IOException {
         // A mismatched table or an archived offset provides no current proof of the reader position.
-        if (!timeline.completions().contains(end)) return;
+        if (!timeline.completions().contains(end)) return false;
         String through = timeline.through(end);
-        if (through == null) return;
+        if (through == null) return false;
 
         long observedAt = System.currentTimeMillis();
         var window = timeline.revisions().descendingSet().stream().limit(100).sorted().toList();
@@ -47,11 +39,12 @@ final class HudiSparkReports {
             if (seen.contains(revision) && (!newest || revision.equals(head))) continue;
             observe(timeline, revision, newest, observedAt);
         }
-        if (through.equals(processed)) return;
+        if (through.equals(processed)) return true;
         metrics.put("revision", through);
         send("consumer.processed", time, Map.of("revision", through, "spark_batch", metrics));
         if (config.reportCheckpoints()) send("consumer.checkpoint", time, Map.of("revision", through));
         processed = through;
+        return true;
     }
 
     private void observe(HudiTimeline timeline, String revision, boolean newest, long time) throws IOException {
