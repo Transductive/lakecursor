@@ -53,6 +53,11 @@ fn docker(args: &[&str]) -> Command {
     cmd.args(args);
     cmd
 }
+fn source_compose(args: &[&str]) -> Command {
+    let mut cmd = docker(&["compose", "-f", "compose.tools.yaml"]);
+    cmd.args(args);
+    cmd
+}
 struct Container(String);
 impl Container {
     fn start(args: &[&str]) -> Result<Self> {
@@ -98,16 +103,7 @@ fn main() -> Result<()> {
         "sdk" => {
             let version = release::version()?;
             fs::create_dir_all("dist")?;
-            docker(&[
-                "compose",
-                "-f",
-                "compose.tools.yaml",
-                "run",
-                "--build",
-                "--rm",
-                "sdk",
-            ])
-            .run()?;
+            source_compose(&["run", "--build", "--rm", "sdk"]).run()?;
             release::sdk(&version).map(|_| ())
         }
         "sdk:verify" => release::sdk(&release::version()?).map(|_| ()),

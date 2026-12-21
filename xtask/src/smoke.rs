@@ -1,4 +1,4 @@
-use crate::{Container, Run, docker, wait_ready};
+use crate::{Container, Run, docker, source_compose, wait_ready};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{env, fs, process::Command, time::Instant};
@@ -99,9 +99,8 @@ pub fn ci_rust() -> Result<()> {
 pub fn mixed() -> Result<()> {
     // Keep Lakewatch running so the final reader positions remain inspectable.
     // Let both jobs finish their assertions, even if one exits a little earlier.
-    docker(&["compose", "up", "--build", "--wait", "lakewatch", "rustfs"]).run()?;
-    let result = docker(&[
-        "compose",
+    source_compose(&["up", "--build", "--wait", "lakewatch", "rustfs"]).run()?;
+    let result = source_compose(&[
         "up",
         "--build",
         "--no-deps",
@@ -110,11 +109,11 @@ pub fn mixed() -> Result<()> {
         "spark",
     ])
     .run();
-    let cleanup = docker(&["compose", "stop", "rustfs"]).run();
+    let cleanup = source_compose(&["stop", "rustfs"]).run();
     result?;
     cleanup?;
     for engine in ["flink", "spark"] {
-        let id = docker(&["compose", "ps", "-aq", engine]).read()?;
+        let id = source_compose(&["ps", "-aq", engine]).read()?;
         let status = docker(&[
             "inspect",
             "-f",
@@ -132,14 +131,7 @@ pub fn mixed() -> Result<()> {
 
 pub fn flink(mode: &str, args: &[String]) -> Result<()> {
     let first = args.first().map(String::as_str);
-    let mut job = docker(&[
-        "compose",
-        "-f",
-        "compose.tools.yaml",
-        "run",
-        "--rm",
-        "flink-smoke",
-    ]);
+    let mut job = source_compose(&["run", "--rm", "flink-smoke"]);
     job.env("LAKEWATCH_FLINK_MODE", mode);
     if mode == "catchup" {
         ensure!(

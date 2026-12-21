@@ -1,6 +1,5 @@
-# The default stack runs the Rust server alone. Enable the smoke profile for live readers.
+# Standalone distribution. Use "docker compose --profile smoke up" for live readers.
 x-pipeline: &pipeline
-  pull_policy: never
   profiles: [smoke]
   depends_on:
     lakewatch: {condition: service_started}
@@ -25,13 +24,7 @@ x-pipeline: &pipeline
 
 services:
   lakewatch:
-    build:
-      context: .
-      labels: &image_labels
-        org.opencontainers.image.revision: ${GITHUB_SHA:-local}
-        org.opencontainers.image.version: ${GITHUB_SHA:-local}
-    pull_policy: never
-    image: lakewatch:local
+    image: ghcr.io/transductive/lakewatch:sha-5dc0d622d444cabbad147da939872dd988157c7e
     ports:
       - "127.0.0.1:${LAKEWATCH_HTTP_PORT:-7878}:7878"
       - "127.0.0.1:${LAKEWATCH_GRPC_PORT:-50051}:50051"
@@ -54,21 +47,11 @@ services:
 
   flink:
     <<: *pipeline
-    image: lakewatch-flink-1.20.6:local
-    build:
-      context: .
-      dockerfile: Dockerfile.pipeline
-      args: {ENGINE: flink}
-      labels: *image_labels
+    image: ghcr.io/transductive/lakewatch-flink-1.20.6:sha-5dc0d622d444cabbad147da939872dd988157c7e
 
   spark:
     <<: *pipeline
-    image: lakewatch-spark-3.5.7:local
-    build:
-      context: .
-      dockerfile: Dockerfile.pipeline
-      args: {ENGINE: spark}
-      labels: *image_labels
+    image: ghcr.io/transductive/lakewatch-spark-3.5.7:sha-5dc0d622d444cabbad147da939872dd988157c7e
 
   rustfs:
     profiles: [smoke]

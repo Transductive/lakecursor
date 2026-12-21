@@ -43,7 +43,7 @@ secrets:
 
 Supply the host path to Compose. The service UID 10001 must be able to read the mounted file. For environment-only deployments, omit this override and inject the username and password through your deployment environment. Compose forwards those variables to the server, demo and smoke profiles.
 
-Run `docker compose up -d --build lakewatch` then open the dashboard. A browser prompts once for the credential. Probe with `curl --user lakewatch https://metrics.example.org/lakewatch/healthz` to enter the password interactively. Missing credentials return 401 with a Basic challenge. With gRPC, send lowercase `authorization` metadata on each request. Invalid credentials return UNAUTHENTICATED.
+Run `docker compose up -d lakewatch` then open the dashboard. A browser prompts once for the credential. Probe with `curl --user lakewatch https://metrics.example.org/lakewatch/healthz` to enter the password interactively. Missing credentials return 401 with a Basic challenge. With gRPC, send lowercase `authorization` metadata on each request. Invalid credentials return UNAUTHENTICATED.
 
 ## Reverse proxy
 
@@ -73,4 +73,4 @@ Use `mise run build:images` to build the server and two versioned pipeline image
 
 Run `mise run sdk` from the checkout to test and build all four Java 17 readers. Run `mise run sdk:verify` to check the archive, then extract `dist/lakewatch-sdk-v1.tar.gz` into an empty directory. Include the JAR for your engine. The archive includes the schema, test vectors and setup guides. Spark, Flink and Iceberg runtimes are supplied by the application.
 
-Build the server with `docker compose build lakewatch`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.
+Use `docker compose pull lakewatch` to fetch the published server. Build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.

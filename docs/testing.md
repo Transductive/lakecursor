@@ -18,18 +18,27 @@ mise run stop
 
 ## Five readers on one Iceberg table
 
-Run `mise run smoke:mixed`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` dataset and choose **Go live**.
+With only Docker Compose installed, run these commands in an empty directory.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakewatch/main/compose.yaml
+docker compose --profile smoke up
+```
+
+Compose downloads the images automatically. You can also run `docker compose --profile smoke pull` first. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` dataset and choose **Go live**.
 
 | Container | Role |
 | --- | --- |
-| `lakewatch:local` | Rust service and UI. Only receives metadata over the Compose network. |
-| `lakewatch-flink-1.20.6:local` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
-| `lakewatch-spark-3.5.7:local` | Runs two streaming queries on the same table and checks their output. |
+| `lakewatch` | Rust service and UI. Only receives metadata over the Compose network. |
+| `lakewatch-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `lakewatch-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
 | RustFS | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 
 Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. Lakewatch has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
 
-The task checks both exit codes, stops RustFS and leaves Lakewatch running. For Docker alone, run `docker compose --profile smoke up --build` and keep it attached to watch the logs. Ctrl+C stops the whole stack, including the in-memory dashboard. To run just the service, use `docker compose up -d --build lakewatch`.
+Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. Lakewatch and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakewatch`.
+
+From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakewatch running. The Docker-only source build is `docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.

@@ -1,10 +1,25 @@
 # Your first reader
 
-Start with the simulator for a quick tour, or run real Spark and Flink jobs on a disposable Iceberg table. From a checkout of Lakewatch, run the commands below in the repository root. The localhost examples assume default paths and authentication disabled.
+## Run with Docker Compose
 
-## Run locally
+In an empty directory, download [compose.yaml](../compose.yaml) and start the smoke profile.
 
-With Docker Compose, a Rust toolchain with a linker and mise installed, review the checkout's `mise.toml` and run
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakewatch/main/compose.yaml
+docker compose --profile smoke up
+```
+
+Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select `smoke.mixed_*` and choose **Go live**. The two pipelines finish automatically. The server keeps their positions in memory while it runs. Press Ctrl+C, then run `docker compose --profile smoke down` to remove the containers.
+
+For an empty service, run `docker compose up -d lakewatch`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
+
+```sh
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:latest --demo
+```
+
+## Build from a checkout
+
+The remaining examples use the repository root. With Docker Compose, a Rust toolchain with a linker and mise installed, review the checkout's `mise.toml` and run
 
 ```sh
 mise trust
@@ -24,7 +39,7 @@ docker compose -f compose.tools.yaml --profile demo up -d --build
 | Lakewatch | [127.0.0.1:7878](http://127.0.0.1:7878/) | 127.0.0.1:50051 | Arrow + DataFusion by default |
 | Demo | [127.0.0.1:7879](http://127.0.0.1:7879/) | 127.0.0.1:50052 | Isolated Arrow + DataFusion |
 
-Use `docker compose up -d --build` to start only Lakewatch. Stop both with `docker compose -f compose.tools.yaml --profile demo down`.
+Use `mise run up` to build and start only Lakewatch. Stop both with `docker compose -f compose.tools.yaml --profile demo down`.
 
 **Memory storage is volatile.** With `LAKEWATCH_DATABASE_URL=memory`, reports, reader positions, totals and retry IDs reset when the process exits. Set a PostgreSQL URL for durability. Switching backends leaves existing databases untouched and starts a separate history.
 

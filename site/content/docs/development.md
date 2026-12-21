@@ -38,6 +38,12 @@ mise run smoke:hudi-flink
 
 The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside `flink`, `spark`, `hudi-flink` or `hudi-spark` for unit tests and the corresponding Javadoc JAR.
 
+## Publish containers
+
+Maintainers can run [Publish container images](https://github.com/Transductive/lakewatch/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes `latest` and `sha-<full commit SHA>` for each image on GHCR.
+
+Update the three commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+
 ## Check the website
 
 ```sh
