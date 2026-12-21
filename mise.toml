@@ -22,6 +22,14 @@ run = "docker compose build lakewatch"
 description = "Build the Rust service and both standalone JVM pipelines"
 run = "docker compose --profile smoke build lakewatch flink spark"
 
+[tasks."images:stage"]
+description = "CI only, upload smoke-tested images for this architecture"
+run = "cargo xtask images:stage"
+
+[tasks."images:publish"]
+description = "CI only, publish multi-platform manifests on GHCR"
+run = "cargo xtask images:publish"
+
 [tasks.test]
 description = "Run Clippy and Rust tests in Docker"
 run = "docker build --target test ."

@@ -14,6 +14,66 @@ const IMAGE: &str = "dist/lakewatch-linux-amd64.tar.gz";
 const SUMS: &str = "dist/SHA256SUMS";
 const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
 
+fn image_names() -> Result<Vec<String>> {
+    let mut names = vec!["lakewatch".to_owned()];
+    for engine in ["flink", "spark"] {
+        let pom = fs::read_to_string(format!("{engine}/pom.xml"))?;
+        let doc = roxmltree::Document::parse(&pom)?;
+        let property = format!("{engine}.version");
+        let version = doc
+            .descendants()
+            .find(|n| n.has_tag_name(property.as_str()))
+            .and_then(|n| n.text())
+            .context("Missing engine version")?;
+        names.push(format!("lakewatch-{engine}-{version}"));
+    }
+    Ok(names)
+}
+
+// The workflow publishes manifest lists only after both native smoke jobs succeed.
+pub fn images(publish: bool) -> Result<()> {
+    ensure!(
+        env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakewatch")
+            && env::var("GITHUB_REF").as_deref() == Ok("refs/heads/main"),
+        "Run the image workflow on Transductive/lakewatch main"
+    );
+    let sha = env::var("GITHUB_SHA")?;
+    ensure!(
+        Command::new("git").args(["rev-parse", "HEAD"]).read()? == sha,
+        "Unexpected checkout"
+    );
+    for name in image_names()? {
+        let repo = format!("ghcr.io/transductive/{name}");
+        let revision = format!("{repo}:sha-{sha}");
+        if publish {
+            docker(&[
+                "buildx",
+                "imagetools",
+                "create",
+                "--tag",
+                &revision,
+                "--tag",
+                &format!("{repo}:latest"),
+                &format!("{revision}-amd64"),
+                &format!("{revision}-arm64"),
+            ])
+            .run()?;
+        } else {
+            let local = format!("{name}:local");
+            let arch =
+                docker(&["image", "inspect", "--format", "{{.Architecture}}", &local]).read()?;
+            ensure!(
+                matches!(arch.as_str(), "amd64" | "arm64"),
+                "Unexpected platform"
+            );
+            let tag = format!("{revision}-{arch}");
+            docker(&["tag", &local, &tag]).run()?;
+            docker(&["push", "--platform", &format!("linux/{arch}"), &tag]).run()?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn pipeline_names_match_engine_versions() {
     let compose = include_str!("../../compose.yaml");

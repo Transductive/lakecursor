@@ -93,6 +93,8 @@ fn main() -> Result<()> {
         "release:check" => release::version().map(|_| ()),
         "release:bundle" => release::bundle(),
         "release:publish" => release::publish(),
+        "images:stage" => release::images(false),
+        "images:publish" => release::images(true),
         "sdk" => {
             let version = release::version()?;
             fs::create_dir_all("dist")?;

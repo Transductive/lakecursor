@@ -25,7 +25,11 @@ x-pipeline: &pipeline
 
 services:
   lakewatch:
-    build: .
+    build:
+      context: .
+      labels: &image_labels
+        org.opencontainers.image.revision: ${GITHUB_SHA:-local}
+        org.opencontainers.image.version: ${GITHUB_SHA:-local}
     pull_policy: never
     image: lakewatch:local
     ports:
@@ -55,6 +59,7 @@ services:
       context: .
       dockerfile: Dockerfile.pipeline
       args: {ENGINE: flink}
+      labels: *image_labels
 
   spark:
     <<: *pipeline
@@ -63,6 +68,7 @@ services:
       context: .
       dockerfile: Dockerfile.pipeline
       args: {ENGINE: spark}
+      labels: *image_labels
 
   rustfs:
     profiles: [smoke]
