@@ -204,10 +204,6 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
             }),
         )
         .route(
-            "/lakewatch.proto",
-            get(async || include_str!("../proto/lakecursor.proto")),
-        )
-        .route(
             "/lakecursor.proto",
             get(async || include_str!("../proto/lakecursor.proto")),
         )

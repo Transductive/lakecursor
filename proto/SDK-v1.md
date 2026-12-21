@@ -10,7 +10,7 @@ Use one transport per attempt. The [schema](lakecursor.proto) defines field numb
 | --- | --- | --- |
 | HTTP | POST `<base>/api/v1/events`, UTF-8 JSON object, `Content-Type: application/json` | 200 with `{"event_id":"...","duplicate":false}` |
 | HTTP | POST `<base>/api/v1/events`, binary Event, `Content-Type: application/protobuf` | 200 with the same JSON receipt |
-| gRPC | Unary `/lakewatch.v1.Ingestion/Report` with binary Event | OK with Receipt |
+| gRPC | Unary `/lakecursor.v1.Ingestion/Report` with binary Event | OK with Receipt |
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
@@ -42,7 +42,7 @@ With Basic Auth, send `Authorization: Basic <base64(UTF-8(user + ":" + password)
 
 For observations include `parent` when known, `root:true` for a confirmed origin or neither when uncertain. Use `committed_at_ms` for the actual commit time. Optional `revision_type` describes the node. Optional `records`, `bytes` and `files` are nonnegative additions. Operation is append, replace, overwrite or delete. A replace counts as a revision with zero logical additions. A delete or overwrite makes outstanding data counts unknown. Unknown ancestry cannot establish a distance. Explicit expiration preserves observed lineage and warns affected checkpoint readers.
 
-Processing lag uses the last completed position. A legacy checkpoint-only client can supply that position until the first explicit completion. Optional `processed_bytes`, `processed_records` and `duration_ms` are nonnegative interval deltas. Report them once per interval. A checkpoint can carry them for a checkpoint-only reader. Do not generate synthetic checkpoints. If a batch finishes A and begins B, send completion for A followed by progress for B.
+Processing lag uses the last completed position. A checkpoint-only client can supply that position until the first explicit completion. Optional `processed_bytes`, `processed_records` and `duration_ms` are nonnegative interval deltas. Report them once per interval. A checkpoint can carry them for a checkpoint-only reader. Do not generate synthetic checkpoints. If a batch finishes A and begins B, send completion for A followed by progress for B.
 
 ## Engine extensions
 
@@ -62,6 +62,6 @@ Set `engine` consistently. Attach at most one extension to progress or processin
 | 507 | RESOURCE_EXHAUSTED | Review the storage budget |
 | 503 | UNAVAILABLE | Back off and retry within a bounded retry window |
 
-Readers should tolerate unknown response fields. Existing field numbers and meanings stay stable in v1. New features use additive optional fields. Breaking changes require a new package and HTTP version. Legacy heartbeat and revision.committed messages remain accepted for old clients. New readers use the six types above.
+Readers should tolerate unknown response fields. Existing field numbers and meanings stay stable in v1. New features use additive optional fields. Breaking changes require a new package and HTTP version.
 
 In the conformance example, after line four the rollup has 512 bytes of processing lag and no checkpoint. At the end its processing lag is zero, its checkpoint is expired with 512 bytes of known historical lag, and audit has one active Flink split. Retrying each vector immediately through either transport must produce a duplicate receipt.

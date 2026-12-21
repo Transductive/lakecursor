@@ -8,7 +8,7 @@ For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `
 
 ## One event model
 
-POST one JSON object (`application/json`) or one serialized [Protobuf Event](../proto/lakecursor.proto) (`application/protobuf`) to `/api/v1/events`. Send the raw message without gRPC framing. Both return a JSON receipt with `event_id` and `duplicate`. The optional gRPC method `lakewatch.v1.Ingestion/Report` returns a Protobuf receipt.
+POST one JSON object (`application/json`) or one serialized [Protobuf Event](../proto/lakecursor.proto) (`application/protobuf`) to `/api/v1/events`. Send the raw message without gRPC framing. Both return a JSON receipt with `event_id` and `duplicate`. The optional gRPC method `lakecursor.v1.Ingestion/Report` returns a Protobuf receipt.
 
 All three paths use the same generated Rust `Event` and the same validation, deduplication and projection code. The JSON field `type` maps to `kind`. A `consumer.processed` event advances the processing pointer. A `consumer.checkpoint` event records a separate durable position. Lakecursor computes lag from the retained ancestry and returns unknown when the necessary links are missing.
 
@@ -27,7 +27,7 @@ For a Hudi table, use `format: "Hudi"`, `revision_type: "instant"` on observatio
 | `consumer.checkpoint` | `consumer`, `revision` | Record the position covered by a completed checkpoint, when available |
 | `consumer.progress` | `consumer`, `current` | Report processing and optional `next` without advancing either completed position |
 
-Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the snapshot commit time. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient. Legacy `revision.committed` and `heartbeat` messages remain accepted for compatibility.
+Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the snapshot commit time. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient.
 
 
 - Include optional `instance` and `engine` on consumer reports. Keep the instance stable across its reports. Omit the instance to represent a group-level position.

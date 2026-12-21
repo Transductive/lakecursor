@@ -3,7 +3,7 @@
 use super::{Backend, Error, History, Pending, Usage};
 use crate::{
     disk,
-    model::{HEARTBEAT, Model},
+    model::Model,
     protocol::{Event, Receipt},
     retention::{DAY, Evicted, Filter, Plan, Policy},
 };
@@ -359,13 +359,11 @@ impl Backend for Memory {
                 continue;
             }
             let event = r.decode()?;
-            if event.kind != HEARTBEAT && event.producer.is_empty() {
-                if page.reports.len() == 100 {
-                    page.cursor = Some(cursor);
-                    break;
-                }
-                page.reports.push((r.received, event));
+            if page.reports.len() == 100 {
+                page.cursor = Some(cursor);
+                break;
             }
+            page.reports.push((r.received, event));
             cursor = r.seq;
         }
         Ok(page)

@@ -51,7 +51,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The PostgreSQL tests use three separate empty disposable databases. Set `LAKECURSOR_TEST_POSTGRES`, `LAKECURSOR_TEST_CAP_POSTGRES` and `LAKECURSOR_TEST_UI_POSTGRES` to those URLs, then run `cargo test --locked -- --include-ignored`. The tests exercise migrations and deletion. Use only temporary databases.
+The PostgreSQL tests use three separate empty disposable databases. Set `LAKECURSOR_TEST_POSTGRES`, `LAKECURSOR_TEST_CAP_POSTGRES` and `LAKECURSOR_TEST_UI_POSTGRES` to those URLs, then run `cargo test --locked -- --include-ignored`. The tests exercise storage limits, selective deletion and restart recovery. Use only temporary databases.
 
 ## Check the clients
 

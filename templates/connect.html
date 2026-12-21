@@ -4,7 +4,7 @@
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
 <h3>HTTP · POST · JSON or Protobuf</h3><code id="endpoint">/api/v1/events</code>
 <p>Java readers use HTTP by default. Send JSON or a binary <code>Event</code> with <code>Content-Type: application/protobuf</code>.</p>
-<h3>Optional gRPC · port {{ grpc }}</h3><code>lakewatch.v1.Ingestion/Report</code>
+<h3>Optional gRPC · port {{ grpc }}</h3><code>lakecursor.v1.Ingestion/Report</code>
 <p>For gRPC, add the Lakecursor gRPC JAR and use <code>grpc://</code> or <code>grpcs://</code> for TLS.</p>
 <label class="select sample-format"><select id="sample-format" aria-label="Example table format"><option>Iceberg</option><option>Hudi</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <div class="sample"><strong id="sample-kind">Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>

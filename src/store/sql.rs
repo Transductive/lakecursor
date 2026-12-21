@@ -167,28 +167,20 @@ impl Backend for Sql {
         } else {
             "seq < $1 ORDER BY seq DESC"
         };
-        let mut cursor = start.unwrap_or(if oldest { 0 } else { i64::MAX });
-        loop {
-            let rows = sqlx::query(&format!("{} WHERE {order} LIMIT 101", archive::SELECT))
-                .bind(cursor)
-                .fetch_all(&mut *db)
-                .await?;
-            let more = rows.len() == 101;
-            for report in archive::read(db, rows).await? {
-                let event = report.event;
-                if event.kind != crate::model::HEARTBEAT && event.producer.is_empty() {
-                    if page.reports.len() == 100 {
-                        page.cursor = Some(cursor);
-                        return Ok(page);
-                    }
-                    page.reports.push((report.received, event));
-                }
-                cursor = report.seq;
+        let cursor = start.unwrap_or(if oldest { 0 } else { i64::MAX });
+        let mut rows = sqlx::query(&format!("{} WHERE {order} LIMIT 101", archive::SELECT))
+            .bind(cursor)
+            .fetch_all(&mut *db)
+            .await?;
+        let more = rows.len() > 100;
+        rows.truncate(100);
+        for report in archive::read(db, rows).await? {
+            if more {
+                page.cursor = Some(report.seq);
             }
-            if !more {
-                return Ok(page);
-            }
+            page.reports.push((report.received, report.event));
         }
+        Ok(page)
     }
 
     // Most PostgreSQL reports need one round trip. The server returns allocation

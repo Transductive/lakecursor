@@ -24,13 +24,6 @@ class ReportTransportTest {
         }
     }
 
-    @Test void existingDriverCredentialsStillApplyAfterJarUpgrade() throws Exception {
-        var legacy = ReportSettings.read(Map.of("LAKEWATCH_BASIC_USER", "user", "LAKEWATCH_BASIC_PASSWORD", "pass",
-                "LAKEWATCH_PROXY_URL", "http://proxy:8080", "LAKEWATCH_MAX_REPORT_BYTES", "1024"));
-        assertEquals(ReportSettings.read(Map.of("LAKECURSOR_BASIC_USER", "user", "LAKECURSOR_BASIC_PASSWORD", "pass",
-                "LAKECURSOR_PROXY_URL", "http://proxy:8080", "LAKECURSOR_MAX_REPORT_BYTES", "1024")), legacy);
-    }
-
     @Test void optInClientLimitUsesPositiveByteCounts() throws Exception {
         assertEquals(1024L, ReportSettings.read(Map.of("LAKECURSOR_MAX_REPORT_BYTES", "1024")).maxReportBytes());
         for (String invalid : List.of("0", "-1", "1MB", "4294967296")) {

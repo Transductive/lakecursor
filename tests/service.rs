@@ -135,9 +135,9 @@ fn event(id: &str, kind: &str, rev: &str) -> Event {
 }
 fn commit(id: &str, rev: &str, parent: &str) -> Event {
     Event {
-        producer: "writer".into(),
+        observed_head: true,
         parent: parent.into(),
-        ..event(id, "revision.committed", rev)
+        ..event(id, "revision.observed", rev)
     }
 }
 fn checkpoint(id: &str, rev: &str) -> Event {
@@ -150,7 +150,7 @@ fn checkpoint(id: &str, rev: &str) -> Event {
 #[tokio::test]
 async fn http_and_grpc_share_the_same_durable_position() {
     let store = memory().await;
-    let e = json!({"event_id":"a","type":"revision.committed","dataset":"sales.orders","producer":"writer","revision":"7","parent":"9822442444111234873","records":55});
+    let e = json!({"event_id":"a","type":"revision.observed","dataset":"sales.orders","observed_head":true,"revision":"7","parent":"9822442444111234873","records":55});
     assert!(post(&store, &e, 200).await.contains("\"duplicate\":false"));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -240,8 +240,8 @@ async fn rejects_bad_reports_and_cycles() {
         },
         checkpoint("1", ""),
         Event {
-            producer: "also".into(),
-            ..checkpoint("1", "b")
+            instance: "worker-1".into(),
+            ..event("1", "revision.observed", "b")
         },
     ] {
         assert!(matches!(s.report(bad).await, Err(Error::Invalid(_))));
@@ -290,17 +290,19 @@ async fn backfill_and_branch_reset_preserve_lineage() {
 }
 
 #[tokio::test]
-async fn out_of_order_and_heartbeat_do_not_move_the_checkpoint() {
+async fn out_of_order_and_progress_do_not_move_the_checkpoint() {
     let s = memory().await;
     let now = Utc::now().timestamp_millis();
     s.report(Event {
         timestamp_ms: Some(now - 490000),
+        committed_at_ms: Some(now - 490000),
         ..commit("a", "head", "base")
     })
     .await
     .unwrap();
     s.report(Event {
         timestamp_ms: Some(now - 500000),
+        committed_at_ms: Some(now - 500000),
         ..commit("b", "base", "")
     })
     .await
@@ -314,7 +316,8 @@ async fn out_of_order_and_heartbeat_do_not_move_the_checkpoint() {
     assert_eq!(overview(&s).await["consumers"][0]["status"], "Stale");
     s.report(Event {
         consumer: "reader".into(),
-        ..event("d", "heartbeat", "")
+        current: "head".into(),
+        ..event("d", "consumer.progress", "")
     })
     .await
     .unwrap();
@@ -359,43 +362,12 @@ async fn renders_empty_and_escaped_pages() {
         "/?range=15",
         "/?page=consumers",
         "/?page=datasets",
-        "/?page=producers",
         "/?page=activity",
     ] {
         let html = get(&s, url).await;
         assert!(html.contains("Lakecursor"));
         assert!(!html.contains(hostile));
     }
-}
-
-#[tokio::test]
-async fn conflicting_prefixes_leave_both_stores_alone() {
-    use sqlx::{AnyConnection, Connection};
-    let dir = tempfile::tempdir().unwrap();
-    let url = format!("sqlite://{}/both.db?mode=rwc", dir.path().display());
-    sqlx::any::install_default_drivers();
-    let mut db = AnyConnection::connect(&url).await.unwrap();
-    for prefix in ["lakewatch", "lakecursor"] {
-        sqlx::query(&format!(
-            "CREATE TABLE {prefix}_events(seq INTEGER PRIMARY KEY)"
-        ))
-        .execute(&mut db)
-        .await
-        .unwrap();
-    }
-    db.close().await.unwrap();
-    let Err(e) = Store::open(&url).await else {
-        panic!("ambiguous store accepted")
-    };
-    assert!(e.to_string().contains("Both Lakewatch and Lakecursor"));
-    let mut db = AnyConnection::connect(&url).await.unwrap();
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('lakewatch_events','lakecursor_events')",
-    )
-    .fetch_one(&mut db)
-    .await
-    .unwrap();
-    assert_eq!(count, 2);
 }
 
 async fn restart(url: &str) {
@@ -574,13 +546,15 @@ async fn lineage_tracks_verified_edges_tags_and_pointer_changes_only() {
     assert_eq!(reader["checkpoint"], "base");
     assert_eq!(reader["current"], "843");
     assert_eq!(reader["next"], "pending");
-    for name in ["reader", "only-heartbeats"] {
-        s.report(Event {
-            consumer: name.into(),
-            ..event(name, "heartbeat", "")
-        })
-        .await
-        .unwrap();
+    for kind in ["heartbeat", "revision.committed"] {
+        let unsupported = Event {
+            consumer: "reader".into(),
+            ..event(kind, kind, "")
+        };
+        assert!(matches!(
+            s.report(unsupported).await,
+            Err(Error::Invalid(_))
+        ));
     }
     let after = lineage(&s).await;
     assert_eq!(after["consumers"], before["consumers"]);
@@ -905,52 +879,29 @@ async fn metrics_arrive_over_otlp_grpc() {
 
 async fn pressure(url: &str) {
     use lakecursor::retention::Policy;
-    use sqlx::{AnyConnection, Connection};
-    // Start from the previous release's schema with an already saved projection
-    // and one report newer than its watermark.
-    sqlx::any::install_default_drivers();
-    let mut db = AnyConnection::connect(url).await.unwrap();
-    sqlx::query("CREATE TABLE lakewatch_events(seq BIGINT PRIMARY KEY,event_id TEXT UNIQUE NOT NULL,received BIGINT NOT NULL,payload TEXT NOT NULL)").execute(&mut db).await.unwrap();
-    sqlx::query("CREATE TABLE lakewatch_state(id INTEGER PRIMARY KEY,watermark BIGINT NOT NULL,payload TEXT NOT NULL)").execute(&mut db).await.unwrap();
-    let t = Utc::now().timestamp_millis() - 3600000;
-    let mut head = Event {
+    let head = Event {
         observed_head: true,
         bytes: Some(142),
         parent: "start".into(),
         ..event("first", "revision.observed", "head")
     };
-    head.normalize(t).unwrap();
-    let mut model = lakecursor::model::Model::default();
-    model.apply(head, t);
-    sqlx::query("INSERT INTO lakewatch_state VALUES (1,1,$1)")
-        .bind(serde_json::to_string(&model).unwrap())
-        .execute(&mut db)
-        .await
-        .unwrap();
-    let mut quiet = Event {
+    let quiet = Event {
         processed_bytes: Some(24),
         ..checkpoint("second", "start")
     };
-    quiet.normalize(t).unwrap();
-    sqlx::query("INSERT INTO lakewatch_events VALUES(2,'second',$1,$2)")
-        .bind(t)
-        .bind(serde_json::to_string(&quiet).unwrap())
-        .execute(&mut db)
-        .await
-        .unwrap();
-    db.close().await.unwrap();
-
     let rules = || {
         let mut p = Policy::new(7, "{}").unwrap();
         p.budget_mb = 1;
         p
     };
     let store = Store::open_with_policy(url, rules()).await.unwrap();
+    store.report(head).await.unwrap();
+    store.report(quiet.clone()).await.unwrap();
     assert!(store.report(quiet).await.unwrap().duplicate);
     let stats = |s: Store| async move {
         serde_json::from_str::<Value>(&get(&s, "/api/v1/storage").await).unwrap()
     };
-    assert_eq!(stats(store.clone()).await["oldest_ms"], t);
+    let t = stats(store.clone()).await["oldest_ms"].as_i64().unwrap();
     let preview = storage_post(
         &store,
         "preview",
@@ -981,7 +932,7 @@ async fn pressure(url: &str) {
     assert!(info["rolled_reports"].as_u64().unwrap() > 0);
     assert_eq!(
         info["reports"].as_u64().unwrap() + info["rolled_reports"].as_u64().unwrap(),
-        1601
+        1602
     );
     assert!(info["oldest_ms"].as_i64().unwrap() > t);
     assert_eq!(info["oldest_ms"], info["tables"][0]["oldest_ms"]);
@@ -989,18 +940,6 @@ async fn pressure(url: &str) {
     storage_post(&store, "clear", preview["token"].clone(), 409).await;
     drop(store);
     tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-    // Recreate the released five-table layout after retention has packed state and history.
-    // Both PostgreSQL and SQLite must restore the same pointer and retry IDs.
-    let mut db = AnyConnection::connect(url).await.unwrap();
-    for suffix in ["datasets", "events", "state", "payloads", "hot"] {
-        sqlx::query(&format!(
-            "ALTER TABLE lakecursor_{suffix} RENAME TO lakewatch_{suffix}"
-        ))
-        .execute(&mut db)
-        .await
-        .unwrap();
-    }
-    db.close().await.unwrap();
     let store = Store::open_with_policy(url, rules()).await.unwrap();
     assert!(store.report(progress(1599)).await.unwrap().duplicate);
     let rows = overview(&store).await;
@@ -1027,7 +966,7 @@ async fn pressure(url: &str) {
     }
 }
 #[tokio::test]
-async fn sqlite_migration_and_rollover() {
+async fn sqlite_rollover_and_restart() {
     let dir = tempfile::tempdir().unwrap();
     pressure(&format!(
         "sqlite://{}/cap.db?mode=rwc",
@@ -1038,7 +977,7 @@ async fn sqlite_migration_and_rollover() {
 
 #[tokio::test]
 #[ignore = "requires an empty disposable PostgreSQL database"]
-async fn postgres_migration_and_rollover() {
+async fn postgres_rollover_and_restart() {
     if let Ok(url) = std::env::var("LAKECURSOR_TEST_CAP_POSTGRES") {
         assert!(url.starts_with("postgres"));
         pressure(&url).await;
@@ -1065,13 +1004,9 @@ async fn activity_browses_the_retained_log_beyond_the_recent_window() {
 }
 
 #[tokio::test]
-async fn protobuf_migration_and_selective_cleanup_across_batches() {
-    use prost::Message;
-    use sqlx::{AnyConnection, Connection};
-
+async fn selective_cleanup_across_batches() {
     let dir = tempfile::tempdir().unwrap();
-    let url = format!("sqlite://{}/old.db?mode=rwc", dir.path().display());
-    let now = Utc::now().timestamp_millis();
+    let url = format!("sqlite://{}/history.db?mode=rwc", dir.path().display());
     let receipt = |n: i64| Event {
         dataset: if n % 2 == 0 {
             "sales.orders"
@@ -1082,30 +1017,10 @@ async fn protobuf_migration_and_selective_cleanup_across_batches() {
         processed_bytes: Some(10),
         ..checkpoint(&format!("receipt-{n}"), &format!("snap-{n:03}"))
     };
-    sqlx::any::install_default_drivers();
-    let mut db = AnyConnection::connect(&url).await.unwrap();
-    let mut tx = db.begin().await.unwrap();
-    sqlx::query("CREATE TABLE lakewatch_events(seq INTEGER PRIMARY KEY, received BIGINT NOT NULL, event_id TEXT UNIQUE NOT NULL, dataset TEXT NOT NULL, payload BLOB NOT NULL)")
-        .execute(&mut *tx).await.unwrap();
-    for n in 1..=299 {
-        let mut e = receipt(n);
-        e.normalize(now).unwrap();
-        let id = std::mem::take(&mut e.event_id);
-        let dataset = std::mem::take(&mut e.dataset);
-        sqlx::query("INSERT INTO lakewatch_events VALUES($1,$2,$3,$4,$5)")
-            .bind(n)
-            .bind(now)
-            .bind(id)
-            .bind(dataset)
-            .bind(e.encode_to_vec())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    tx.commit().await.unwrap();
-    db.close().await.unwrap();
-
     let store = Store::open(&url).await.unwrap();
+    for n in 1..=299 {
+        store.report(receipt(n)).await.unwrap();
+    }
     let stats: Value = serde_json::from_str(&get(&store, "/api/v1/storage").await).unwrap();
     assert_eq!(stats["reports"], 299);
     assert_eq!(stats["archived_reports"], 100);
@@ -1744,13 +1659,14 @@ async fn hudi_offsets_use_completed_instants_without_iceberg_file_counts() {
 }
 
 #[tokio::test]
-async fn legacy_spark_zero_offsets_survive_grpc() {
+async fn spark_zero_offsets_survive_grpc() {
     use lakecursor::protocol::ingestion_server::Ingestion;
     let s = memory().await;
-    let event: Event = serde_json::from_value(json!({"event_id":"legacy","dataset":"sales.orders",
+    let event: Event =
+        serde_json::from_value(json!({"event_id":"batch-zero","dataset":"sales.orders",
         "engine":"Spark","format":"Iceberg","consumer":"reader","type":"consumer.progress",
         "current":"321","spark_batch":{"revision":"321","batch_id":1}}))
-    .unwrap();
+        .unwrap();
     Ingestion::report(&s, tonic::Request::new(event))
         .await
         .unwrap();

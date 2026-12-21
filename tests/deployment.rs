@@ -10,21 +10,6 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tower::ServiceExt;
 
 #[test]
-fn legacy_credentials_cannot_silently_disable_auth() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_lakecursor"))
-        .env_clear()
-        .env("LAKEWATCH_BASIC_USER", "legacy")
-        .env("LAKEWATCH_BASIC_PASSWORD", "private-test-value")
-        .arg("--http=invalid-if-not-checked")
-        .output()
-        .unwrap();
-    let error = String::from_utf8(output.stderr).unwrap();
-    assert!(!output.status.success());
-    assert!(error.contains("LAKECURSOR_*"));
-    assert!(!error.contains("private-test-value"));
-}
-
-#[test]
 fn partial_credentials_fail_closed() {
     for pair in [
         (None, Some("pw")),
@@ -55,7 +40,6 @@ async fn basic_covers_routes_and_rpc() {
         "/app.js",
         "/marks/flink.png",
         "/healthz",
-        "/lakewatch.proto",
         "/lakecursor.proto",
         "/api/v1/events",
         "/api/v1/lineage",

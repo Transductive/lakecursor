@@ -43,8 +43,6 @@ Use `mise run up` to build and start only Lakecursor. Stop both with `docker com
 
 **Memory storage is volatile.** With `LAKECURSOR_DATABASE_URL=memory`, reports, reader positions, totals and retry IDs reset when the process exits. Set a PostgreSQL URL for durability. Switching backends leaves existing databases untouched and starts a separate history.
 
-**Upgrading an existing service?** Follow the [migration guide](migration.md) to preserve your database, volume and authentication settings.
-
 For native development use a current Rust toolchain and C linker. Windows MSVC needs the Visual Studio C++ build tools and Windows SDK. Cargo supplies the protobuf compiler.
 
 ```sh

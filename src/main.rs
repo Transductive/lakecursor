@@ -71,11 +71,6 @@ struct Options {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // An ignored pre-rename credential would expose an unauthenticated server.
-    anyhow::ensure!(
-        !std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("LAKEWATCH_")),
-        "Rename LAKEWATCH_* settings to LAKECURSOR_* before starting Lakecursor"
-    );
     let opts = Options::parse();
     let auth = lakecursor::auth::BasicAuth::from_env()?;
     let http = TcpListener::bind(opts.http).await?;
