@@ -27,12 +27,12 @@ docker compose --profile smoke up
 
 Compose downloads the images automatically. You can also run `docker compose --profile smoke pull` first. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` dataset and choose **Go live**.
 
-| Container | Role |
+| Image | Role |
 | --- | --- |
-| `lakecursor` | Rust service and UI. Only receives metadata over the Compose network. |
-| `lakecursor-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
-| `lakecursor-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
-| RustFS | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
+| `ghcr.io/transductive/lakecursor` | Rust service and UI. Only receives metadata over the Compose network. |
+| `ghcr.io/transductive/lakecursor-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `ghcr.io/transductive/lakecursor-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
+| `rustfs/rustfs` | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 
 Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. The server has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
 
