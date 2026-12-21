@@ -24,7 +24,7 @@ x-pipeline: &pipeline
 
 services:
   lakecursor:
-    image: ghcr.io/transductive/lakecursor:sha-820c6fc51d85ae96df7fd255f47540646decea19
+    image: ghcr.io/transductive/lakecursor:sha-13094088c1f34ecc1b3a1801aae16ae56bb3b7d7
     ports:
       - "127.0.0.1:${LAKECURSOR_HTTP_PORT:-7878}:7878"
       - "127.0.0.1:${LAKECURSOR_GRPC_PORT:-50051}:50051"
@@ -47,11 +47,11 @@ services:
 
   flink:
     <<: *pipeline
-    image: ghcr.io/transductive/lakecursor-flink-1.20.6:sha-820c6fc51d85ae96df7fd255f47540646decea19
+    image: ghcr.io/transductive/lakecursor-flink-1.20.6:sha-13094088c1f34ecc1b3a1801aae16ae56bb3b7d7
 
   spark:
     <<: *pipeline
-    image: ghcr.io/transductive/lakecursor-spark-3.5.7:sha-820c6fc51d85ae96df7fd255f47540646decea19
+    image: ghcr.io/transductive/lakecursor-spark-3.5.7:sha-13094088c1f34ecc1b3a1801aae16ae56bb3b7d7
 
   rustfs:
     profiles: [smoke]
