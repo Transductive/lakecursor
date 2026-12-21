@@ -13,7 +13,6 @@ use std::{
     time::Duration,
 };
 
-const ENGINES: [&str; 4] = ["flink", "spark", "hudi-spark", "hudi-flink"];
 const SDK: &str = "dist/lakewatch-sdk-v1.tar.gz";
 const SITE: &str = "dist/lakewatch-site.zip";
 

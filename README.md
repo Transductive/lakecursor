@@ -84,6 +84,19 @@ Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table fo
 The archive also includes Javadocs, the wire contract and example reports.
 Lakewatch `0.0.1` uses the v1 reader protocol.
 
+### Choose the reader JAR
+
+For a source build, match the engine line and table format below. Spark also needs a matching Scala binary version. The final `-<version>` is the Lakewatch release. Use one reader JAR per integration. Each bundles its shared reporting code and uses the connector your job already provides.
+
+| Engine | Table | Artifact ID for source builds |
+| --- | --- | --- |
+| Flink 1.20 | Iceberg | `lakewatch-flink-iceberg-1.20` |
+| Flink 1.20 | Hudi | `lakewatch-flink-hudi-1.20` |
+| Spark 3.5, Scala 2.12 | Iceberg | `lakewatch-spark-iceberg-3.5_2.12` |
+| Spark 3.5, Scala 2.12 | Hudi | `lakewatch-spark-hudi-3.5_2.12` |
+
+The original [v0.0.1 archive](https://github.com/Transductive/lakewatch/releases/tag/v0.0.1) uses the earlier names `lakewatch-flink`, `lakewatch-hudi-flink`, `lakewatch-spark` and `lakewatch-hudi-spark`, respectively. Replace the previous JAR when upgrading. The Java entry points and native checkpoint formats stay the same.
+
 The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
 
 For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
@@ -101,7 +114,7 @@ var source = LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-audit");
 ```
 
 The coordinator derives the table and branch from Iceberg. It reports split assignments and consecutive completed plans.
-Iceberg owns the checkpoint format. See the [Flink guide](flink/README.md)
+Iceberg owns the checkpoint format. See the [Flink guide](apache-flink/apache-iceberg/v1.20/README.md)
 for parallelism, restore behavior and connector compatibility.
 
 ### Iceberg on Apache Spark
@@ -123,13 +136,13 @@ query.awaitTermination();
 ```
 
 A partial batch shows its file position while processing lag stays at the last
-completed snapshot. The [Spark guide](spark/README.md) covers offsets, durable
+completed snapshot. The [Spark guide](apache-spark/apache-iceberg/v3.5/README.md) covers offsets, durable
 checkpoint reporting and the extra metadata refresh per advancing batch.
 
 ### Apache Hudi
 
-For a Hudi table at version 8 or later, start with the [Spark listener](hudi-spark/README.md)
-or the [Flink Source V2 wrapper](hudi-flink/README.md). Both use completed write
+For a Hudi table at version 8 or later, start with the [Spark listener](apache-spark/apache-hudi/v3.5/README.md)
+or the [Flink Source V2 wrapper](apache-flink/apache-hudi/v1.20/README.md). Both use completed write
 instants. A Spark batch reports rows and duration when available. Flink advances
 after the workers acknowledge the splits. The dashboard can show the distance
 in instants even when byte counts are unknown.
@@ -139,10 +152,10 @@ in instants even when byte counts are unknown.
 | Component | Current support |
 | --- | --- |
 | [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
-| [Flink](flink/README.md) | Flink 1.20.6, Iceberg 1.10.2, streaming sources |
-| [Spark](spark/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
-| [Hudi on Spark](hudi-spark/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
-| [Hudi on Flink](hudi-flink/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
+| [Iceberg on Flink](apache-flink/apache-iceberg/v1.20/README.md) | Flink 1.20.6, Iceberg 1.10.2, streaming sources |
+| [Iceberg on Spark](apache-spark/apache-iceberg/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
+| [Hudi on Spark](apache-spark/apache-hudi/v3.5/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
+| [Hudi on Flink](apache-flink/apache-hudi/v1.20/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
 | [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON, HTTP Protobuf and optional gRPC, retries, optional engine-specific details |
 | [Storage](docs/storage.md) | Arrow, PostgreSQL and SQLite, seven days and 50 MB by default |
 | [OpenTelemetry](docs/observability.md) | Processing lag, optional checkpoint lag and observed work |
@@ -179,7 +192,7 @@ Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `m
 
 The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
-Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
+Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v1.20/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 

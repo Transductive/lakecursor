@@ -1,5 +1,5 @@
 use crate::{
-    ENGINES, Run,
+    Run,
     release::{Files, checksums},
     wait_ready,
 };
@@ -14,6 +14,41 @@ use std::{
     process::{Child, Command},
 };
 
+// Slugs stay stable for the CI matrix, Compose tasks, guides and Javadoc URLs.
+#[derive(Clone, Copy)]
+pub(crate) struct Reader {
+    pub slug: &'static str,
+    pub dir: &'static str,
+    pub artifact: &'static str,
+}
+
+pub(crate) const READERS: [Reader; 4] = [
+    Reader {
+        slug: "flink",
+        dir: "apache-flink/apache-iceberg/v1.20",
+        artifact: "lakewatch-flink-iceberg-1.20",
+    },
+    Reader {
+        slug: "spark",
+        dir: "apache-spark/apache-iceberg/v3.5",
+        artifact: "lakewatch-spark-iceberg-3.5_2.12",
+    },
+    Reader {
+        slug: "hudi-flink",
+        dir: "apache-flink/apache-hudi/v1.20",
+        artifact: "lakewatch-flink-hudi-1.20",
+    },
+    Reader {
+        slug: "hudi-spark",
+        dir: "apache-spark/apache-hudi/v3.5",
+        artifact: "lakewatch-spark-hudi-3.5_2.12",
+    },
+];
+
+pub(crate) fn reader(slug: &str) -> Option<Reader> {
+    READERS.into_iter().find(|r| r.slug == slug)
+}
+
 fn maven(module: &str, cache: Option<&Path>) -> Command {
     let mut cmd = Command::new("mvn");
     cmd.args(["-B", "-ntp", "-f", &format!("{module}/pom.xml")]);
@@ -25,8 +60,8 @@ fn maven(module: &str, cache: Option<&Path>) -> Command {
     }
     cmd
 }
-fn jar(module: &str, docs: bool) -> Result<PathBuf> {
-    let prefix = format!("lakewatch-{}-", module.trim_start_matches("java-"));
+fn jar(module: &str, artifact: &str, docs: bool) -> Result<PathBuf> {
+    let prefix = format!("{artifact}-");
     let mut jars = Vec::new();
     for file in fs::read_dir(format!("{module}/target"))? {
         let path = file?.path();
@@ -46,25 +81,35 @@ fn jar(module: &str, docs: bool) -> Result<PathBuf> {
 }
 
 fn thin(name: &str) -> bool {
-    !["io/grpc/", "com/google/protobuf/", "lakewatch/v1/"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix) || name.contains(&format!("/{prefix}")))
+    ![
+        "org/apache/",
+        "io/grpc/",
+        "com/google/protobuf/",
+        "lakewatch/v1/",
+    ]
+    .iter()
+    .any(|prefix| name.starts_with(prefix) || name.contains(&format!("/{prefix}")))
 }
 
 // Runs in the Maven container. Each engine has its own cache and classpath.
 pub fn package() -> Result<()> {
     let mut files = Files::new();
-    for engine in ENGINES {
-        maven(engine, Some(&Path::new("/cache").join(engine)))
+    for Reader {
+        slug: engine,
+        dir,
+        artifact,
+    } in READERS
+    {
+        maven(dir, Some(&Path::new("/cache").join(engine)))
             .arg("package")
             .run()?;
-        let runtime = jar(engine, false)?;
+        let runtime = jar(dir, artifact, false)?;
         let archive = zip::ZipArchive::new(File::open(&runtime)?)?;
         ensure!(
             archive.file_names().all(thin),
-            "Unexpected transport dependency in {engine}"
+            "Unexpected bundled runtime dependency in {engine}"
         );
-        for path in [runtime, jar(engine, true)?] {
+        for path in [runtime, jar(dir, artifact, true)?] {
             files.insert(
                 path.file_name().unwrap().to_string_lossy().into_owned(),
                 fs::read(path)?,
@@ -72,15 +117,16 @@ pub fn package() -> Result<()> {
         }
         files.insert(
             format!("{engine}.md"),
-            fs::read(format!("{engine}/README.md"))?,
+            fs::read(format!("{dir}/README.md"))?,
         );
     }
-    maven("java-grpc", Some(Path::new("/cache/flink")))
+    maven("java/grpc", Some(Path::new("/cache/flink")))
         .arg("package")
         .run()?;
-    let plugin = jar("java-grpc", false)?;
+    let plugin = jar("java/grpc", "lakewatch-grpc", false)?;
     let classes = tempfile::tempdir()?;
-    let runtime = jar("hudi-flink", false)?;
+    let hudi = reader("hudi-flink").context("Missing Hudi Flink reader")?;
+    let runtime = jar(hudi.dir, hudi.artifact, false)?;
     Command::new("javac")
         .arg("-cp")
         .arg(&runtime)
@@ -148,17 +194,20 @@ fn ci_env(cmd: &mut Command, password: &Path) {
 // CI also exercises native Maven builds with the optional transport on a local table.
 fn mixed(password: &Path) -> Result<()> {
     let dir = tempfile::Builder::new().prefix("mixed_").tempdir()?;
-    let mut build = maven("java-grpc", None);
+    let mut build = maven("java/grpc", None);
     ci_env(&mut build, password);
     build.arg("package").run()?;
-    let plugin = env::current_dir()?.join(jar("java-grpc", false)?);
+    let plugin = env::current_dir()?.join(jar("java/grpc", "lakewatch-grpc", false)?);
     let cache = env::var_os("RUNNER_TEMP")
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir)
         .join("mixed");
     let snapshots = env::var("LAKEWATCH_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
-    let reader = |engine: &str| {
-        let mut cmd = maven(engine, Some(&cache.join(engine)));
+    let pipeline = |engine: &str| -> Result<Command> {
+        let mut cmd = maven(
+            reader(engine).context("Unknown reader")?.dir,
+            Some(&cache.join(engine)),
+        );
         ci_env(&mut cmd, password);
         cmd.env("LAKEWATCH_GRPC_JAR", &plugin)
             .env("LAKEWATCH_REPORT_ENDPOINT", "grpc://127.0.0.1:50051");
@@ -167,10 +216,10 @@ fn mixed(password: &Path) -> Result<()> {
             .arg(format!("-Dlakewatch.url={URL}"))
             .arg(format!("-Dlakewatch.snapshots={snapshots}"))
             .arg("verify");
-        cmd
+        Ok(cmd)
     };
-    let mut spark = reader("spark").spawn()?;
-    let flink = reader("flink").run();
+    let mut spark = pipeline("spark")?.spawn()?;
+    let flink = pipeline("flink")?.run();
     if flink.is_err() {
         for signal in ["stop", "ready"] {
             let _ = File::create(dir.path().join(signal));
@@ -193,7 +242,7 @@ impl Drop for Server {
 pub fn ci() -> Result<()> {
     let engine = env::var("LAKEWATCH_SMOKE_ENGINE").context("Set LAKEWATCH_SMOKE_ENGINE")?;
     ensure!(
-        ENGINES.contains(&engine.as_str()) || engine == "mixed",
+        reader(&engine).is_some() || engine == "mixed",
         "Unsupported engine"
     );
     let mut secret = tempfile::NamedTempFile::new()?;
@@ -221,15 +270,17 @@ pub fn ci() -> Result<()> {
     if engine == "mixed" {
         return mixed(secret.path());
     }
-    let mut cmd = maven(&engine, None);
+    let mut cmd = maven(reader(&engine).context("Unknown reader")?.dir, None);
     ci_env(&mut cmd, secret.path());
     cmd.args(["-Psmoke", "verify"]).run()
 }
 
 #[test]
-fn rejects_bundled_transports() {
+fn rejects_bundled_runtimes_and_transports() {
     assert!(thin("io/transductive/lakewatch/LakewatchSpark.class"));
     for name in [
+        "org/apache/iceberg/Table.class",
+        "org/apache/flink/Source.class",
         "io/grpc/Channel.class",
         "shade/com/google/protobuf/Any.class",
         "lakewatch/v1/Event.class",
