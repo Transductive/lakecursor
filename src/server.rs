@@ -205,7 +205,11 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
         )
         .route(
             "/lakewatch.proto",
-            get(async || include_str!("../proto/lakewatch.proto")),
+            get(async || include_str!("../proto/lakecursor.proto")),
+        )
+        .route(
+            "/lakecursor.proto",
+            get(async || include_str!("../proto/lakecursor.proto")),
         )
         .route(
             "/style.css",
@@ -251,7 +255,7 @@ pub fn mount(routes: Router, base: &str) -> anyhow::Result<Router> {
                     && part
                         .bytes()
                         .all(|c| c.is_ascii_alphanumeric() || b"-._~".contains(&c))),
-        "LAKEWATCH_BASE_PATH must be an absolute URL path with literal segments"
+        "LAKECURSOR_BASE_PATH must be an absolute URL path with literal segments"
     );
     Ok(Router::new()
         .route(

@@ -24,9 +24,9 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       CARGO_INCREMENTAL: '0'
-      LAKEWATCH_TEST_POSTGRES: postgres://postgres:ci@localhost/lw_test
-      LAKEWATCH_TEST_CAP_POSTGRES: postgres://postgres:ci@localhost/lw_cap
-      LAKEWATCH_TEST_UI_POSTGRES: postgres://postgres:ci@localhost/lw_ui
+      LAKECURSOR_TEST_POSTGRES: postgres://postgres:ci@localhost/lw_test
+      LAKECURSOR_TEST_CAP_POSTGRES: postgres://postgres:ci@localhost/lw_cap
+      LAKECURSOR_TEST_UI_POSTGRES: postgres://postgres:ci@localhost/lw_ui
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,11 +45,11 @@ jobs:
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run ci:rust
         env:
-          LAKEWATCH_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          LAKECURSOR_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-server
-          path: target/debug/lakewatch
+          path: target/debug/lakecursor
           if-no-files-found: error
           retention-days: 1
 
@@ -62,7 +62,7 @@ jobs:
       matrix:
         engine: [flink, spark, mixed, hudi-spark, hudi-flink]
     env:
-      LAKEWATCH_SMOKE_ENGINE: ${{ matrix.engine }}
+      LAKECURSOR_SMOKE_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

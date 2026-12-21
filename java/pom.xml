@@ -1,7 +1,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.transductive</groupId>
-  <artifactId>lakewatch-java</artifactId>
+  <artifactId>lakecursor-java</artifactId>
   <version>0.0.1</version>
   <packaging>pom</packaging>
   <properties>
@@ -18,7 +18,7 @@
       <resource>
         <directory>${project.basedir}/../../..</directory>
         <includes><include>LICENSE</include><include>NOTICE</include></includes>
-        <targetPath>META-INF/lakewatch</targetPath>
+        <targetPath>META-INF/lakecursor</targetPath>
       </resource>
     </resources>
     <plugins>
@@ -61,7 +61,7 @@
     </profile>
     <profile>
       <id>test-grpc</id>
-      <activation><property><name>env.LAKEWATCH_GRPC_JAR</name></property></activation>
+      <activation><property><name>env.LAKECURSOR_GRPC_JAR</name></property></activation>
       <build>
         <plugins>
           <plugin>
@@ -69,7 +69,7 @@
             <version>3.5.3</version>
             <configuration>
               <additionalClasspathElements>
-                <additionalClasspathElement>${env.LAKEWATCH_GRPC_JAR}</additionalClasspathElement>
+                <additionalClasspathElement>${env.LAKECURSOR_GRPC_JAR}</additionalClasspathElement>
               </additionalClasspathElements>
             </configuration>
           </plugin>

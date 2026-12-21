@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
     target="$(cat /musl-target)" && \
     TARGET_CC=musl-gcc cargo build --profile container --locked --target "$target" && \
-    cp "target/$target/container/lakewatch" /lakewatch
+    cp "target/$target/container/lakecursor" /lakecursor
 
 FROM container-builder AS server-notices
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -60,18 +60,18 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     CARGO_BUILD_TARGET="$(cat /musl-target)" xtask server-notices && \
     tar -czf /dependencies.tar.gz -C /notices .
 
-FROM scratch AS lakewatch
-LABEL org.opencontainers.image.source="https://github.com/Transductive/lakewatch"
-COPY --from=server-notices /dependencies.tar.gz /usr/share/doc/lakewatch/
-COPY licenses/musl/COPYRIGHT /usr/share/doc/lakewatch/musl/
-COPY LICENSE NOTICE licenses/Apache-2.0.txt /usr/share/doc/lakewatch/
-COPY static/marks/README.md /usr/share/doc/lakewatch/static/marks/
+FROM scratch AS lakecursor
+LABEL org.opencontainers.image.source="https://github.com/Transductive/lakecursor"
+COPY --from=server-notices /dependencies.tar.gz /usr/share/doc/lakecursor/
+COPY licenses/musl/COPYRIGHT /usr/share/doc/lakecursor/musl/
+COPY LICENSE NOTICE licenses/Apache-2.0.txt /usr/share/doc/lakecursor/
+COPY static/marks/README.md /usr/share/doc/lakecursor/static/marks/
 COPY --from=release /runtime/ /
 COPY --from=release /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=release --chown=10001:10001 /data/ /data/
-COPY --from=release /lakewatch /usr/local/bin/lakewatch
+COPY --from=release /lakecursor /usr/local/bin/lakecursor
 USER 10001:10001
 WORKDIR /data
-ENV LAKEWATCH_HTTP=0.0.0.0:7878 LAKEWATCH_GRPC=0.0.0.0:50051
+ENV LAKECURSOR_HTTP=0.0.0.0:7878 LAKECURSOR_GRPC=0.0.0.0:50051
 EXPOSE 7878 50051
-ENTRYPOINT ["/usr/local/bin/lakewatch"]
+ENTRYPOINT ["/usr/local/bin/lakecursor"]

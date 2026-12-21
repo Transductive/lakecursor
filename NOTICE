@@ -1,17 +1,17 @@
-Lakewatch
+Lakecursor
 Copyright (c) 2026 Transductive contributors
 
-Lakewatch is an independent Transductive project. Apache, Apache Flink,
+Lakecursor is an independent Transductive project. Apache, Apache Flink,
 Apache Spark, Apache Iceberg, Apache Hudi and their respective logos are
 trademarks of the Apache Software Foundation. The dashboard uses the
 unmodified project marks to identify the reader engine and table format.
 Source links are in static/marks/README.md.
 
-The Lakewatch MIT license applies to Lakewatch code. Third-party components
+The Lakecursor MIT license applies to Lakecursor code. Third-party components
 retain their own licenses. The server image includes dependency notices
-under /usr/share/doc/lakewatch. The Java SDK includes a dependency inventory
+under /usr/share/doc/lakecursor. The Java SDK includes a dependency inventory
 and license texts for the optional gRPC transport. The transport relocates
 dependency classes to isolate them from the host engine. The source files
 for those notices are in licenses/ and are also in the transport JAR under
-META-INF/lakewatch. The streaming engines and table connectors are supplied
+META-INF/lakecursor. The streaming engines and table connectors are supplied
 by the application. Javadoc assets retain the notices distributed by the JDK.

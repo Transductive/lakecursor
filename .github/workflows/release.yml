@@ -17,7 +17,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yml
   release:
-    if: github.repository == 'Transductive/lakewatch' && github.event.repository.private == false
+    if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false
     needs: [verify, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 90

@@ -1,7 +1,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.transductive</groupId>
-  <artifactId>lakewatch-grpc</artifactId>
+  <artifactId>lakecursor-grpc</artifactId>
   <version>0.0.1</version>
 
   <licenses>
@@ -54,7 +54,7 @@
       <resource>
         <directory>${project.basedir}/../..</directory>
         <includes><include>LICENSE</include><include>NOTICE</include><include>licenses/*.txt</include></includes>
-        <targetPath>META-INF/lakewatch</targetPath>
+        <targetPath>META-INF/lakecursor</targetPath>
       </resource>
     </resources>
     <extensions>
@@ -79,9 +79,9 @@
                 <compileSourceRoot>${project.build.directory}/generated-sources/protobuf/grpc-java</compileSourceRoot>
               </compileSourceRoots>
               <includes>
-                <include>io/transductive/lakewatch/grpc/**/*.java</include>
-                <include>io/transductive/lakewatch/spi/**/*.java</include>
-                <include>lakewatch/v1/**/*.java</include>
+                <include>io/transductive/lakecursor/grpc/**/*.java</include>
+                <include>io/transductive/lakecursor/spi/**/*.java</include>
+                <include>lakecursor/v1/**/*.java</include>
               </includes>
             </configuration>
           </execution>
@@ -92,7 +92,7 @@
         <version>3.5.0</version>
         <configuration>
           <!-- The engine JAR supplies this interface. -->
-          <excludes><exclude>io/transductive/lakewatch/spi/**</exclude></excludes>
+          <excludes><exclude>io/transductive/lakecursor/spi/**</exclude></excludes>
         </configuration>
       </plugin>
       <plugin>
@@ -135,15 +135,15 @@
                 </filter>
               </filters>
               <relocations>
-                <relocation><pattern>io.grpc</pattern><shadedPattern>io.transductive.lakewatch.internal.io.grpc</shadedPattern></relocation>
-                <relocation><pattern>com.google</pattern><shadedPattern>io.transductive.lakewatch.internal.com.google</shadedPattern></relocation>
-                <relocation><pattern>io.perfmark</pattern><shadedPattern>io.transductive.lakewatch.internal.io.perfmark</shadedPattern></relocation>
-                <relocation><pattern>okio</pattern><shadedPattern>io.transductive.lakewatch.internal.okio</shadedPattern></relocation>
-                <relocation><pattern>kotlin</pattern><shadedPattern>io.transductive.lakewatch.internal.kotlin</shadedPattern></relocation>
-                <relocation><pattern>org.jetbrains</pattern><shadedPattern>io.transductive.lakewatch.internal.org.jetbrains</shadedPattern></relocation>
-                <relocation><pattern>org.jspecify</pattern><shadedPattern>io.transductive.lakewatch.internal.org.jspecify</shadedPattern></relocation>
-                <relocation><pattern>org.codehaus.mojo</pattern><shadedPattern>io.transductive.lakewatch.internal.org.codehaus.mojo</shadedPattern></relocation>
-                <relocation><pattern>javax.annotation</pattern><shadedPattern>io.transductive.lakewatch.internal.javax.annotation</shadedPattern></relocation>
+                <relocation><pattern>io.grpc</pattern><shadedPattern>io.transductive.lakecursor.internal.io.grpc</shadedPattern></relocation>
+                <relocation><pattern>com.google</pattern><shadedPattern>io.transductive.lakecursor.internal.com.google</shadedPattern></relocation>
+                <relocation><pattern>io.perfmark</pattern><shadedPattern>io.transductive.lakecursor.internal.io.perfmark</shadedPattern></relocation>
+                <relocation><pattern>okio</pattern><shadedPattern>io.transductive.lakecursor.internal.okio</shadedPattern></relocation>
+                <relocation><pattern>kotlin</pattern><shadedPattern>io.transductive.lakecursor.internal.kotlin</shadedPattern></relocation>
+                <relocation><pattern>org.jetbrains</pattern><shadedPattern>io.transductive.lakecursor.internal.org.jetbrains</shadedPattern></relocation>
+                <relocation><pattern>org.jspecify</pattern><shadedPattern>io.transductive.lakecursor.internal.org.jspecify</shadedPattern></relocation>
+                <relocation><pattern>org.codehaus.mojo</pattern><shadedPattern>io.transductive.lakecursor.internal.org.codehaus.mojo</shadedPattern></relocation>
+                <relocation><pattern>javax.annotation</pattern><shadedPattern>io.transductive.lakecursor.internal.javax.annotation</shadedPattern></relocation>
               </relocations>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>

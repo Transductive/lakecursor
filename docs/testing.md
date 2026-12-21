@@ -18,10 +18,10 @@ mise run stop
 
 ## Five readers on one Iceberg table
 
-With only Docker Compose installed, run these commands in an empty directory.
+The standalone demo still runs the published Lakewatch images. Run these commands in an empty directory with Docker Compose.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/Transductive/lakewatch/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
 docker compose --profile smoke up
 ```
 
@@ -34,21 +34,21 @@ Compose downloads the images automatically. You can also run `docker compose --p
 | `lakewatch-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
 | RustFS | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 
-Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. Lakewatch has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
+Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. The server has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
 
-Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. Lakewatch and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakewatch`.
+Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. The server and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakewatch`.
 
-From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakewatch running. The Docker-only source build is `docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
+From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakecursor running. The Docker-only source build is `docker compose -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.
-- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. LAKEWATCH_MIXED_SNAPSHOTS accepts 7 to 40, default 10. The dashboard retains the last reports after the jobs stop.
+- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. Use `LAKECURSOR_MIXED_SNAPSHOTS` for source builds or `LAKEWATCH_MIXED_SNAPSHOTS` for the published demo. The setting accepts 7 to 40, default 10. The dashboard retains the last reports after the jobs stop.
 
 Use `docker compose -f compose.tools.yaml run --rm spark-smoke` for the listener removal and maintenance tests. A second disposable Iceberg table gets a real [data file rewrite](https://iceberg.apache.org/docs/1.10.2/spark-procedures/), a [branch append](https://iceberg.apache.org/docs/1.10.2/spark-writes/), a tag and an expired root snapshot. The test explicitly submits the observed catalog facts and test reader positions. The production Spark listener follows one incremental main-branch query. It does not manage tables or poll for expiration. The server test in [lineage_stress.rs](../tests/lineage_stress.rs) covers 32 branches, 2,048 synthetic revisions, 512 rewrites, 512 expirations, duplicate retries and pointer rollbacks.
 
 ## Hudi reader checks
 
-Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../apache-spark/apache-hudi/v3.5/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
+Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../apache-spark/apache-hudi/v3.5/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKECURSOR_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
 
 Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../apache-flink/apache-hudi/v1.20/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline. After removing the wrapper, the same job restores a native savepoint and reads the next two rows.
 
@@ -63,7 +63,7 @@ One local Docker Desktop run, Linux release build, 24 logical CPUs, 31 GiB Docke
 | 5,000 | 10,100 | 1.29 | 74.4 | 1.71 | 35.2 |
 | 10,000 | 20,100 | 2.57 | 90.6 | 3.17 | 57.7 |
 
-RSS measures the Lakewatch process immediately after each full overview request. It includes mapped code, allocator state, reader positions and temporary query allocations. The PostgreSQL column excludes the separate database process. The PostgreSQL container showed about 42 MiB in Docker stats after the benchmark. Docker container memory accounting differs from process RSS. The 50 MB budget applies to retained Arrow buffers or database allocation. More readers, histories, dashboard requests and concurrent queries can increase total memory use.
+RSS measures the Lakecursor process immediately after each full overview request. It includes mapped code, allocator state, reader positions and temporary query allocations. The PostgreSQL column excludes the separate database process. The PostgreSQL container showed about 42 MiB in Docker stats after the benchmark. Docker container memory accounting differs from process RSS. The 50 MB budget applies to retained Arrow buffers or database allocation. More readers, histories, dashboard requests and concurrent queries can increase total memory use.
 
 The last full overview took 101 ms in memory mode and 105 ms with PostgreSQL, including loopback transfer and Python JSON decoding. These are individual samples. The benchmark includes a storage query after each sample, which can warm DataFusion and affect subsequent RSS. It does not measure concurrent dashboard traffic, steady state, peak RSS or an upper bound.
 

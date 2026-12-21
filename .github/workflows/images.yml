@@ -8,12 +8,12 @@ permissions:
   packages: write
 
 concurrency:
-  group: lakewatch-ghcr
+  group: lakecursor-ghcr
   cancel-in-progress: false
 
 jobs:
   native:
-    if: github.repository == 'Transductive/lakewatch' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    if: github.repository == 'Transductive/lakecursor' && github.ref == 'refs/heads/main' && github.event.repository.private == false
     strategy:
       fail-fast: false
       matrix:

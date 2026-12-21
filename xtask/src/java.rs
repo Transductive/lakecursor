@@ -26,22 +26,22 @@ pub(crate) const READERS: [Reader; 4] = [
     Reader {
         slug: "flink",
         dir: "apache-flink/apache-iceberg/v1.20",
-        artifact: "lakewatch-flink-iceberg-1.20",
+        artifact: "lakecursor-flink-iceberg-1.20",
     },
     Reader {
         slug: "spark",
         dir: "apache-spark/apache-iceberg/v3.5",
-        artifact: "lakewatch-spark-iceberg-3.5_2.12",
+        artifact: "lakecursor-spark-iceberg-3.5_2.12",
     },
     Reader {
         slug: "hudi-flink",
         dir: "apache-flink/apache-hudi/v1.20",
-        artifact: "lakewatch-flink-hudi-1.20",
+        artifact: "lakecursor-flink-hudi-1.20",
     },
     Reader {
         slug: "hudi-spark",
         dir: "apache-spark/apache-hudi/v3.5",
-        artifact: "lakewatch-spark-hudi-3.5_2.12",
+        artifact: "lakecursor-spark-hudi-3.5_2.12",
     },
 ];
 
@@ -85,7 +85,7 @@ fn thin(name: &str) -> bool {
         "org/apache/",
         "io/grpc/",
         "com/google/protobuf/",
-        "lakewatch/v1/",
+        "lakecursor/v1/",
     ]
     .iter()
     .any(|prefix| name.starts_with(prefix) || name.contains(&format!("/{prefix}")))
@@ -123,7 +123,7 @@ pub fn package() -> Result<()> {
     maven("java/grpc", Some(Path::new("/cache/flink")))
         .arg("package")
         .run()?;
-    let plugin = jar("java/grpc", "lakewatch-grpc", false)?;
+    let plugin = jar("java/grpc", "lakecursor-grpc", false)?;
     let classes = tempfile::tempdir()?;
     let hudi = reader("hudi-flink").context("Missing Hudi Flink reader")?;
     let runtime = jar(hudi.dir, hudi.artifact, false)?;
@@ -142,7 +142,7 @@ pub fn package() -> Result<()> {
         Command::new("java")
             .arg("-cp")
             .arg(env::join_paths(&cp)?)
-            .arg("io.transductive.lakewatch.TransportCheck")
+            .arg("io.transductive.lakecursor.TransportCheck")
             .arg(enabled.to_string())
             .run()?;
     }
@@ -150,7 +150,7 @@ pub fn package() -> Result<()> {
         plugin.file_name().unwrap().to_string_lossy().into_owned(),
         fs::read(plugin)?,
     );
-    for file in ["lakewatch.proto", "SDK-v1.md", "reader-v1.jsonl"] {
+    for file in ["lakecursor.proto", "SDK-v1.md", "reader-v1.jsonl"] {
         files.insert(file.to_string(), fs::read(format!("proto/{file}"))?);
     }
     for file in ["LICENSE", "NOTICE"] {
@@ -166,7 +166,7 @@ pub fn package() -> Result<()> {
         }
     }
     files.insert("SHA256SUMS".into(), checksums(&files).into_bytes());
-    let output = File::create("/dist/lakewatch-sdk-v1.tar.gz")?;
+    let output = File::create("/dist/lakecursor-sdk-v1.tar.gz")?;
     let mut tar = tar::Builder::new(GzEncoder::new(output, Compression::fast()));
     for (name, data) in files {
         let mut header = tar::Header::new_gnu();
@@ -178,16 +178,16 @@ pub fn package() -> Result<()> {
     Ok(())
 }
 
-const URL: &str = "http://127.0.0.1:7878/lakewatch/";
+const URL: &str = "http://127.0.0.1:7878/lakecursor/";
 fn ci_env(cmd: &mut Command, password: &Path) {
-    cmd.env_remove("LAKEWATCH_BASIC_PASSWORD")
-        .env_remove("LAKEWATCH_REPORT_ENDPOINT")
-        .env_remove("LAKEWATCH_GRPC_JAR")
-        .env("LAKEWATCH_BASIC_USER", "ci")
-        .env("LAKEWATCH_BASIC_PASSWORD_FILE", password)
-        .env("LAKEWATCH_URL", URL)
-        .env("LAKEWATCH_BASE_PATH", "/lakewatch")
-        .env("LAKEWATCH_DATABASE_URL", "memory")
+    cmd.env_remove("LAKECURSOR_BASIC_PASSWORD")
+        .env_remove("LAKECURSOR_REPORT_ENDPOINT")
+        .env_remove("LAKECURSOR_GRPC_JAR")
+        .env("LAKECURSOR_BASIC_USER", "ci")
+        .env("LAKECURSOR_BASIC_PASSWORD_FILE", password)
+        .env("LAKECURSOR_URL", URL)
+        .env("LAKECURSOR_BASE_PATH", "/lakecursor")
+        .env("LAKECURSOR_DATABASE_URL", "memory")
         .env("SPARK_LOCAL_IP", "127.0.0.1");
 }
 
@@ -197,24 +197,24 @@ fn mixed(password: &Path) -> Result<()> {
     let mut build = maven("java/grpc", None);
     ci_env(&mut build, password);
     build.arg("package").run()?;
-    let plugin = env::current_dir()?.join(jar("java/grpc", "lakewatch-grpc", false)?);
+    let plugin = env::current_dir()?.join(jar("java/grpc", "lakecursor-grpc", false)?);
     let cache = env::var_os("RUNNER_TEMP")
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir)
         .join("mixed");
-    let snapshots = env::var("LAKEWATCH_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
+    let snapshots = env::var("LAKECURSOR_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
     let pipeline = |engine: &str| -> Result<Command> {
         let mut cmd = maven(
             reader(engine).context("Unknown reader")?.dir,
             Some(&cache.join(engine)),
         );
         ci_env(&mut cmd, password);
-        cmd.env("LAKEWATCH_GRPC_JAR", &plugin)
-            .env("LAKEWATCH_REPORT_ENDPOINT", "grpc://127.0.0.1:50051");
+        cmd.env("LAKECURSOR_GRPC_JAR", &plugin)
+            .env("LAKECURSOR_REPORT_ENDPOINT", "grpc://127.0.0.1:50051");
         cmd.args(["-Psmoke", "-Dit.test=MixedReadersIT"])
-            .arg(format!("-Dlakewatch.mixed={}", dir.path().display()))
-            .arg(format!("-Dlakewatch.url={URL}"))
-            .arg(format!("-Dlakewatch.snapshots={snapshots}"))
+            .arg(format!("-Dlakecursor.mixed={}", dir.path().display()))
+            .arg(format!("-Dlakecursor.url={URL}"))
+            .arg(format!("-Dlakecursor.snapshots={snapshots}"))
             .arg("verify");
         Ok(cmd)
     };
@@ -240,7 +240,7 @@ impl Drop for Server {
 }
 
 pub fn ci() -> Result<()> {
-    let engine = env::var("LAKEWATCH_SMOKE_ENGINE").context("Set LAKEWATCH_SMOKE_ENGINE")?;
+    let engine = env::var("LAKECURSOR_SMOKE_ENGINE").context("Set LAKECURSOR_SMOKE_ENGINE")?;
     ensure!(
         reader(&engine).is_some() || engine == "mixed",
         "Unsupported engine"
@@ -248,9 +248,9 @@ pub fn ci() -> Result<()> {
     let mut secret = tempfile::NamedTempFile::new()?;
     let password = STANDARD.encode(rand::random::<[u8; 24]>());
     secret.write_all(password.as_bytes())?;
-    let binary = env::var_os("LAKEWATCH_TEST_SERVER")
+    let binary = env::var_os("LAKECURSOR_TEST_SERVER")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new("bin").join(format!("lakewatch{}", env::consts::EXE_SUFFIX)));
+        .unwrap_or_else(|| Path::new("bin").join(format!("lakecursor{}", env::consts::EXE_SUFFIX)));
     // The Actions artifact download loses the executable flag.
     #[cfg(unix)]
     {
@@ -277,13 +277,13 @@ pub fn ci() -> Result<()> {
 
 #[test]
 fn rejects_bundled_runtimes_and_transports() {
-    assert!(thin("io/transductive/lakewatch/LakewatchSpark.class"));
+    assert!(thin("io/transductive/lakecursor/LakecursorSpark.class"));
     for name in [
         "org/apache/iceberg/Table.class",
         "org/apache/flink/Source.class",
         "io/grpc/Channel.class",
         "shade/com/google/protobuf/Any.class",
-        "lakewatch/v1/Event.class",
+        "lakecursor/v1/Event.class",
     ] {
         assert!(!thin(name));
     }

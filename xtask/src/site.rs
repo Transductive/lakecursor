@@ -14,13 +14,13 @@ use std::{
 use walkdir::WalkDir;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-const BASE: &str = "https://transductive.github.io/lakewatch/";
-const REPO: &str = "https://github.com/Transductive/lakewatch/blob/main/";
+const BASE: &str = "https://transductive.github.io/lakecursor/";
+const REPO: &str = "https://github.com/Transductive/lakecursor/blob/main/";
 const FILES: [&str; 4] = [
     "compose.yaml",
-    "proto/lakewatch.proto",
+    "proto/lakecursor.proto",
     "proto/reader-v1.jsonl",
-    "deploy/lakewatch.conf",
+    "deploy/lakecursor.conf",
 ];
 const OUT: &str = "dist/site";
 type Guide = (
@@ -42,6 +42,7 @@ const GUIDES:&[Guide]=&[
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
     ("Operations", "observability", "OpenTelemetry", "Export reader metrics and understand gaps in a time series.", "docs/observability.md"),
+    ("Operations", "migration", "Migrating to Lakecursor", "Upgrade deployments, dashboards and Java readers from Lakewatch.", "docs/migration.md"),
     ("Operations", "testing", "Tests and benchmarks", "Reproduce the five-reader run and the 10,000-reader memory benchmark.", "docs/testing.md"),
     ("Reference", "api", "API Reference", "Browse the generated Java APIs and the reporting protocol.", "site/content/docs/api.md"),
     ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),
@@ -258,7 +259,7 @@ pub fn build(serve: bool) -> Result<()> {
     }
     zip.finish()?;
     if serve {
-        println!("Lakewatch field guide at http://127.0.0.1:8788/");
+        println!("Lakecursor field guide at http://127.0.0.1:8788/");
         docker(&[
             "run",
             "--rm",

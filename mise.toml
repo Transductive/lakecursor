@@ -3,24 +3,24 @@ zola = "0.23.6"
 "aqua:rhysd/actionlint" = "1.7.12"
 
 [tasks.up]
-description = "Build and start Lakewatch on localhost:7878"
-run = "docker compose -f compose.tools.yaml up -d --build lakewatch"
+description = "Build and start Lakecursor on localhost:7878"
+run = "docker compose -f compose.tools.yaml up -d --build lakecursor"
 
 [tasks.demo]
 description = "Start only the temporary simulator on localhost:7879"
-run = ["docker compose -f compose.tools.yaml build lakewatch", "docker compose -f compose.tools.yaml --profile demo up -d --no-deps demo"]
+run = ["docker compose -f compose.tools.yaml build lakecursor", "docker compose -f compose.tools.yaml --profile demo up -d --no-deps demo"]
 
 [tasks.stop]
-description = "Stop Lakewatch, the simulator and smoke services"
+description = "Stop Lakecursor, the simulator and smoke services"
 run = "docker compose -f compose.tools.yaml --profile demo --profile smoke stop"
 
 [tasks.build]
 description = "Build the local Linux server image"
-run = "docker compose -f compose.tools.yaml build lakewatch"
+run = "docker compose -f compose.tools.yaml build lakecursor"
 
 [tasks."build:images"]
 description = "Build the Rust service and both standalone JVM pipelines"
-run = "docker compose -f compose.tools.yaml --profile smoke build lakewatch flink spark"
+run = "docker compose -f compose.tools.yaml --profile smoke build lakecursor flink spark"
 
 [tasks."images:stage"]
 description = "CI only, upload smoke-tested images for this architecture"
@@ -101,7 +101,7 @@ description = "Hudi streaming with Spark checkpoint restore"
 run = "docker compose -f compose.tools.yaml run --rm hudi-spark-smoke"
 
 [tasks."smoke:catchup"]
-description = "Flink catching up to 100 snapshots, configurable with LAKEWATCH_FLINK_BACKLOG"
+description = "Flink catching up to 100 snapshots, configurable with LAKECURSOR_FLINK_BACKLOG"
 run = "cargo xtask smoke:catchup"
 
 [tasks."smoke:rescale"]
@@ -130,7 +130,7 @@ description = "Run one native Linux CI engine against a temporary authenticated 
 run = "cargo xtask ci:smoke"
 
 [tasks.check]
-description = "Local workflow, Rust, PostgreSQL, SDK and site checks without a running Lakewatch"
+description = "Local workflow, Rust, PostgreSQL, SDK and site checks without a running Lakecursor"
 depends = ["ci:lint", "test:postgres", "site:check"]
 
 [tasks."release:bundle"]

@@ -1,11 +1,11 @@
-# Contributing to Lakewatch
+# Contributing to Lakecursor
 
 Bug reports, documentation fixes and connector tests are welcome.
 For security issues, follow [SECURITY.md](SECURITY.md).
 
 ## Reproduce a problem
 
-Include your Lakewatch version, engine and table format versions, whether
+Include your Lakecursor version, engine and table format versions, whether
 checkpointing was enabled, and the positions you expected to see. Use
 synthetic data and redact credentials and private table names.
 
@@ -22,7 +22,7 @@ mise run check
 
 Use `mise tasks` to list commands. The [testing guide](docs/testing.md)
 covers real streaming jobs and disposable storage. Smoke tests write reader
-reports, so use an isolated Lakewatch instance.
+reports, so use an isolated Lakecursor instance.
 
 ## Send a change
 
@@ -40,4 +40,4 @@ override review or CI requirements when merging a pull request.
 
 Update the connector README and Javadocs alongside API changes. Run
 `mise run site:check` to verify the published examples and links.
-Lakewatch contributions are distributed under the [MIT license](LICENSE).
+Lakecursor contributions are distributed under the [MIT license](LICENSE).

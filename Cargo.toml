@@ -1,9 +1,9 @@
 [package]
-name = "lakewatch"
+name = "lakecursor"
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/Transductive/lakewatch"
+repository = "https://github.com/Transductive/lakecursor"
 publish = false
 description = "Metadata-only monitoring for streaming lakehouse readers"
 

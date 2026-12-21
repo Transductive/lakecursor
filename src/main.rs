@@ -1,5 +1,5 @@
 use clap::Parser;
-use lakewatch::{
+use lakecursor::{
     demo,
     protocol::ingestion_server::IngestionServer,
     server::{App, DEFAULT_MAX_REPORT_BYTES, router_with_limit},
@@ -13,20 +13,20 @@ use tonic::transport::Server;
 #[derive(Parser)]
 #[command(version, about)]
 struct Options {
-    #[arg(long, env = "LAKEWATCH_HTTP", default_value = "127.0.0.1:7878")]
+    #[arg(long, env = "LAKECURSOR_HTTP", default_value = "127.0.0.1:7878")]
     http: SocketAddr,
     /// HTTP mount point when the reverse proxy forwards the full path.
-    #[arg(long, env = "LAKEWATCH_BASE_PATH", default_value = "/")]
+    #[arg(long, env = "LAKECURSOR_BASE_PATH", default_value = "/")]
     base_path: String,
-    #[arg(long, env = "LAKEWATCH_GRPC", default_value = "127.0.0.1:50051")]
+    #[arg(long, env = "LAKECURSOR_GRPC", default_value = "127.0.0.1:50051")]
     grpc: SocketAddr,
     /// Maximum bytes per Protobuf message or HTTP JSON report.
-    #[arg(long, env="LAKEWATCH_MAX_REPORT_BYTES", default_value_t=DEFAULT_MAX_REPORT_BYTES, value_parser=clap::value_parser!(u32).range(1..))]
+    #[arg(long, env="LAKECURSOR_MAX_REPORT_BYTES", default_value_t=DEFAULT_MAX_REPORT_BYTES, value_parser=clap::value_parser!(u32).range(1..))]
     max_report_bytes: u32,
     /// Use memory (Arrow + DataFusion), or pass a PostgreSQL or SQLite URL for persistence.
     #[arg(
         long,
-        env = "LAKEWATCH_DATABASE_URL",
+        env = "LAKECURSOR_DATABASE_URL",
         hide_env_values = true,
         default_value = "memory"
     )]
@@ -43,26 +43,26 @@ struct Options {
     /// Also export durable lag for readers that have reported a checkpoint.
     #[arg(
         long,
-        env = "LAKEWATCH_OTEL_CHECKPOINT_LAG",
+        env = "LAKECURSOR_OTEL_CHECKPOINT_LAG",
         default_value_t = true,
         action = clap::ArgAction::Set
     )]
     otel_checkpoint_lag: bool,
-    #[arg(long, env = "LAKEWATCH_RETENTION_DAYS", default_value_t = 7)]
+    #[arg(long, env = "LAKECURSOR_RETENTION_DAYS", default_value_t = 7)]
     retention_days: u32,
-    #[arg(long, env = "LAKEWATCH_RETENTION_RULES", default_value = "{}")]
+    #[arg(long, env = "LAKECURSOR_RETENTION_RULES", default_value = "{}")]
     retention_rules: String,
     /// Capacity priority. UI_BEHAVIOR tracks deliberate dataset views.
     #[arg(
         long,
-        env = "LAKEWATCH_EVICTION_POLICY",
+        env = "LAKECURSOR_EVICTION_POLICY",
         value_enum,
         ignore_case = true,
         default_value = "OLDEST_FIRST"
     )]
-    eviction_policy: lakewatch::retention::EvictionPolicy,
+    eviction_policy: lakecursor::retention::EvictionPolicy,
     /// Maximum retained storage in decimal MB.
-    #[arg(long, env="LAKEWATCH_STORAGE_BUDGET_MB", default_value_t=50, value_parser=clap::value_parser!(u32).range(1..))]
+    #[arg(long, env="LAKECURSOR_STORAGE_BUDGET_MB", default_value_t=50, value_parser=clap::value_parser!(u32).range(1..))]
     storage_budget_mb: u32,
     /// Run simulated activity in an isolated Arrow store.
     #[arg(long)]
@@ -71,12 +71,17 @@ struct Options {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // An ignored pre-rename credential would expose an unauthenticated server.
+    anyhow::ensure!(
+        !std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("LAKEWATCH_")),
+        "Rename LAKEWATCH_* settings to LAKECURSOR_* before starting Lakecursor"
+    );
     let opts = Options::parse();
-    let auth = lakewatch::auth::BasicAuth::from_env()?;
+    let auth = lakecursor::auth::BasicAuth::from_env()?;
     let http = TcpListener::bind(opts.http).await?;
     let grpc = TcpListener::bind(opts.grpc).await?;
     let mut retention =
-        lakewatch::retention::Policy::new(opts.retention_days, &opts.retention_rules)?;
+        lakecursor::retention::Policy::new(opts.retention_days, &opts.retention_rules)?;
     retention.budget_mb = opts.storage_budget_mb;
     retention.eviction_policy = opts.eviction_policy;
     let store = Store::open_with_policy(
@@ -98,7 +103,7 @@ async fn main() -> anyhow::Result<()> {
         demo::start(store.clone()).await?;
     }
     if let Some(endpoint) = opts.otlp_endpoint.filter(|s| !s.is_empty()) {
-        lakewatch::telemetry::start_with_options(
+        lakecursor::telemetry::start_with_options(
             store.clone(),
             endpoint,
             opts.export_interval_ms,
@@ -111,14 +116,14 @@ async fn main() -> anyhow::Result<()> {
         grpc_port: grpc.local_addr()?.port(),
     };
     println!(
-        "Lakewatch{} | http://{} | gRPC {}",
+        "Lakecursor{} | http://{} | gRPC {}",
         if opts.demo { " (demo)" } else { "" },
         http.local_addr()?,
         grpc.local_addr()?
     );
     let max_bytes = opts.max_report_bytes as usize;
     println!("Maximum report size | {max_bytes} bytes");
-    let routes = auth.clone().protect(lakewatch::server::mount(
+    let routes = auth.clone().protect(lakecursor::server::mount(
         router_with_limit(app, max_bytes),
         &opts.base_path,
     )?);

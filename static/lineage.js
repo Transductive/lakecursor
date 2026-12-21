@@ -691,7 +691,7 @@ function start() {
           el(
             "p",
             null,
-            "Lag unknown. Lakewatch evicted part of the revision history. The last reported pointer is preserved.",
+            "Lag unknown. Lakecursor evicted part of the revision history. The last reported pointer is preserved.",
           ),
         );
       if (c.diverged)

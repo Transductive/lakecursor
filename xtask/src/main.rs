@@ -13,8 +13,8 @@ use std::{
     time::Duration,
 };
 
-const SDK: &str = "dist/lakewatch-sdk-v1.tar.gz";
-const SITE: &str = "dist/lakewatch-site.zip";
+const SDK: &str = "dist/lakecursor-sdk-v1.tar.gz";
+const SITE: &str = "dist/lakecursor-site.zip";
 
 trait Run {
     fn run(&mut self) -> Result<()>;

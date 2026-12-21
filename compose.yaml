@@ -1,3 +1,5 @@
+# Pinned Lakewatch distribution. Use its LAKEWATCH_* settings in a separate directory.
+# For Lakecursor use mise run up or docker compose -f compose.build.yaml up --build.
 # Standalone distribution. Use "docker compose --profile smoke up" for live readers.
 x-pipeline: &pipeline
   profiles: [smoke]

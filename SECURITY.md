@@ -1,9 +1,9 @@
 # Reporting a security issue
 
-Please [report a vulnerability privately](https://github.com/Transductive/lakewatch/security/advisories/new).
+Please [report a vulnerability privately](https://github.com/Transductive/lakecursor/security/advisories/new).
 Keep sensitive details out of public issues and discussions.
 
-Include the Lakewatch version, affected component, deployment mode, reproduction steps
+Include the Lakecursor version, affected component, deployment mode, reproduction steps
 and expected impact. Use synthetic table names and remove credentials, authentication
 headers, customer data and storage paths from examples.
 

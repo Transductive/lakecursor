@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use std::{env, fs, process::Command, time::Instant};
 
 const DATABASES: [(&str, &str); 3] = [
-    ("LAKEWATCH_TEST_POSTGRES", "lw_test"),
-    ("LAKEWATCH_TEST_CAP_POSTGRES", "lw_cap"),
-    ("LAKEWATCH_TEST_UI_POSTGRES", "lw_ui"),
+    ("LAKECURSOR_TEST_POSTGRES", "lw_test"),
+    ("LAKECURSOR_TEST_CAP_POSTGRES", "lw_cap"),
+    ("LAKECURSOR_TEST_UI_POSTGRES", "lw_ui"),
 ];
 
 fn create_databases(id: &str) -> Result<()> {
@@ -66,7 +66,7 @@ pub fn service_test() -> Result<()> {
 }
 
 pub fn postgres() -> Result<()> {
-    let image = "lakewatch:postgres-test";
+    let image = "lakecursor:postgres-test";
     docker(&["build", "--target", "postgres-test", "-t", image, "."]).run()?;
     let db = database()?;
     create_databases(&db.0)?;
@@ -78,7 +78,7 @@ pub fn postgres() -> Result<()> {
 }
 
 pub fn ci_rust() -> Result<()> {
-    create_databases(&env::var("LAKEWATCH_TEST_POSTGRES_CONTAINER")?)?;
+    create_databases(&env::var("LAKECURSOR_TEST_POSTGRES_CONTAINER")?)?;
     for args in [
         &["fmt", "--check"][..],
         &[
@@ -97,9 +97,9 @@ pub fn ci_rust() -> Result<()> {
 }
 
 pub fn mixed() -> Result<()> {
-    // Keep Lakewatch running so the final reader positions remain inspectable.
+    // Keep Lakecursor running so the final reader positions remain inspectable.
     // Let both jobs finish their assertions, even if one exits a little earlier.
-    source_compose(&["up", "--build", "--wait", "lakewatch", "rustfs"]).run()?;
+    source_compose(&["up", "--build", "--wait", "lakecursor", "rustfs"]).run()?;
     let result = source_compose(&[
         "up",
         "--build",
@@ -132,7 +132,7 @@ pub fn mixed() -> Result<()> {
 pub fn flink(mode: &str, args: &[String]) -> Result<()> {
     let first = args.first().map(String::as_str);
     let mut job = source_compose(&["run", "--rm", "flink-smoke"]);
-    job.env("LAKEWATCH_FLINK_MODE", mode);
+    job.env("LAKECURSOR_FLINK_MODE", mode);
     if mode == "catchup" {
         ensure!(
             args.len() <= 2,
@@ -143,7 +143,7 @@ pub fn flink(mode: &str, args: &[String]) -> Result<()> {
                 count.parse::<u32>()? > 0,
                 "Expected positive snapshot count"
             );
-            job.env("LAKEWATCH_FLINK_BACKLOG", count);
+            job.env("LAKECURSOR_FLINK_BACKLOG", count);
         }
     } else {
         ensure!(args.len() <= 1, "Expected optional seconds");
@@ -153,7 +153,7 @@ pub fn flink(mode: &str, args: &[String]) -> Result<()> {
             (30..=1200).contains(&seconds.parse::<u32>()?),
             "Expected 30 to 1200 seconds"
         );
-        job.env("LAKEWATCH_FLINK_SECONDS", seconds);
+        job.env("LAKECURSOR_FLINK_SECONDS", seconds);
     }
     job.run()
 }
@@ -221,8 +221,8 @@ fn sample(client: &ureq::Agent, count: u32) -> Result<()> {
 }
 fn seed(count: u32) -> Result<()> {
     ensure!(
-        fs::read_to_string("/proc/1/comm")?.trim() == "lakewatch",
-        "Requires a disposable Lakewatch process namespace"
+        fs::read_to_string("/proc/1/comm")?.trim() == "lakecursor",
+        "Requires a disposable Lakecursor process namespace"
     );
     let client = ureq::Agent::new_with_defaults();
     wait_ready(|| client.get("http://127.0.0.1:7878/healthz").call().is_ok())?;
@@ -287,7 +287,7 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
         "--target",
         "task-runner",
         "-t",
-        "lakewatch:xtask",
+        "lakecursor:xtask",
         ".",
     ])
     .run()?;
@@ -298,11 +298,11 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
             "--network",
             &format!("container:{}", db.0),
             "-e",
-            "LAKEWATCH_DATABASE_URL=postgres://postgres@127.0.0.1/postgres",
-            "lakewatch:local",
+            "LAKECURSOR_DATABASE_URL=postgres://postgres@127.0.0.1/postgres",
+            "lakecursor:local",
         ])?
     } else {
-        Container::start(&["--network", "none", "lakewatch:local"])?
+        Container::start(&["--network", "none", "lakecursor:local"])?
     };
     let namespace = format!("container:{}", server.0);
     docker(&[
@@ -312,7 +312,7 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
         &namespace,
         "--network",
         &namespace,
-        "lakewatch:xtask",
+        "lakecursor:xtask",
         "bench-client",
         &count.to_string(),
     ])

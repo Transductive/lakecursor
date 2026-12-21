@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- Rename the project to Lakecursor. See the [migration guide](docs/migration.md) for
+  configuration, database upgrades, Java imports and OpenTelemetry names.
 - Reader JAR names now include the engine, table format and engine release line.
   Spark JARs also identify the Scala binary version. See the [reader guide](README.md#choose-the-reader-jar)
-  for the mapping. Replace the old JAR and keep the existing Java calls and source UIDs.
+  for the mapping. Replace the old JAR, update the class names and keep the original source UIDs.
 - Share Flink coordinator and Spark listener logic across connectors. Connector
-  adapters are selected at build time. Lakewatch adds no checkpoint state.
+  adapters are selected at build time. Lakecursor adds no checkpoint state.
 
 ## 0.0.1
 
