@@ -24,7 +24,7 @@ class LakewatchFlinkTest {
 
     @Test
     void completedBarrierUsesItsOwnSnapshot() {
-        var barriers = new LakewatchFlink.Barriers();
+        var barriers = new CheckpointBarriers();
         barriers.capture(1, "a");
         barriers.capture(2, "b");
         assertEquals("a", barriers.complete(1));

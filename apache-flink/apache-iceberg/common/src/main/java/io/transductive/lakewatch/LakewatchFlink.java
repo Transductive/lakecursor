@@ -9,7 +9,6 @@ import org.apache.flink.streaming.api.checkpoint.CheckpointedFunction;
 import org.apache.flink.util.Collector;
 
 import java.io.Serializable;
-import java.util.TreeMap;
 
 /**
  * Pass-through operator for an ordered reader. The application supplies real completion
@@ -51,7 +50,7 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     private final Boundary<T> boundary;
     private transient LakewatchClient client;
     private transient String processed;
-    private transient Barriers barriers;
+    private transient CheckpointBarriers barriers;
 
     /**
      * Creates a pass-through operator with no persisted monitoring state.
@@ -66,7 +65,7 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     @Override
     public void initializeState(FunctionInitializationContext context) {
         // Observe barriers without registering operator state.
-        barriers = new Barriers();
+        barriers = new CheckpointBarriers();
     }
 
     @Override
@@ -104,27 +103,5 @@ public final class LakewatchFlink<T> extends RichFlatMapFunction<T, T>
     @Override
     public void close() {
         if (client != null) client.close();
-    }
-
-    // An acknowledgement can arrive after more snapshots have been processed.
-    static final class Barriers {
-        private final TreeMap<Long, String> pending = new TreeMap<>();
-        private String lastReported;
-
-        void capture(long id, String revision) {
-            pending.put(id, revision);
-        }
-
-        void abort(long id) {
-            pending.remove(id);
-        }
-
-        String complete(long id) {
-            String captured = pending.get(id);
-            pending.headMap(id, true).clear();
-            if (captured == null || captured.equals(lastReported)) return null;
-            lastReported = captured;
-            return captured;
-        }
     }
 }

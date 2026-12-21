@@ -2,20 +2,9 @@ package io.transductive.lakewatch;
 
 import org.apache.flink.api.connector.source.*;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
-import org.apache.flink.metrics.groups.SplitEnumeratorMetricGroup;
 import org.apache.iceberg.flink.source.IcebergSource;
 import org.apache.iceberg.flink.source.enumerator.IcebergEnumeratorState;
 import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
-import org.apache.iceberg.flink.source.split.SplitRequestEvent;
-import org.apache.iceberg.flink.source.split.IcebergSourceSplitStatus;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.io.IOException;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.function.BiConsumer;
 
 /**
  * Observes a streaming Iceberg source from its Flink coordinator.
@@ -37,7 +26,6 @@ import java.util.function.BiConsumer;
  * @serial exclude
  */
 public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, IcebergEnumeratorState> {
-    private static final Logger LOG = LoggerFactory.getLogger(LakewatchIceberg.class);
     private final IcebergSource<T> source;
     private final String endpoint;
     private final String consumer;
@@ -98,139 +86,21 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
 
     @Override public SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> createEnumerator(
             SplitEnumeratorContext<IcebergSourceSplit> context) {
-        return new Coordinator(context, null);
+        return observe(context, null);
     }
 
     @Override public SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> restoreEnumerator(
             SplitEnumeratorContext<IcebergSourceSplit> context, IcebergEnumeratorState state) {
-        return new Coordinator(context, state);
+        return observe(context, state);
     }
 
-    private final class Coordinator implements SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState>,
-            SplitEnumeratorContext<IcebergSourceSplit>, SupportsHandleExecutionAttemptSourceEvent {
-        private final SplitEnumeratorContext<IcebergSourceSplit> context;
-        private final SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> delegate;
-        private LakewatchClient client;
-        private final SplitTracker tracker = new SplitTracker(p ->
-                client.processed(p.revision(), null, null, null, p));
-        private final LakewatchFlink.Barriers barriers = new LakewatchFlink.Barriers();
-        private IcebergPlans plans;
-        private boolean enabled = getBoundedness() == Boundedness.CONTINUOUS_UNBOUNDED;
-
-        Coordinator(SplitEnumeratorContext<IcebergSourceSplit> context, IcebergEnumeratorState state) {
-            this.context = context;
-            delegate = state == null ? source.createEnumerator(this)
-                    : source.restoreEnumerator(this, state);
-            observe(() -> {
-                plans = new IcebergPlans(delegate, config == null ? null : config.reference());
-                client = new LakewatchClient(config == null ? plans.identify(endpoint, consumer) : config, "");
-                if (state != null) {
-                    tracker.beginRestore(context.currentParallelism(), state.pendingSplits().stream()
-                            .filter(s -> s.status() == IcebergSourceSplitStatus.UNASSIGNED)
-                            .map(s -> s.split().splitId()).toList());
-                }
-            });
+    private SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> observe(
+            SplitEnumeratorContext<IcebergSourceSplit> context, IcebergEnumeratorState state) {
+        if (getBoundedness() != Boundedness.CONTINUOUS_UNBOUNDED) {
+            return state == null ? source.createEnumerator(context) : source.restoreEnumerator(context, state);
         }
-
-        // Never swallow a Flink or Iceberg exception. Only disable the observer on instrumentation failure.
-        private void observe(Observation action) {
-            if (!enabled) return;
-            try {
-                action.run();
-            } catch (Exception | LinkageError error) {
-                enabled = false;
-                LOG.warn("Lakewatch reporting suspended. Iceberg continues reading.", error);
-            }
-        }
-
-        @Override public void start() {
-            delegate.start();
-            if (enabled) {
-                context.callAsync(() -> true, (ignored, error) -> observe(() -> {
-                    var progress = tracker.takeProgress();
-                    if (progress != null) client.progress(progress.revision(), null, progress);
-                }), 0L, 250L);
-            }
-        }
-
-        @Override public <R> void callAsync(Callable<R> task, BiConsumer<R, Throwable> handler,
-                                            long delay, long period) {
-            context.callAsync(task, (result, error) -> {
-                if (result != null && error == null) observe(() -> plans.discovered(result, client, tracker));
-                handler.accept(result, error);
-            }, delay, period);
-        }
-
-        @Override public void assignSplits(SplitsAssignment<IcebergSourceSplit> assignment) {
-            context.assignSplits(assignment);
-            observe(() -> assignment.assignment().forEach((worker, splits) ->
-                    splits.forEach(split -> tracker.assign(worker, split.splitId()))));
-        }
-
-        @Override public void addSplitsBack(List<IcebergSourceSplit> splits, int worker) {
-            observe(() -> splits.forEach(split -> tracker.returned(worker, split.splitId())));
-            delegate.addSplitsBack(splits, worker);
-        }
-
-        private void acknowledge(int worker, SourceEvent event) {
-            if (event instanceof SplitRequestEvent request) {
-                observe(() -> tracker.request(worker, request.finishedSplitIds()));
-            }
-        }
-        @Override public void handleSourceEvent(int worker, SourceEvent event) {
-            acknowledge(worker, event);
-            delegate.handleSourceEvent(worker, event);
-        }
-        @Override public void handleSourceEvent(int worker, int attempt, SourceEvent event) {
-            acknowledge(worker, event);
-            ((SupportsHandleExecutionAttemptSourceEvent) delegate).handleSourceEvent(worker, attempt, event);
-        }
-
-        @Override public IcebergEnumeratorState snapshotState(long id) throws Exception {
-            IcebergEnumeratorState state = delegate.snapshotState(id);
-            observe(() -> {
-                if (tracker.processed() != null) barriers.capture(id, tracker.processed());
-            });
-            return state;
-        }
-        @Override public void notifyCheckpointComplete(long id) throws Exception {
-            delegate.notifyCheckpointComplete(id);
-            observe(() -> {
-                String revision = barriers.complete(id);
-                if (revision != null) client.checkpoint(revision);
-            });
-        }
-        @Override public void notifyCheckpointAborted(long id) throws Exception {
-            delegate.notifyCheckpointAborted(id);
-            barriers.abort(id);
-        }
-        @Override public void close() throws IOException {
-            enabled = false;
-            try { delegate.close(); } finally { if (client != null) client.close(); }
-        }
-
-        @Override public void addReader(int id) { delegate.addReader(id); }
-        @Override public void handleSplitRequest(int id, String host) { delegate.handleSplitRequest(id, host); }
-        @Override public SplitEnumeratorMetricGroup metricGroup() { return context.metricGroup(); }
-        @Override public int currentParallelism() { return context.currentParallelism(); }
-        @Override public Map<Integer, ReaderInfo> registeredReaders() { return context.registeredReaders(); }
-        @Override public Map<Integer, Map<Integer, ReaderInfo>> registeredReadersOfAttempts() {
-            return context.registeredReadersOfAttempts();
-        }
-        @Override public void signalNoMoreSplits(int worker) { context.signalNoMoreSplits(worker); }
-        @Override public void sendEventToSourceReader(int worker, SourceEvent event) {
-            context.sendEventToSourceReader(worker, event);
-        }
-        @Override public void sendEventToSourceReader(int worker, int attempt, SourceEvent event) {
-            context.sendEventToSourceReader(worker, attempt, event);
-        }
-        @Override public void setIsProcessingBacklog(boolean backlog) { context.setIsProcessingBacklog(backlog); }
-        @Override public void runInCoordinatorThread(Runnable action) { context.runInCoordinatorThread(action); }
-        @Override public <R> void callAsync(Callable<R> task, BiConsumer<R, Throwable> handler) {
-            context.callAsync(task, handler);
-        }
+        var observer = new FlinkObserver<IcebergSourceSplit, IcebergEnumeratorState>(context);
+        var delegate = state == null ? source.createEnumerator(observer) : source.restoreEnumerator(observer, state);
+        return observer.attach(delegate, state, () -> new Iceberg120Adapter(delegate, endpoint, consumer, config));
     }
-
-    @FunctionalInterface
-    private interface Observation { void run() throws Exception; }
 }

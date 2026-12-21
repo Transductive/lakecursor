@@ -5,6 +5,7 @@ import org.apache.iceberg.Table;
 import org.apache.iceberg.flink.source.ScanContext;
 import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
 
+import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,11 +22,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * Never change the source, run another scan, or refresh the catalog.
  */
 final class IcebergPlans {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(IcebergPlans.class);
     private final Table table;
     private final AtomicReference<?> position;
 
     private final String reference;
     private Long lastHead;
+    private boolean headAvailable = true;
     private static final int LOOKAHEAD = 100;
     private final LinkedHashSet<Long> ahead = new LinkedHashSet<>();
 
@@ -47,9 +50,19 @@ final class IcebergPlans {
         return new LakewatchClient.Config(endpoint, name, consumer, reference);
     }
 
-    private static Object read(Object owner, String name) throws ReflectiveOperationException {
-        var field = owner.getClass().getDeclaredField(name);
-        field.setAccessible(true);
+    // Results and positions first appear on discovery. Cache per coordinator, never
+    // in a static map retaining a job class loader across redeployments.
+    private final Map<Class<?>, Map<String, Field>> fields = new HashMap<>();
+
+    private Object read(Object owner, String name) throws ReflectiveOperationException {
+        var type = owner.getClass();
+        var members = fields.computeIfAbsent(type, ignored -> new HashMap<>());
+        Field field = members.get(name);
+        if (field == null) {
+            field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            members.put(name, field);
+        }
         return field.get(owner);
     }
 
@@ -63,11 +76,23 @@ final class IcebergPlans {
         Long end = (Long) read(read(result, "toPosition"), "snapshotId");
         // Iceberg refreshes this table before limiting the scan to max-planning-snapshot-count.
         // Even an empty poll can tell us the branch head, never worker completion.
-        Snapshot head = "main".equals(reference) ? table.currentSnapshot() : table.snapshot(reference);
-        if (head != null && !Objects.equals(lastHead, head.snapshotId())) {
-            observeHead(client, head, end);
-        } else if (head != null) {
-            client.retryHead();
+        if (headAvailable) {
+            try {
+                Snapshot head = "main".equals(reference) ? table.currentSnapshot() : table.snapshot(reference);
+                if (head != null && !Objects.equals(lastHead, head.snapshotId())) {
+                    observeHead(client, head, end);
+                } else if (head != null) {
+                    client.retryHead();
+                }
+            } catch (LinkageError unavailable) {
+                // A missing head API cannot invalidate known split boundaries.
+                headAvailable = false;
+                LOG.warn(
+                        "Iceberg head lookup unavailable. Lakewatch will report only confirmed plans.");
+            } catch (RuntimeException transientFailure) {
+                // Retry on the next poll. Never substitute a plan end for the table head.
+                LOG.debug("Skipping Iceberg head observation ({})", transientFailure.getClass().getSimpleName());
+            }
         }
         if (end == null || end.equals(start)) return;
         var splits = (Collection<IcebergSourceSplit>) read(result, "splits");
