@@ -39,7 +39,7 @@ var watched = LakewatchIceberg.wrap(iceberg, config);
 Run these commands in the Lakewatch repository root with Docker running.
 
 ```sh
-docker compose up -d --build lakewatch
+docker compose -f compose.tools.yaml up -d --build lakewatch
 docker compose -f compose.tools.yaml run --rm flink-smoke
 ```
 

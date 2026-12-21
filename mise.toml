@@ -4,11 +4,11 @@ zola = "0.23.6"
 
 [tasks.up]
 description = "Build and start Lakewatch on localhost:7878"
-run = "docker compose up -d --build lakewatch"
+run = "docker compose -f compose.tools.yaml up -d --build lakewatch"
 
 [tasks.demo]
 description = "Start only the temporary simulator on localhost:7879"
-run = ["docker compose build lakewatch", "docker compose -f compose.tools.yaml --profile demo up -d --no-deps demo"]
+run = ["docker compose -f compose.tools.yaml build lakewatch", "docker compose -f compose.tools.yaml --profile demo up -d --no-deps demo"]
 
 [tasks.stop]
 description = "Stop Lakewatch, the simulator and smoke services"
@@ -16,11 +16,11 @@ run = "docker compose -f compose.tools.yaml --profile demo --profile smoke stop"
 
 [tasks.build]
 description = "Build the local Linux server image"
-run = "docker compose build lakewatch"
+run = "docker compose -f compose.tools.yaml build lakewatch"
 
 [tasks."build:images"]
 description = "Build the Rust service and both standalone JVM pipelines"
-run = "docker compose --profile smoke build lakewatch flink spark"
+run = "docker compose -f compose.tools.yaml --profile smoke build lakewatch flink spark"
 
 [tasks."images:stage"]
 description = "CI only, upload smoke-tested images for this architecture"
@@ -119,7 +119,7 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
+run = ["actionlint", "docker compose --profile smoke config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with three disposable PostgreSQL databases"

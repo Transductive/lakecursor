@@ -14,10 +14,10 @@ const IMAGE: &str = "dist/lakewatch-linux-amd64.tar.gz";
 const SUMS: &str = "dist/SHA256SUMS";
 const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
 
-fn image_names() -> Result<Vec<String>> {
+fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
     let mut names = vec!["lakewatch".to_owned()];
     for engine in ["flink", "spark"] {
-        let pom = fs::read_to_string(format!("{engine}/pom.xml"))?;
+        let pom = fs::read_to_string(root.join(engine).join("pom.xml"))?;
         let doc = roxmltree::Document::parse(&pom)?;
         let property = format!("{engine}.version");
         let version = doc
@@ -42,7 +42,7 @@ pub fn images(publish: bool) -> Result<()> {
         Command::new("git").args(["rev-parse", "HEAD"]).read()? == sha,
         "Unexpected checkout"
     );
-    for name in image_names()? {
+    for name in image_names(&env::current_dir()?)? {
         let repo = format!("ghcr.io/transductive/{name}");
         let revision = format!("{repo}:sha-{sha}");
         if publish {
@@ -75,25 +75,43 @@ pub fn images(publish: bool) -> Result<()> {
 }
 
 #[test]
-fn pipeline_names_match_engine_versions() {
-    let compose = include_str!("../../compose.yaml");
-    for (engine, pom) in [
-        ("flink", include_str!("../../flink/pom.xml")),
-        ("spark", include_str!("../../spark/pom.xml")),
-    ] {
-        let doc = roxmltree::Document::parse(pom).unwrap();
-        let property = format!("{engine}.version");
-        let version = doc
-            .descendants()
-            .find(|n| n.has_tag_name(property.as_str()))
-            .and_then(|n| n.text())
-            .expect("missing engine version");
-        let image = format!("image: lakewatch-{engine}-{version}:local");
-        assert!(
-            compose.lines().any(|line| line.trim() == image),
-            "Expected {image}"
+fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
+    let public = include_str!("../../compose.yaml");
+    let local = include_str!("../../compose.build.yaml");
+    let mut revision = None;
+    for name in image_names(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .as_path(),
+    )? {
+        let image = format!("image: ghcr.io/transductive/{name}:sha-");
+        let sha = public
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(&image))
+            .with_context(|| format!("Missing {image}"))?;
+        ensure!(
+            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Pin {name} to the full commit SHA"
+        );
+        ensure!(
+            *revision.get_or_insert(sha) == sha,
+            "All three images must come from the same commit"
+        );
+        let image = format!("image: {name}:local");
+        ensure!(
+            local.lines().any(|line| line.trim() == image),
+            "Missing {image}"
         );
     }
+    for line in public.lines().map(str::trim) {
+        ensure!(
+            !line.starts_with("build:")
+                && !line.starts_with("include:")
+                && line != "pull_policy: never",
+            "The public Compose file must run without a checkout"
+        );
+    }
+    Ok(())
 }
 
 fn pom(module: &str, version: &str, has_parent: bool) -> Result<()> {

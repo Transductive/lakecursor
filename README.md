@@ -37,43 +37,45 @@ positions has been evicted, Lakewatch keeps the pointer and marks the distance u
 
 ## Get Started
 
-For a quick demo on Linux amd64, download `lakewatch-linux-amd64.tar.gz` from
-[the 0.0.1 release](https://github.com/Transductive/lakewatch/releases/tag/v0.0.1),
-check it against `SHA256SUMS` and run
+### Five readers on one Iceberg table
+
+In an empty directory with Docker Compose, run
 
 ```sh
-docker load -i lakewatch-linux-amd64.tar.gz
-docker run --rm -p 127.0.0.1:7879:7878 lakewatch:v0.0.1 --demo
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakewatch/main/compose.yaml
+docker compose --profile smoke up
 ```
 
-Open [the simulator](http://127.0.0.1:7879/) to follow the sample readers.
+Compose pulls the public Linux images for AMD64 or ARM64. The [Compose file](compose.yaml) is the only file you need.
+Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` table and choose **Go live**.
+Three Flink jobs and two Spark queries read Iceberg from RustFS. Watch one Flink job restore an earlier savepoint and catch up.
+
+The jobs exit after both engines verify the result. The dashboard stays open until you press Ctrl+C.
+Run `docker compose --profile smoke down` to remove the stack. For the service alone, run `docker compose up -d lakewatch`.
+
+### Quick simulator
+
+To explore the UI with synthetic reports and a single container, run
+
+```sh
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:latest --demo
+```
+
+Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
 
 ### Build from source
 
-With Docker Compose, a Rust toolchain with a linker and [mise](https://mise.jdx.dev/), run these from the checkout. Review the task definitions before trusting a fresh checkout.
+With Docker Compose, a Rust toolchain with a linker and [mise](https://mise.jdx.dev/), review the checkout's task definitions before trusting them.
 
 ```sh
 git clone https://github.com/Transductive/lakewatch.git
 cd lakewatch
 mise trust
 mise install
-mise run demo
-```
-
-Open the [demo dashboard](http://127.0.0.1:7879/?page=datasets).
-Choose **Consumer** to locate a reader, then **Go live** to follow its next move.
-
-To watch Flink and Spark read Iceberg from a temporary RustFS S3 bucket, run
-
-```sh
 mise run smoke:mixed
 ```
 
-Open [Datasets](http://127.0.0.1:7878/?page=datasets) and select the printed
-`smoke.mixed_*` table. Three Flink jobs and two Spark queries share one table.
-Watch one Flink job restore an earlier savepoint, move backward and catch up.
-The task stops the temporary object store and leaves the dashboard on port 7878.
-For Docker alone, run `docker compose --profile smoke up --build`. The [smoke guide](docs/testing.md) describes the images and checks.
+This builds the three Lakewatch images locally. The [smoke guide](docs/testing.md) covers configuration, the Docker-only build and verification.
 
 ## Connect a Reader
 
@@ -156,10 +158,11 @@ in instants even when byte counts are unknown.
 
 ## Develop with Lakewatch
 
-Run `mise tasks` for the full list. The local tasks use Docker, so a host Maven or Rust installation is optional.
+Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo xtask` require a Rust toolchain and linker.
 
 | Task | What it does |
 | --- | --- |
+| `mise run build:images` | Build the server and both pipeline images from source |
 | `mise run demo` / `mise run up` | Start the isolated simulator on 7879 or the server on 7878 |
 | `mise run smoke:flink` / `mise run smoke:spark` | Run the Iceberg reader suites against the local server |
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
@@ -174,7 +177,7 @@ Run `mise tasks` for the full list. The local tasks use Docker, so a host Maven 
 
 Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `mise run test:xtask` to check the task runner.
 
-Start the server with `mise run up` before smoke tests. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
+The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
 Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 

@@ -1,0 +1,28 @@
+# Contributor builds override only the three Lakewatch images.
+services:
+  lakewatch:
+    image: lakewatch:local
+    pull_policy: never
+    build:
+      context: .
+      labels: &image_labels
+        org.opencontainers.image.revision: ${GITHUB_SHA:-local}
+        org.opencontainers.image.version: ${GITHUB_SHA:-local}
+
+  flink:
+    image: lakewatch-flink-1.20.6:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args: {ENGINE: flink}
+      labels: *image_labels
+
+  spark:
+    image: lakewatch-spark-3.5.7:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args: {ENGINE: spark}
+      labels: *image_labels

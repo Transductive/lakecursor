@@ -16,7 +16,8 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const BASE: &str = "https://transductive.github.io/lakewatch/";
 const REPO: &str = "https://github.com/Transductive/lakewatch/blob/main/";
-const FILES: [&str; 3] = [
+const FILES: [&str; 4] = [
+    "compose.yaml",
     "proto/lakewatch.proto",
     "proto/reader-v1.jsonl",
     "deploy/lakewatch.conf",
