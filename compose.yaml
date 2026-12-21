@@ -98,7 +98,7 @@ services:
 
   mixed-smoke:
     profiles: [smoke]
-    image: maven:3.9-eclipse-temurin-17
+    build: {context: ., target: java-tasks}
     depends_on: [lakewatch]
     working_dir: /suite
     environment:
@@ -122,7 +122,7 @@ services:
       - ./tools:/suite/tools:ro
       - spark-maven:/cache/spark
       - flink-maven:/cache/flink
-    command: ["sh", "tools/mixed.sh"]
+    command: ["xtask", "mixed"]
 
   hudi-spark-smoke:
     profiles: [smoke]
@@ -177,7 +177,7 @@ services:
 
   sdk:
     profiles: [package]
-    image: maven:3.9-eclipse-temurin-17
+    build: {context: ., target: java-tasks}
     working_dir: /suite
     volumes:
       - ./java:/suite/java:ro
@@ -205,7 +205,7 @@ services:
       - ./dist:/dist
       - spark-maven:/cache/spark
       - flink-maven:/cache/flink
-    command: ["sh", "tools/package.sh"]
+    command: ["xtask", "sdk-jars"]
 
 volumes:
   hudi-spark-maven:

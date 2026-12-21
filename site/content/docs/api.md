@@ -1,4 +1,4 @@
-# API reference
+# API Reference
 
 Wrap an existing Flink source or Spark streaming reader. All four integrations send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
 
@@ -15,15 +15,22 @@ Wrap an existing Flink source or Spark streaming reader. All four integrations s
 - [LakewatchSpark](api/spark/io/transductive/lakewatch/LakewatchSpark.html) intercepts one load and returns Spark's own DataFrame through [WatchedStream](api/spark/io/transductive/lakewatch/WatchedStream.html).
 - [LakewatchSpark.Config](api/spark/io/transductive/lakewatch/LakewatchSpark.Config.html) chooses the query, catalog table, shared dataset and checkpoint policy.
 
-## Apache Hudi
+## Hudi on Apache Flink
 
-- [Spark Javadoc](api/hudi-spark/index.html) and [LakewatchHudiSpark](api/hudi-spark/io/transductive/lakewatch/LakewatchHudiSpark.html) cover Hudi [stream loading](api/hudi-spark/io/transductive/lakewatch/WatchedStream.html) and automatic listener cleanup.
-- [Flink Javadoc](api/hudi-flink/index.html) and [LakewatchHudiFlink](api/hudi-flink/io/transductive/lakewatch/LakewatchHudiFlink.html) cover the Source V2 wrapper.
+- [Flink Javadoc](api/hudi-flink/index.html)
+- [LakewatchHudiFlink](api/hudi-flink/io/transductive/lakewatch/LakewatchHudiFlink.html) wraps an existing Hudi Source V2 and observes split acknowledgements.
+- [LakewatchHudiFlink.Config](api/hudi-flink/io/transductive/lakewatch/LakewatchHudiFlink.Config.html) sets a shared dataset alias, reader name and reporting endpoint.
 
-## Other engines
+## Hudi on Apache Spark
+
+- [Spark Javadoc](api/hudi-spark/index.html)
+- [LakewatchHudiSpark](api/hudi-spark/io/transductive/lakewatch/LakewatchHudiSpark.html) observes one Hudi stream and returns Spark's own DataFrame through [WatchedStream](api/hudi-spark/io/transductive/lakewatch/WatchedStream.html).
+- [LakewatchHudiSpark.Config](api/hudi-spark/io/transductive/lakewatch/LakewatchHudiSpark.Config.html) chooses the query, Hudi table root, dataset alias and checkpoint policy.
+
+## Other Engines
 
 Follow the [v1 specification](@/docs/sdk.md). The [protobuf definition](files/lakewatch.proto) describes the gRPC method and field types. The [example requests](files/reader-v1.jsonl) exercise both position types, partial file progress and an expired checkpoint.
 
-## Build locally
+## Build Locally
 
 Run `mise run sdk` from the repository root. The archive in `dist/lakewatch-sdk-v1.tar.gz` includes one runtime JAR and a matching Javadoc JAR per connector. Select the runtime JAR for your table format and engine.

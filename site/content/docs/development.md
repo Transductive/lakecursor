@@ -1,6 +1,19 @@
 # Development
 
-From a checkout, use Docker Compose to build the service, package the clients and run the integration tests. For native development use a current Rust stable toolchain, a C linker, Java 17 and Maven 3.9.
+Install [mise](https://mise.jdx.dev/), Docker Compose and a current stable Rust toolchain with a linker. On Windows, the default MSVC toolchain needs the Visual Studio C++ build tools and Windows SDK. The Docker builds provide Java 17 and Maven 3.9.
+
+## Run project tasks
+
+Review `mise.toml` before trusting the checkout. Use the same commands on Windows, macOS and Linux.
+
+```sh
+mise trust
+mise install
+mise run check
+mise run package
+```
+
+Mise calls [cargo xtask](../../../xtask/src/main.rs) for multi-step automation. The task runner has a separate manifest and lockfile so running it does not build the server. Run `mise run test:xtask` to check the runner itself. Use `mise tasks` for the full list.
 
 ## Check the service
 
@@ -15,23 +28,19 @@ The PostgreSQL tests use three separate empty disposable databases. Set `LAKEWAT
 ## Check the clients
 
 ```sh
-docker compose up -d --build lakewatch
-docker compose run --rm flink-smoke
-docker compose run --rm spark-smoke
-docker compose run --rm mixed-smoke
-docker compose run --rm hudi-spark-smoke
-docker compose run --rm hudi-flink-smoke
+mise run up
+mise run smoke:flink
+mise run smoke:spark
+mise run smoke:mixed
+mise run smoke:hudi-spark
+mise run smoke:hudi-flink
 ```
 
 The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside `flink`, `spark`, `hudi-flink` or `hudi-spark` for unit tests and the corresponding Javadoc JAR.
 
 ## Check the website
 
-Install [mise](https://mise.jdx.dev/), Python 3.12 or newer, and Docker Compose. Review the repository’s mise.toml before trusting it.
-
 ```sh
-mise trust
-mise install
 mise run site:check
 mise run site:serve
 ```

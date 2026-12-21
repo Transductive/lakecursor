@@ -1,6 +1,20 @@
 # syntax=docker/dockerfile:1
 FROM rust:1-bookworm AS toolchain
 WORKDIR /work
+# The same task runner runs on the host, in the Java builder and in benchmark sidecars.
+FROM toolchain AS tasks
+COPY xtask/ .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/work/target \
+    cargo build --locked && cp target/debug/xtask /xtask
+
+FROM debian:bookworm-slim AS task-runner
+COPY --from=tasks /xtask /usr/local/bin/xtask
+ENTRYPOINT ["xtask"]
+
+FROM maven:3.9-eclipse-temurin-17 AS java-tasks
+COPY --from=tasks /xtask /usr/local/bin/xtask
+
 FROM toolchain AS lint
 RUN rustup component add clippy
 
@@ -21,8 +35,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM test AS postgres-test
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
-    cargo test --locked --test service --no-run --message-format=json > /tmp/tests.json && \
-    cp "$(sed -n 's/.*"executable":"\([^"]*\/service-[^"]*\)".*/\1/p' /tmp/tests.json)" /service
+    --mount=from=tasks,source=/xtask,target=/usr/local/bin/xtask \
+    xtask service-test
 ENTRYPOINT ["/service", "--ignored", "postgres_"]
 
 FROM builder AS release

@@ -24,24 +24,28 @@ run = "docker build --target test ."
 
 [tasks."test:postgres"]
 description = "Run Rust checks plus PostgreSQL rollover and recovery on disposable storage"
-run = "python3 tools/postgres.py"
-run_windows = "py tools/postgres.py"
+run = "cargo xtask test:postgres"
 
 [tasks."release:check"]
 description = "Verify package versions and the release tag when present"
-run = "python3 tools/release.py check"
-run_windows = "py tools/release.py check"
+run = "cargo xtask release:check"
 
 [tasks.sdk]
 description = "Test and package all four readers, Javadocs and optional gRPC"
-run = "python3 tools/release.py sdk"
-run_windows = "py tools/release.py sdk"
+run = "cargo xtask sdk"
+
+[tasks."sdk:verify"]
+description = "Verify the current SDK archive and checksums"
+run = "cargo xtask sdk:verify"
+
+[tasks."site:render"]
+description = "Rebuild the guide using the matching SDK already in dist"
+run = "cargo xtask site:build"
 
 [tasks."site:check"]
 description = "Build the SDK, render the field guide and verify local links"
 depends = ["sdk"]
-run = "python3 tools/site.py --reuse-sdk"
-run_windows = "py tools/site.py --reuse-sdk"
+run = "cargo xtask site:build"
 
 [tasks."site:build"]
 depends = ["site:check"]
@@ -49,8 +53,20 @@ depends = ["site:check"]
 [tasks."site:serve"]
 description = "Build and serve the field guide at localhost:8788"
 depends = ["sdk"]
-run = "python3 tools/site.py --reuse-sdk --serve"
-run_windows = "py tools/site.py --reuse-sdk --serve"
+run = "cargo xtask site:serve"
+
+[tasks.example]
+description = "Report a sample reader one snapshot behind to localhost:7878"
+run = "cargo xtask example"
+
+[tasks."example:catchup"]
+description = "Advance the sample reader to the head on localhost:7878"
+run = "cargo xtask example:catchup"
+
+[tasks.bench]
+description = "Benchmark isolated storage [readers] [postgres]"
+depends = ["build"]
+run = "cargo xtask bench"
 
 [tasks."smoke:flink"]
 description = "Iceberg on Flink with checkpoints off and on"
@@ -62,7 +78,7 @@ run = "docker compose run --rm spark-smoke"
 
 [tasks."smoke:mixed"]
 description = "Three Flink and two Spark readers on one Iceberg table"
-run = "docker compose run --rm mixed-smoke"
+run = "docker compose run --rm --build mixed-smoke"
 
 [tasks."smoke:hudi-flink"]
 description = "Hudi Source V2 including Parquet writes and reads"
@@ -74,21 +90,32 @@ run = "docker compose run --rm hudi-spark-smoke"
 
 [tasks."smoke:catchup"]
 description = "Flink catching up to 100 snapshots, configurable with LAKEWATCH_FLINK_BACKLOG"
-env = { LAKEWATCH_FLINK_MODE = "catchup" }
-run = "docker compose run --rm flink-smoke"
+run = "cargo xtask smoke:catchup"
+
+[tasks."smoke:rescale"]
+description = "Restore from three workers to two [seconds]"
+run = "cargo xtask smoke:rescale"
+
+[tasks."test:xtask"]
+description = "Format check, lint and test the Rust automation"
+run = [
+  "cargo fmt --manifest-path xtask/Cargo.toml --check",
+  "cargo clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings",
+  "cargo test --locked --manifest-path xtask/Cargo.toml"
+]
 
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
-depends = ["release:check"]
+depends = ["release:check", "test:xtask"]
 run = ["actionlint", "docker compose --profile demo --profile smoke --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with three disposable PostgreSQL databases"
-run = ["cargo fmt --check", "cargo clippy --locked --all-targets -- -D warnings", "cargo test --locked -- --include-ignored"]
+run = "cargo xtask ci:rust"
 
 [tasks."ci:smoke"]
 description = "Run one native Linux CI engine against a temporary authenticated server"
-run = "sh tools/ci-smoke.sh"
+run = "cargo xtask ci:smoke"
 
 [tasks.check]
 description = "Local workflow, Rust, PostgreSQL, SDK and site checks without a running Lakewatch"
@@ -96,10 +123,13 @@ depends = ["ci:lint", "test:postgres", "site:check"]
 
 [tasks."release:bundle"]
 description = "Verify existing SDK and guide, smoke the amd64 image and write release checksums"
-run = "python3 tools/release.py bundle"
-run_windows = "py tools/release.py bundle"
+run = "cargo xtask release:bundle"
+
+[tasks."release:publish"]
+description = "Attach verified archives to a private CI release tag"
+run = "cargo xtask release:publish"
 
 [tasks.package]
 description = "Create all private release artifacts locally without publishing"
 depends = ["site:check"]
-run = "mise run release:bundle"
+run = "cargo xtask release:bundle"

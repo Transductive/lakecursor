@@ -1,4 +1,5 @@
 /target/
+/xtask/target/
 /flink/target/
 /java-grpc/target/
 /spark/target/
@@ -10,3 +11,4 @@
 .env
 *.log
 /dist/
+/mise.local.toml

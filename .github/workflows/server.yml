@@ -34,13 +34,9 @@ jobs:
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
           version: 2026.11.6
-      - run: |
-          rustup update stable --no-self-update
-          rustup default stable
-          rustup component add clippy rustfmt
-          for db in lw_test lw_cap lw_ui; do
-            docker exec "${{ job.services.postgres.id }}" createdb -U postgres "$db"
-          done
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup component add clippy rustfmt
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -48,6 +44,8 @@ jobs:
             target/debug
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run ci:rust
+        env:
+          LAKEWATCH_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-server

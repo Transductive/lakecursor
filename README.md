@@ -1,6 +1,6 @@
 # Lakewatch
 
-**Where is each streaming reader on your Iceberg or Hudi table?**
+**Using an open table format like Iceberg or Hudi? See how far your streaming reader is from the latest commit.**
 
 Lakewatch is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
 Follow Flink and Spark consumers through Iceberg snapshots or Hudi completion
@@ -35,7 +35,7 @@ positions has been evicted, Lakewatch keeps the pointer and marks the distance u
 
 ## Get Started
 
-With Docker Compose, Python 3.11+ and [mise](https://mise.jdx.dev/), run these from the checkout. Review the task definitions before trusting a fresh checkout.
+With Docker Compose, a Rust toolchain with a linker and [mise](https://mise.jdx.dev/), run these from the checkout. Review the task definitions before trusting a fresh checkout.
 
 ```sh
 git clone https://github.com/Transductive/lakewatch.git
@@ -150,10 +150,14 @@ Run `mise tasks` for the full list. The local tasks use Docker, so a host Maven 
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
 | `mise run stop` | Stop the two local services and preserve volumes |
+| `mise run example` / `mise run example:catchup` | Send sample reports to the local server and advance the reader |
+| `mise run bench 10000` | Measure storage and process memory in a disposable instance |
 | `mise run test:postgres` | Run Clippy and Rust tests, including disposable PostgreSQL |
 | `mise run check` | Check workflows, versions, Rust, storage, Java, Javadocs and guide links |
 | `mise run site:serve` | Serve the local guide at port 8788 |
 | `mise run package` | Create the SDK, site, Linux amd64 image and checksums in `dist/` without publishing |
+
+Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `mise run test:xtask` to check the task runner.
 
 Start the server with `mise run up` before smoke tests. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 

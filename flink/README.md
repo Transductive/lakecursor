@@ -53,25 +53,18 @@ Expand a reader in [Consumers](http://127.0.0.1:7878/?page=consumers). Under **S
 | `rescale` | `flink-rescaled` | Stop three workers with work in flight, then restore from a savepoint with two workers under the same consumer name. |
 | `catchup` | `flink-catchup` | Three checkpointed workers read one snapshot per planning poll while the branch keeps advancing. |
 
-To watch the reader close a 100-snapshot gap, run this from PowerShell.
+To watch the reader close a 100-snapshot gap over a 20-minute run, pass the backlog and duration in seconds.
 
-```powershell
-$env:LAKEWATCH_FLINK_MODE = "catchup"
-$env:LAKEWATCH_FLINK_BACKLOG = "100"
-$env:LAKEWATCH_FLINK_SECONDS = "1200"
-docker compose run --rm flink-smoke
-Remove-Item Env:LAKEWATCH_FLINK_MODE, Env:LAKEWATCH_FLINK_BACKLOG, Env:LAKEWATCH_FLINK_SECONDS
+```sh
+mise run smoke:catchup 100 1200
 ```
 
 Catchup mode commits a baseline snapshot plus the requested backlog before starting the reader. The default backlog is 100. Use a positive integer, or pass `-Dlakewatch.backlog=100` to Maven with `-Dlakewatch.mode=catchup`. New snapshots arrive about every three seconds. The test compares reported lag with the actual commit order and checks that the gap shrinks. A short run can end with work outstanding. For gaps larger than the 100-snapshot metadata window, allow time for the planner to fill the missing links. Choose **Last 250** in the graph to see the baseline and the head together.
 
-To try a five-minute run after rescaling, use PowerShell.
+To try a five-minute run after rescaling, pass the duration in seconds.
 
-```powershell
-$env:LAKEWATCH_FLINK_MODE = "rescale"
-$env:LAKEWATCH_FLINK_SECONDS = "300"
-docker compose run --rm flink-smoke
-Remove-Item Env:LAKEWATCH_FLINK_MODE, Env:LAKEWATCH_FLINK_SECONDS
+```sh
+mise run smoke:rescale 300
 ```
 
 The duration accepts whole seconds from 30 to 1,200 per job. For a single 20-minute run with checkpoints, set `LAKEWATCH_FLINK_MODE=on` and `LAKEWATCH_FLINK_SECONDS=1200`. The clock starts at RUNNING, after the optional rescale. Build time, cluster startup, savepoint preparation and cancellation are additional. The initial Maven download is cached in a Compose volume. JUnit removes the temporary table. Lakewatch retains the reports under normal retention.

@@ -4,7 +4,7 @@ The site uses Zola 0.23.6, the Rust static site generator. The blue and gray pal
 
 ## Preview locally
 
-Install [mise](https://mise.jdx.dev/), Python 3.12 or newer and Docker with Compose. From the repository root, review `mise.toml` and run
+Install [mise](https://mise.jdx.dev/), a Rust toolchain with a linker and Docker with Compose. From the repository root, review `mise.toml` and run
 
 ```sh
 mise trust
@@ -14,11 +14,11 @@ mise run site:serve
 
 Open [localhost:8788](http://127.0.0.1:8788/). Stop with Ctrl+C. To build without serving, run `mise run site:check`.
 
-The build runs the SDK unit tests and Java 17 Javadoc with warnings treated as errors, builds the static site and checks internal HTML links, assets and fragments. To iterate on prose with an existing matching SDK, run `mise exec -- python3 tools/site.py --reuse-sdk` or use `py` on Windows.
+The build runs the SDK unit tests and Java 17 Javadoc with warnings treated as errors, builds the static site and checks internal HTML links, assets and fragments. To iterate on prose with an existing matching SDK, run `mise run site:render`.
 
 ## Edit a guide
 
-The [build script](../tools/site.py) reads the integration READMEs, [usage guides](../docs), [deployment guide](../deploy/README.md) and [SDK contract](../proto/SDK-v1.md). Edit those Markdown files directly. Titles, summaries and navigation order live in the GUIDES list. The build assembles a temporary Zola content tree. The [API index](content/docs/api.md) and [development guide](content/docs/development.md) live here. The generated Javadoc lives under `api/flink/`, `api/spark/`, `api/hudi-flink/` and `api/hudi-spark/` in the output.
+The [Rust task](../xtask/src/site.rs) reads the integration READMEs, [usage guides](../docs), [deployment guide](../deploy/README.md) and [SDK contract](../proto/SDK-v1.md). Edit those Markdown files directly. Titles, summaries and navigation order live in the GUIDES list. The build assembles a temporary Zola content tree. The [API index](content/docs/api.md) and [development guide](content/docs/development.md) live here. The generated Javadoc lives under `api/flink/`, `api/spark/`, `api/hudi-flink/` and `api/hudi-spark/` in the output.
 
 ## Private delivery
 

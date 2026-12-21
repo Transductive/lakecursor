@@ -1,0 +1,225 @@
+use crate::{Container, ENGINES, Run, SDK, SITE, docker, wait_ready};
+use anyhow::{Context, Result, ensure};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    env,
+    fs::{self, File},
+    io::{self, Read},
+    process::{Command, Stdio},
+};
+
+const IMAGE: &str = "dist/lakewatch-linux-amd64.tar.gz";
+const SUMS: &str = "dist/SHA256SUMS";
+const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
+
+fn pom(module: &str, version: &str, has_parent: bool) -> Result<()> {
+    let text = fs::read_to_string(format!("{module}/pom.xml"))?;
+    let doc = roxmltree::Document::parse(&text)?;
+    let project = doc.root_element();
+    let check = |node: roxmltree::Node| {
+        node.children()
+            .find(|n| n.has_tag_name("version"))
+            .and_then(|v| v.text())
+            == Some(version)
+    };
+    ensure!(
+        check(project)
+            && (!has_parent
+                || project
+                    .children()
+                    .find(|n| n.has_tag_name("parent"))
+                    .is_some_and(check)),
+        "{module}/pom.xml must match {version}"
+    );
+    Ok(())
+}
+
+pub fn version() -> Result<String> {
+    let manifest = fs::read_to_string("Cargo.toml")?.parse::<toml::Table>()?;
+    let v = manifest["package"]["version"]
+        .as_str()
+        .context("Missing version")?;
+    ensure!(
+        v.split('.').count() == 3
+            && v.split('.')
+                .all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())),
+        "Expected a numeric release version"
+    );
+    let lock = fs::read_to_string("Cargo.lock")?.parse::<toml::Table>()?;
+    ensure!(
+        lock["package"]
+            .as_array()
+            .context("Missing lockfile packages")?
+            .iter()
+            .any(|p| p["name"].as_str() == Some("lakewatch") && p["version"].as_str() == Some(v)),
+        "Update Cargo.lock"
+    );
+    for module in ENGINES {
+        pom(module, v, true)?;
+    }
+    for module in ["java", "java-grpc"] {
+        pom(module, v, false)?;
+    }
+    if env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag") {
+        ensure!(
+            env::var("GITHUB_REF_NAME")? == format!("v{v}"),
+            "Expected release tag v{v}"
+        );
+    }
+    println!("Verified Lakewatch {v} in Cargo, the lockfile and all Maven modules");
+    Ok(v.to_owned())
+}
+
+pub type Files = BTreeMap<String, Vec<u8>>;
+pub fn checksums(files: &Files) -> String {
+    files
+        .iter()
+        .map(|(name, data)| format!("{:x}  {name}\n", Sha256::digest(data)))
+        .collect()
+}
+pub fn sdk(v: &str) -> Result<Files> {
+    let mut files = Files::new();
+    for entry in tar::Archive::new(GzDecoder::new(File::open(SDK)?)).entries()? {
+        let mut entry = entry?;
+        let name = entry
+            .path()?
+            .to_str()
+            .context("Invalid SDK filename")?
+            .to_string();
+        ensure!(
+            !name.contains(['/', '\\']) && entry.header().entry_type().is_file(),
+            "Invalid SDK member {name}"
+        );
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data)?;
+        ensure!(
+            !data.is_empty() && files.insert(name.clone(), data).is_none(),
+            "Empty or duplicate {name}"
+        );
+    }
+    let mut expected = vec![format!("lakewatch-grpc-{v}.jar")];
+    for engine in ENGINES {
+        for suffix in ["", "-javadoc"] {
+            expected.push(format!("lakewatch-{engine}-{v}{suffix}.jar"));
+        }
+    }
+    expected.sort();
+    ensure!(
+        files
+            .keys()
+            .filter(|n| n.ends_with(".jar"))
+            .eq(expected.iter()),
+        "Unexpected or missing SDK JARs for {v}"
+    );
+    let sums = files
+        .remove("SHA256SUMS")
+        .context("Missing SDK checksums")?;
+    ensure!(
+        sums == checksums(&files).as_bytes(),
+        "SDK checksums do not match"
+    );
+    println!("Verified reader JARs, Javadocs, optional gRPC and SDK checksums");
+    Ok(files)
+}
+fn archive_sums() -> Result<String> {
+    let mut sums = String::new();
+    for path in ARCHIVES {
+        let mut hash = Sha256::new();
+        io::copy(&mut File::open(path)?, &mut hash)?;
+        sums += &format!(
+            "{:x}  {}\n",
+            hash.finalize(),
+            path.trim_start_matches("dist/")
+        );
+    }
+    Ok(sums)
+}
+
+pub fn bundle() -> Result<()> {
+    let v = version()?;
+    sdk(&v)?;
+    let mut site = zip::ZipArchive::new(File::open(SITE)?)?;
+    site.by_name("index.html")?;
+    for i in 0..site.len() {
+        io::copy(&mut site.by_index(i)?, &mut io::sink())?;
+    }
+    let image = format!("lakewatch:v{v}");
+    let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
+    docker(&[
+        "build",
+        "--platform",
+        "linux/amd64",
+        "--label",
+        &format!("org.opencontainers.image.revision={revision}"),
+        "-t",
+        &image,
+        ".",
+    ])
+    .run()?;
+    ensure!(
+        docker(&["run", "--rm", &image, "--version"]).read()? == format!("lakewatch {v}"),
+        "Wrong image version"
+    );
+    {
+        let server = Container::start(&["-p", "127.0.0.1::7878", &image])?;
+        let address = docker(&["port", &server.0, "7878/tcp"]).read()?;
+        wait_ready(|| {
+            ureq::get(format!("http://{address}/healthz"))
+                .call()
+                .is_ok_and(|r| r.status() == 200)
+        })?;
+    }
+    let tmp = tempfile::NamedTempFile::new_in("dist")?;
+    let mut gzip = GzEncoder::new(tmp, Compression::fast());
+    let mut save = docker(&["save", &image]).stdout(Stdio::piped()).spawn()?;
+    let copy = io::copy(&mut save.stdout.take().unwrap(), &mut gzip);
+    ensure!(save.wait()?.success(), "Docker image export failed");
+    copy?;
+    gzip.finish()?.persist(IMAGE)?;
+    fs::write(SUMS, archive_sums()?)?;
+    println!("Lakewatch v{v} archives and checksums ready in dist");
+    Ok(())
+}
+
+pub fn publish() -> Result<()> {
+    let tag = format!("v{}", version()?);
+    ensure!(
+        env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag")
+            && env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakewatch"),
+        "Requires a Lakewatch release tag"
+    );
+    Command::new("git")
+        .args(["merge-base", "--is-ancestor", "HEAD", "origin/main"])
+        .run()?;
+    ensure!(
+        Command::new("gh")
+            .args([
+                "repo",
+                "view",
+                "--json",
+                "visibility",
+                "--jq",
+                ".visibility"
+            ])
+            .read()?
+            == "PRIVATE",
+        "Expected a private repository"
+    );
+    ensure!(
+        fs::read_to_string(SUMS)? == archive_sums()?,
+        "Release checksums do not match"
+    );
+    Command::new("gh")
+        .args(["release", "create", &tag])
+        .args(ARCHIVES)
+        .args([
+            SUMS,
+            "--verify-tag",
+            "--generate-notes",
+            "--title",
+            &format!("Lakewatch {tag}"),
+        ])
+        .run()
+}

@@ -2,7 +2,7 @@
 
 ## Local release checks
 
-From the checkout, run `mise run check` with Python 3.11+ and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
+From the checkout, run `mise run check` with a Rust toolchain with a linker and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
 
 To follow the five separate CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
 
@@ -18,7 +18,7 @@ mise run stop
 
 ## Five readers on one Iceberg table
 
-Start an updated Lakewatch server with `docker compose up -d --build lakewatch`. Run `docker compose run --rm mixed-smoke`. Select the printed `smoke.mixed_*` dataset and choose **Go live**. The test creates a disposable local Hadoop catalog and shares the table directory between two JVMs. It uses real Iceberg files and source connectors. The two engines stay on separate classpaths.
+Start an updated Lakewatch server with `docker compose up -d --build lakewatch`. Run `mise run smoke:mixed`. Select the printed `smoke.mixed_*` dataset and choose **Go live**. The test creates a disposable local Hadoop catalog and shares the table directory between two JVMs. It uses real Iceberg files and source connectors. The two engines stay on separate classpaths.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.
@@ -34,7 +34,7 @@ Run `docker compose run --rm hudi-flink-smoke` to start a separate [Flink MiniCl
 
 ## Memory benchmark
 
-One local Docker Desktop run, Linux release build, 24 logical CPUs, 31 GiB Docker limit, default 50 MB storage budget, PostgreSQL 17. The [script](../tools/reader_bench.py) seeds 100 shared snapshots and issues two events per reader, one processing completion with engine-specific detail and one checkpoint. Half the readers report three Flink workers and half report a Spark micro-batch. Events arrive sequentially through the real HTTP server.
+One local Docker Desktop run, Linux release build, 24 logical CPUs, 31 GiB Docker limit, default 50 MB storage budget, PostgreSQL 17. The [benchmark](../xtask/src/smoke.rs) seeds 100 shared snapshots and issues two events per reader, one processing completion with engine-specific detail and one checkpoint. Half the readers report three Flink workers and half report a Spark micro-batch. Events arrive sequentially through the real HTTP server.
 
 | Readers | Reports | Arrow buffers MB | Memory backend RSS MiB | PostgreSQL relations MB | PostgreSQL backend RSS MiB |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -49,14 +49,11 @@ The last full overview took 101 ms in memory mode and 105 ms with PostgreSQL, in
 
 ### Reproduce on a disposable instance
 
-Build `lakewatch:local` first. The benchmark requires an empty isolated server. Run these commands in a POSIX shell in the project root.
+Run the same workload with the Rust benchmark client. The optional first argument sets the reader count. Each invocation starts its own empty server on an isolated Docker network, samples the server process in its Linux container and removes the containers on completion.
 
 ```sh
-docker run -d --name lw-capacity --network none lakewatch:local
-docker run --rm --pid=container:lw-capacity --network=container:lw-capacity \
-  -v "$PWD/tools:/tools:ro" python:3.13-alpine python /tools/reader_bench.py --readers 10000
-docker stop lw-capacity
-docker rm lw-capacity
+mise run bench 10000
+mise run bench 10000 postgres
 ```
 
-To measure PostgreSQL, repeat with a new Lakewatch container on a private Docker network with a disposable PostgreSQL server. Set LAKEWATCH_DATABASE_URL to the empty test database and give the Python sidecar the new server's PID and network namespaces. The script reads Linux /proc/1/status and refuses a non-Lakewatch PID 1 or a nonempty report log.
+Compare results using the same client and machine.

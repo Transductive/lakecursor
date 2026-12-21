@@ -56,19 +56,16 @@ The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878
 
 For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
 
-Compose smoke jobs read the dashboard through `LAKEWATCH_URL`. Override `LAKEWATCH_REPORT_ENDPOINT` to send reports to a separate listener. The smoke images use the thin readers. To test the optional transport, extract the SDK and mount its gRPC JAR into the container. Set `LAKEWATCH_GRPC_JAR` to the mounted path for Maven's integration test classpath. For example, from a shell with the SDK extracted in the current directory, run
+Compose smoke jobs read the dashboard through `LAKEWATCH_URL`. Override `LAKEWATCH_REPORT_ENDPOINT` to send reports to a separate listener. The smoke images use the thin readers. To test the optional transport, extract the SDK and mount its gRPC JAR into the container. Set `LAKEWATCH_GRPC_JAR` to the mounted path for Maven's integration test classpath. For example, with the SDK extracted in the current directory, run
 
 ```sh
-docker compose run --rm \
-  -v "$(realpath lakewatch-grpc-*.jar):/opt/lakewatch-grpc.jar:ro" \
-  -e LAKEWATCH_GRPC_JAR=/opt/lakewatch-grpc.jar \
-  -e LAKEWATCH_REPORT_ENDPOINT=grpc://lakewatch:50051 flink-smoke
+docker compose run --rm -v ./lakewatch-grpc-0.0.1.jar:/opt/lakewatch-grpc.jar:ro -e LAKEWATCH_GRPC_JAR=/opt/lakewatch-grpc.jar -e LAKEWATCH_REPORT_ENDPOINT=grpc://lakewatch:50051 flink-smoke
 ```
 
 To route Lakewatch requests through a network proxy, set `LAKEWATCH_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. This does not change Iceberg catalog or data connections. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
 
 ## Packaging
 
-Run `docker compose run --rm sdk` from the checkout to test and build both Java 17 clients. Extract `dist/lakewatch-sdk-v1.tar.gz` into an empty directory and run `sha256sum -c SHA256SUMS`. Include the JAR for your engine. The archive includes the schema, test vectors and setup guides. Spark, Flink and Iceberg runtimes are supplied by the application.
+Run `mise run sdk` from the checkout to test and build all four Java 17 readers. Run `mise run sdk:verify` to check the archive, then extract `dist/lakewatch-sdk-v1.tar.gz` into an empty directory. Include the JAR for your engine. The archive includes the schema, test vectors and setup guides. Spark, Flink and Iceberg runtimes are supplied by the application.
 
 Build the server with `docker compose build lakewatch`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.

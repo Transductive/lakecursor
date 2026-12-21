@@ -4,7 +4,7 @@ Start with the simulator for a quick tour, or run real Spark and Flink jobs on a
 
 ## Run locally
 
-With Docker Compose, Python 3.11+ and mise installed, review the checkout's `mise.toml` and run
+With Docker Compose, a Rust toolchain with a linker and mise installed, review the checkout's `mise.toml` and run
 
 ```sh
 mise trust
@@ -54,7 +54,7 @@ For PostgreSQL, set `LAKEWATCH_DATABASE_URL` to a connection URL such as `postgr
 
 ## Watch both engines on one table
 
-Run `docker compose run --rm mixed-smoke` with the updated service running. Open the printed `smoke.mixed_*` dataset and choose **Go live**. Three Flink jobs and two Spark queries read the same Iceberg snapshots at different speeds. One Flink job restores an earlier savepoint before catching up. See [integration tests and memory measurements](testing.md) for the scenario, maintenance checks and a benchmark with 10,000 readers.
+Run `mise run smoke:mixed` with the updated service running. Open the printed `smoke.mixed_*` dataset and choose **Go live**. Three Flink jobs and two Spark queries read the same Iceberg snapshots at different speeds. One Flink job restores an earlier savepoint before catching up. See [integration tests and memory measurements](testing.md) for the scenario, maintenance checks and a benchmark with 10,000 readers.
 
 ## Watch a Flink reader
 
@@ -81,35 +81,10 @@ See [Hudi on Spark](../hudi-spark/README.md) for the query listener and [Hudi on
 
 ## Send two reports
 
-Run this PowerShell example against the main service. Open the dashboard and select **orders-rollup**. The reported head is one revision, 1.25 MB, and 200 records ahead of the processed snapshot.
+After starting the main service with `mise run up`, run the example against the default local endpoint on port 7878. It sends one observation and one processed position for `sales.orders`.
 
-```powershell
-$endpoint = "http://127.0.0.1:7878/api/v1/events"
-$observation = @{
-  event_id = "orders-observation-001"
-  type = "revision.observed"
-  dataset = "sales.orders"
-  format = "Iceberg"
-  consumer = "orders-rollup"
-  observed_head = $true
-  operation = "append"
-  revision = "92841"
-  parent = "72036"
-  records = 200
-  bytes = 1250000
-  files = 1
-}
-$processed = @{
-  event_id = "orders-read-001"
-  type = "consumer.processed"
-  dataset = "sales.orders"
-  consumer = "orders-rollup"
-  instance = "worker-1"
-  revision = "72036"
-}
-foreach ($report in $observation, $processed) {
-  Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body ($report | ConvertTo-Json)
-}
+```sh
+mise run example
 ```
 
-Send a second processing completion with a fresh event ID and revision `92841` to catch up. Select **Connect** in the UI for copyable JSON examples.
+Open the dashboard and select **orders-rollup**. The reader is one revision, 1.25 MB and 200 records behind the observed head. Run `mise run example:catchup` to advance the reader to revision `92841`. Select **Connect** in the UI for copyable JSON examples.

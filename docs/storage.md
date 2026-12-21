@@ -27,13 +27,12 @@ Set `LAKEWATCH_DEMO_STORAGE_BUDGET_MB=1` in the Compose `.env` and run `docker c
 
 ## Change the limits
 
-Set these environment variables before starting Lakewatch. In PowerShell use the following commands.
+Add these settings to the Compose `.env` file in the repository root, then run `mise run up` to apply them.
 
-```powershell
-$env:LAKEWATCH_RETENTION_DAYS = "7"
-$env:LAKEWATCH_RETENTION_RULES = '{"sales.orders":{"days":14,"consumers":{"orders-rollup":3}}}'
-$env:LAKEWATCH_STORAGE_BUDGET_MB = "50"
-docker compose up -d --build lakewatch
+```dotenv
+LAKEWATCH_RETENTION_DAYS=7
+LAKEWATCH_RETENTION_RULES='{"sales.orders":{"days":14,"consumers":{"orders-rollup":3}}}'
+LAKEWATCH_STORAGE_BUDGET_MB=50
 ```
 
 - Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned snapshot metadata follows the table rule.
