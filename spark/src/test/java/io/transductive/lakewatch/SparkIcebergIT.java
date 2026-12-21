@@ -56,13 +56,11 @@ class SparkIcebergIT {
             String middle = append(spark, 1);
             String head = append(spark, 2);
             System.out.println("Spark reading " + dataset + " through " + head);
-            var config = new LakewatchSpark.Config("http://127.0.0.1:" + server.getAddress().getPort(),
-                    QUERY, TABLE, dataset, checkpoints);
-            // Capture JSON locally for field assertions. Only the real reader sends to Lakewatch.
-            try (var observer = LakewatchSpark.watch(spark, config);
-                 var deployed = endpoint.isBlank() ? null : LakewatchSpark.watch(spark,
+            String local = "http://127.0.0.1:" + server.getAddress().getPort();
+            // The auto-detaching load handle feeds the local wire assertions.
+            try (var deployed = endpoint.isBlank() ? null : LakewatchSpark.watch(spark,
                          new LakewatchSpark.Config(endpoint, QUERY, TABLE, dataset, checkpoints))) {
-                drain(spark, dir);
+                drain(spark, dir, local);
                 String finalKind = checkpoints ? "consumer.checkpoint" : "consumer.processed";
                 await(() -> reports.stream().anyMatch(e -> e.path("type").asText().equals(finalKind)
                         && e.path("revision").asText().equals(head)));
@@ -87,6 +85,7 @@ class SparkIcebergIT {
             assertTrue(reports.stream().allMatch(e -> e.required("engine").asText().equals("Spark")));
             assertTrue(reports.stream().noneMatch(e -> e.toString().contains(dir.toString())));
             int attached = reports.size();
+            assertTrue(reports.stream().allMatch(e -> TABLE.equals(e.required("dataset").asText())));
             append(spark, 3);
             drain(spark, dir);
             assertEquals(attached, reports.size());
@@ -119,8 +118,16 @@ class SparkIcebergIT {
     }
 
     private static void drain(SparkSession spark, Path dir) throws Exception {
-        var query = spark.readStream().format("iceberg")
-                .option("streaming-max-files-per-micro-batch", "1").load(TABLE)
+        drain(spark, dir, null);
+    }
+
+    private static void drain(SparkSession spark, Path dir, String local) throws Exception {
+        var reader = spark.readStream().format("iceberg")
+                .option("streaming-max-files-per-micro-batch", "1");
+        boolean durable = Boolean.parseBoolean(System.getProperty("lakewatch.checkpoints", "true"));
+        var orders = local == null ? reader.load(TABLE) : LakewatchSpark.watch(reader, local, QUERY, null, durable).load(TABLE);
+        assertSame(spark, orders.sparkSession());
+        var query = orders
                 .writeStream().queryName(QUERY).format("parquet")
                 .option("path", dir.resolve("out").toString())
                 .option("checkpointLocation", dir.resolve("checkpoint").toString())

@@ -106,7 +106,29 @@ public final class LakewatchClient implements AutoCloseable {
         event.put("bytes", snapshot.bytes());
         event.put("records", snapshot.records());
         event.put("files", snapshot.files());
-        enqueue(event);
+        if (head) {
+            latestHead = new HeadDelivery(event);
+            enqueue(event, latestHead);
+        } else {
+            enqueue(event);
+        }
+    }
+
+    // Only the coordinator schedules a retry. The sender marks the exact attempt
+    // that failed, so a delayed failure cannot revive a superseded head.
+    private static final class HeadDelivery {
+        final Map<String, Object> event;
+        volatile boolean failed;
+        HeadDelivery(Map<String, Object> event) { this.event = event; }
+    }
+    private HeadDelivery latestHead;
+
+    void retryHead() {
+        var pending = latestHead;
+        if (pending != null && pending.failed) {
+            pending.failed = false;
+            enqueue(pending.event, pending);
+        }
     }
 
     /**
@@ -173,16 +195,22 @@ public final class LakewatchClient implements AutoCloseable {
     }
 
     private void enqueue(Map<String, Object> event) {
+        enqueue(event, null);
+    }
+
+    private void enqueue(Map<String, Object> event, HeadDelivery head) {
         try {
             sender.execute(() -> {
                 try {
                     transport.send(event);
                 } catch (IOException | RuntimeException | LinkageError e) {
-                    LOG.warn("Lakewatch report dropped: {}", e.getClass().getSimpleName());
+                    if (head != null) head.failed = true;
+                    LOG.warn("Lakewatch report delivery failed: {}", e.getClass().getSimpleName());
                 }
             });
         } catch (RejectedExecutionException e) {
-            LOG.warn("Lakewatch queue full or closed, dropping {}", event.get("type"));
+            if (head != null) head.failed = true;
+            LOG.warn("Lakewatch queue full or closed for {}", event.get("type"));
         }
     }
 

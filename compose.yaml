@@ -55,6 +55,7 @@ services:
       LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
     volumes:
       - ./java:/java:ro
+      - ./java-spark:/java-spark:ro
       - ./spark/pom.xml:/work/pom.xml:ro
       - ./spark/src:/work/src:ro
       - spark-maven:/root/.m2
@@ -112,6 +113,7 @@ services:
       LAKEWATCH_PROXY_URL:
     volumes:
       - ./java:/suite/java:ro
+      - ./java-spark:/suite/java-spark:ro
       - ./java-flink:/suite/java-flink:ro
       - ./spark/src:/suite/spark/src:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
@@ -139,6 +141,7 @@ services:
     volumes:
       - ./java:/java:ro
       - ./java-hudi:/java-hudi:ro
+      - ./java-spark:/java-spark:ro
       - ./hudi-spark/pom.xml:/work/pom.xml:ro
       - ./hudi-spark/src:/work/src:ro
       - hudi-spark-maven:/root/.m2
@@ -178,6 +181,7 @@ services:
     working_dir: /suite
     volumes:
       - ./java:/suite/java:ro
+      - ./java-spark:/suite/java-spark:ro
       - ./java-flink:/suite/java-flink:ro
       - ./spark/pom.xml:/suite/spark/pom.xml:ro
       - ./spark/src:/suite/spark/src:ro

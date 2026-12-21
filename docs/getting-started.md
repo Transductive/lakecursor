@@ -4,7 +4,16 @@ Start with the simulator for a quick tour, or run real Spark and Flink jobs on a
 
 ## Run locally
 
-From the repository root with Docker Desktop running, start Lakewatch and an optional simulator.
+With Docker Compose, Python 3.11+ and mise installed, review the checkout's `mise.toml` and run
+
+```sh
+mise trust
+mise install
+mise run up
+mise run demo
+```
+
+Use `mise run stop` to stop both services and keep volumes. For the equivalent Docker-only start, run
 
 ```sh
 docker compose --profile demo up -d --build
@@ -17,7 +26,7 @@ docker compose --profile demo up -d --build
 
 Use `docker compose up -d --build` to start only Lakewatch. Stop both with `docker compose --profile demo down`.
 
-**The new default is volatile.** With `LAKEWATCH_DATABASE_URL=memory`, reports, reader positions, totals and retry IDs reset when the process exits. Set a PostgreSQL URL for durability. Switching backends leaves existing databases untouched and starts a separate history.
+**Memory storage is volatile.** With `LAKEWATCH_DATABASE_URL=memory`, reports, reader positions, totals and retry IDs reset when the process exits. Set a PostgreSQL URL for durability. Switching backends leaves existing databases untouched and starts a separate history.
 
 **Upgrading an existing SQLite installation?** Set `LAKEWATCH_DATABASE_URL=sqlite:///data/lakewatch.db?mode=rwc` before starting Compose to keep using the previous `lakewatch-data` volume. For the previous native file, use `sqlite://lakewatch.db?mode=rwc`. Compose still mounts the volume for compatibility.
 
@@ -68,7 +77,7 @@ docker compose run --rm hudi-spark-smoke
 docker compose run --rm hudi-flink-smoke
 ```
 
-See [Hudi on Spark](../hudi-spark/README.md) for the query listener and [Hudi on Flink](../hudi-flink/README.md) for the Source V2 wrapper and MiniCluster fixtures.
+See [Hudi on Spark](../hudi-spark/README.md) for the query listener and [Hudi on Flink](../hudi-flink/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
 
 ## Send two reports
 

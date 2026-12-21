@@ -2,18 +2,104 @@
 zola = "0.23.6"
 "aqua:rhysd/actionlint" = "1.7.12"
 
+[tasks.up]
+description = "Build and start Lakewatch on localhost:7878"
+run = "docker compose up -d --build lakewatch"
+
+[tasks.demo]
+description = "Start only the temporary simulator on localhost:7879"
+run = ["docker compose build lakewatch", "docker compose --profile demo up -d --no-deps demo"]
+
+[tasks.stop]
+description = "Stop the local server and simulator, keeping volumes"
+run = "docker compose --profile demo stop lakewatch demo"
+
+[tasks.build]
+description = "Build the local Linux server image"
+run = "docker compose build lakewatch"
+
+[tasks.test]
+description = "Run Clippy and Rust tests in Docker"
+run = "docker build --target test ."
+
+[tasks."test:postgres"]
+description = "Run Rust checks plus PostgreSQL rollover and recovery on disposable storage"
+run = "python3 tools/postgres.py"
+run_windows = "py tools/postgres.py"
+
+[tasks."release:check"]
+description = "Verify package versions and the release tag when present"
+run = "python3 tools/release.py check"
+run_windows = "py tools/release.py check"
+
+[tasks.sdk]
+description = "Test and package all four readers, Javadocs and optional gRPC"
+run = "python3 tools/release.py sdk"
+run_windows = "py tools/release.py sdk"
+
 [tasks."site:check"]
-description = "Build and verify the field guide and all four Javadocs"
-run = "python3 tools/site.py"
-run_windows = "py tools/site.py"
+description = "Build the SDK, render the field guide and verify local links"
+depends = ["sdk"]
+run = "python3 tools/site.py --reuse-sdk"
+run_windows = "py tools/site.py --reuse-sdk"
 
 [tasks."site:build"]
 depends = ["site:check"]
 
 [tasks."site:serve"]
-description = "Build and serve Lakewatch docs on localhost"
-run = "python3 tools/site.py --serve"
-run_windows = "py tools/site.py --serve"
+description = "Build and serve the field guide at localhost:8788"
+depends = ["sdk"]
+run = "python3 tools/site.py --reuse-sdk --serve"
+run_windows = "py tools/site.py --reuse-sdk --serve"
+
+[tasks."smoke:flink"]
+description = "Iceberg on Flink with checkpoints off and on"
+run = "docker compose run --rm flink-smoke"
+
+[tasks."smoke:spark"]
+description = "Iceberg on Spark including listener removal"
+run = "docker compose run --rm spark-smoke"
+
+[tasks."smoke:mixed"]
+description = "Three Flink and two Spark readers on one Iceberg table"
+run = "docker compose run --rm mixed-smoke"
+
+[tasks."smoke:hudi-flink"]
+description = "Hudi Source V2 including Parquet writes and reads"
+run = "docker compose run --rm hudi-flink-smoke"
+
+[tasks."smoke:hudi-spark"]
+description = "Hudi streaming with Spark checkpoint restore"
+run = "docker compose run --rm hudi-spark-smoke"
+
+[tasks."smoke:catchup"]
+description = "Flink catching up to 100 snapshots, configurable with LAKEWATCH_FLINK_BACKLOG"
+env = { LAKEWATCH_FLINK_MODE = "catchup" }
+run = "docker compose run --rm flink-smoke"
 
 [tasks."ci:lint"]
-run = "actionlint"
+description = "Validate workflow syntax, versions and Compose services"
+depends = ["release:check"]
+run = ["actionlint", "docker compose --profile demo --profile smoke --profile package config --quiet"]
+
+[tasks."ci:rust"]
+description = "Native Rust checks for CI with three disposable PostgreSQL databases"
+run = ["cargo fmt --check", "cargo clippy --locked --all-targets -- -D warnings", "cargo test --locked -- --include-ignored"]
+
+[tasks."ci:smoke"]
+description = "Run one native Linux CI engine against a temporary authenticated server"
+run = "sh tools/ci-smoke.sh"
+
+[tasks.check]
+description = "Local workflow, Rust, PostgreSQL, SDK and site checks without a running Lakewatch"
+depends = ["ci:lint", "test:postgres", "site:check"]
+
+[tasks."release:bundle"]
+description = "Verify existing SDK and guide, smoke the amd64 image and write release checksums"
+run = "python3 tools/release.py bundle"
+run_windows = "py tools/release.py bundle"
+
+[tasks.package]
+description = "Create all private release artifacts locally without publishing"
+depends = ["site:check"]
+run = "mise run release:bundle"

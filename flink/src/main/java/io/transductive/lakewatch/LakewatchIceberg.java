@@ -21,6 +21,12 @@ import java.util.function.BiConsumer;
  * Observes a streaming Iceberg source from its Flink coordinator.
  * The original assigner, worker readers, split serializer and enumerator state remain in use.
  * Keep the source UID stable when adding or removing this wrapper around a savepoint.
+ * <pre>{@code
+ * var watched = LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-rollup");
+ * var orders = env.fromSource(watched, watermarks, "Orders", rowType).uid("orders-source");
+ * }</pre>
+ * <p>The short form discovers the dataset and branch on the coordinator. Use
+ * {@link #wrap(IcebergSource, LakewatchClient.Config)} to share an alias across catalogs.
  *
  * <p>Processing advances through consecutive completed plans. Metadata discovery can
  * reveal a newer head while workers still have open splits. Only an acknowledged
@@ -33,7 +39,25 @@ import java.util.function.BiConsumer;
 public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, IcebergEnumeratorState> {
     private static final Logger LOG = LoggerFactory.getLogger(LakewatchIceberg.class);
     private final IcebergSource<T> source;
+    private final String endpoint;
+    private final String consumer;
     private final LakewatchClient.Config config;
+
+    /**
+     * Uses the planner's table name and branch without another catalog request.
+     * Path-based tables use an Iceberg UUID label. Use the configuration overload
+     * to supply a shared alias for readers with different catalog names.
+     * @param <T> element type
+     * @param source existing streaming source
+     * @param endpoint Lakewatch server address
+     * @param consumer stable name of this logical reader
+     * @return a wrapper preserving the Iceberg source state format
+     */
+    public static <T> LakewatchIceberg<T> wrap(IcebergSource<T> source, String endpoint, String consumer) {
+        ReportTransport.endpoint(endpoint);
+        if (consumer.isBlank()) throw new IllegalArgumentException("Expected a reader name");
+        return new LakewatchIceberg<>(source, endpoint, consumer, null);
+    }
 
     /**
      * Wraps a source built with {@code streaming(true)} for use with {@code env.fromSource}.
@@ -49,10 +73,12 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
      * @return a source with the original state format
      */
     public static <T> LakewatchIceberg<T> wrap(IcebergSource<T> source, LakewatchClient.Config config) {
-        return new LakewatchIceberg<>(source, config);
+        return new LakewatchIceberg<>(source, config.endpoint(), config.consumer(), config);
     }
 
-    private LakewatchIceberg(IcebergSource<T> source, LakewatchClient.Config config) {
+    private LakewatchIceberg(IcebergSource<T> source, String endpoint, String consumer, LakewatchClient.Config config) {
+        this.endpoint = endpoint;
+        this.consumer = consumer;
         this.source = source;
         this.config = config;
     }
@@ -84,7 +110,7 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
             SplitEnumeratorContext<IcebergSourceSplit>, SupportsHandleExecutionAttemptSourceEvent {
         private final SplitEnumeratorContext<IcebergSourceSplit> context;
         private final SplitEnumerator<IcebergSourceSplit, IcebergEnumeratorState> delegate;
-        private final LakewatchClient client = new LakewatchClient(config, "");
+        private LakewatchClient client;
         private final SplitTracker tracker = new SplitTracker(p ->
                 client.processed(p.revision(), null, null, null, p));
         private final LakewatchFlink.Barriers barriers = new LakewatchFlink.Barriers();
@@ -96,7 +122,8 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
             delegate = state == null ? source.createEnumerator(this)
                     : source.restoreEnumerator(this, state);
             observe(() -> {
-                plans = new IcebergPlans(delegate, config.reference());
+                plans = new IcebergPlans(delegate, config == null ? null : config.reference());
+                client = new LakewatchClient(config == null ? plans.identify(endpoint, consumer) : config, "");
                 if (state != null) {
                     tracker.beginRestore(context.currentParallelism(), state.pendingSplits().stream()
                             .filter(s -> s.status() == IcebergSourceSplitStatus.UNASSIGNED)
@@ -179,7 +206,7 @@ public final class LakewatchIceberg<T> implements Source<T, IcebergSourceSplit, 
         }
         @Override public void close() throws IOException {
             enabled = false;
-            try { delegate.close(); } finally { client.close(); }
+            try { delegate.close(); } finally { if (client != null) client.close(); }
         }
 
         @Override public void addReader(int id) { delegate.addReader(id); }

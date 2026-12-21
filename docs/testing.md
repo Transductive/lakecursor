@@ -1,5 +1,21 @@
 # Integration and capacity checks
 
+## Local release checks
+
+From the checkout, run `mise run check` with Python 3.11+ and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
+
+To follow the five separate CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
+
+```sh
+mise run up
+mise run smoke:flink
+mise run smoke:spark
+mise run smoke:hudi-flink
+mise run smoke:hudi-spark
+mise run smoke:mixed
+mise run stop
+```
+
 ## Five readers on one Iceberg table
 
 Start an updated Lakewatch server with `docker compose up -d --build lakewatch`. Run `docker compose run --rm mixed-smoke`. Select the printed `smoke.mixed_*` dataset and choose **Go live**. The test creates a disposable local Hadoop catalog and shares the table directory between two JVMs. It uses real Iceberg files and source connectors. The two engines stay on separate classpaths.
@@ -14,7 +30,7 @@ Use `docker compose run --rm spark-smoke` for the listener removal and maintenan
 
 Start the main service, then run `docker compose run --rm hudi-spark-smoke`. The [Spark test](../hudi-spark/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
 
-Run `docker compose run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. It exercises the coordinator callbacks with fixture data and does not test Parquet file reads.
+Run `docker compose run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline.
 
 ## Memory benchmark
 

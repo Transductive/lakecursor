@@ -58,13 +58,11 @@ class SparkHudiIT {
             assertTrue(reports.isEmpty());
             String head = timeline.head();
             System.out.println("Hudi Spark reading " + dataset + " through " + head);
-            var config = new LakewatchHudiSpark.Config("http://127.0.0.1:" + server.getAddress().getPort(),
-                    QUERY, path, dataset, checkpoints);
-            // Capture JSON locally for field assertions. Only the real reader sends to Lakewatch.
-            try (var observer = LakewatchHudiSpark.watch(spark, config);
-                 var deployed = endpoint.isBlank() ? null : LakewatchHudiSpark.watch(spark,
+            String local = "http://127.0.0.1:" + server.getAddress().getPort();
+            // The auto-detaching load handle feeds the local wire assertions.
+            try (var deployed = endpoint.isBlank() ? null : LakewatchHudiSpark.watch(spark,
                          new LakewatchHudiSpark.Config(endpoint, QUERY, path, dataset, checkpoints))) {
-                drain(spark, path, dir);
+                drain(spark, path, dir, local);
                 long deadline = System.nanoTime() + 12_000_000_000L;
                 while (reports.size() < (checkpoints ? 5 : 4)) {
                     if (System.nanoTime() > deadline) fail("Missing Hudi Spark reports: " + reports);
@@ -88,6 +86,7 @@ class SparkHudiIT {
                 assertEquals("consumer.checkpoint", reports.get(4).required("type").asText());
                 assertEquals(head, reports.get(4).required("revision").asText());
             }
+            assertTrue(reports.stream().allMatch(e -> HudiTimeline.dataset(client).equals(e.required("dataset").asText())));
             append(spark, path, 3);
             drain(spark, path, dir);
             assertEquals(checkpoints ? 5 : 4, reports.size());
@@ -124,8 +123,16 @@ class SparkHudiIT {
     }
 
     private static void drain(SparkSession spark, String path, Path dir) throws Exception {
-        var query = spark.readStream().format("hudi")
-                .option("hoodie.datasource.read.streaming.startOffset", "earliest").load(path)
+        drain(spark, path, dir, null);
+    }
+
+    private static void drain(SparkSession spark, String path, Path dir, String local) throws Exception {
+        var reader = spark.readStream().format("hudi")
+                .option("hoodie.datasource.read.streaming.startOffset", "earliest");
+        boolean durable = Boolean.parseBoolean(System.getProperty("lakewatch.checkpoints", "true"));
+        var orders = local == null ? reader.load(path) : LakewatchHudiSpark.watch(reader, local, QUERY, null, durable).load(path);
+        assertSame(spark, orders.sparkSession());
+        var query = orders
                 .select("id").writeStream().queryName(QUERY).format("parquet")
                 .option("path", dir.resolve("out").toString())
                 .option("checkpointLocation", dir.resolve("checkpoint").toString())

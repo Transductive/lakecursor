@@ -2,6 +2,7 @@ package io.transductive.lakewatch;
 
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.Table;
+import org.apache.iceberg.flink.source.ScanContext;
 import org.apache.iceberg.flink.source.split.IcebergSourceSplit;
 
 import java.util.ArrayDeque;
@@ -28,10 +29,22 @@ final class IcebergPlans {
     private static final int LOOKAHEAD = 100;
     private final LinkedHashSet<Long> ahead = new LinkedHashSet<>();
 
-    IcebergPlans(Object enumerator, String reference) throws ReflectiveOperationException {
-        this.reference = reference;
-        table = (Table) read(read(enumerator, "splitPlanner"), "table");
+    IcebergPlans(Object enumerator, String expectedBranch) throws ReflectiveOperationException {
+        Object planner = read(enumerator, "splitPlanner");
+        table = (Table) read(planner, "table");
+        String branch = ((ScanContext) read(planner, "scanContext")).branch();
+        reference = branch == null || branch.isEmpty() ? "main" : branch;
+        if (expectedBranch != null && !reference.equals(expectedBranch)) {
+            throw new IllegalArgumentException("Lakewatch reference does not match the Iceberg source branch");
+        }
         position = (AtomicReference<?>) read(enumerator, "enumeratorPosition");
+    }
+
+    LakewatchClient.Config identify(String endpoint, String consumer) {
+        String name = table.name();
+        // Filesystem loaders can return a URI (possibly with credentials) as their table name.
+        if (!ReaderNames.catalogName(name)) name = "iceberg." + Objects.requireNonNull(table.uuid());
+        return new LakewatchClient.Config(endpoint, name, consumer, reference);
     }
 
     private static Object read(Object owner, String name) throws ReflectiveOperationException {
@@ -53,6 +66,8 @@ final class IcebergPlans {
         Snapshot head = "main".equals(reference) ? table.currentSnapshot() : table.snapshot(reference);
         if (head != null && !Objects.equals(lastHead, head.snapshotId())) {
             observeHead(client, head, end);
+        } else if (head != null) {
+            client.retryHead();
         }
         if (end == null || end.equals(start)) return;
         var splits = (Collection<IcebergSourceSplit>) read(result, "splits");

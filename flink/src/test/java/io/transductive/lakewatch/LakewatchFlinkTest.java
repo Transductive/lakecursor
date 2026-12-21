@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LakewatchFlinkTest {
     @Test
+    void onlyCatalogIdentifiersBecomeDatasetNames() {
+        assertTrue(ReaderNames.catalogName("prod.sales.orders_v2"));
+        assertFalse(ReaderNames.catalogName("s3://warehouse/bucket/orders"));
+        assertFalse(ReaderNames.catalogName("file:/tmp/orders"));
+        assertFalse(ReaderNames.catalogName("C:\\warehouse\\orders"));
+        assertFalse(ReaderNames.catalogName("orders?token=value"));
+    }
+
+    @Test
     void completedBarrierUsesItsOwnSnapshot() {
         var barriers = new LakewatchFlink.Barriers();
         barriers.capture(1, "a");
@@ -29,6 +38,34 @@ class LakewatchFlinkTest {
         barriers.capture(6, "e");
         barriers.abort(6);
         assertNull(barriers.complete(6));
+    }
+
+    @Test
+    void failedHeadRetriesOnlyOnPollAndKeepsItsIdentity() throws Exception {
+        var requests = new CopyOnWriteArrayList<String>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/events", exchange -> {
+            try (exchange) {
+                requests.add(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                exchange.sendResponseHeaders(requests.size() == 1 ? 503 : 200, -1);
+            }
+        });
+        server.start();
+        var config = new LakewatchClient.Config("127.0.0.1:" + server.getAddress().getPort(),
+                "orders", "retry", "main");
+        try (var client = new LakewatchClient(config, "")) {
+            client.observed(new LakewatchClient.Snapshot("42", null, 123, "append", 10L, 1L, 1L), true);
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (requests.size() < 2 && System.nanoTime() < deadline) {
+                client.retryHead();
+                Thread.sleep(10);
+            }
+            for (int poll = 0; poll < 100; poll++) client.retryHead();
+        } finally {
+            server.stop(0);
+        }
+        assertEquals(2, requests.size());
+        assertEquals(requests.get(0), requests.get(1));
     }
 
     @Test

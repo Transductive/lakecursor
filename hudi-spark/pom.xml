@@ -4,11 +4,11 @@
   <parent>
     <groupId>io.transductive</groupId>
     <artifactId>lakewatch-java</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.0.1</version>
     <relativePath>../java/pom.xml</relativePath>
   </parent>
   <artifactId>lakewatch-hudi-spark</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.0.1</version>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -55,6 +55,7 @@
                 <compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot>
                 <compileSourceRoot>${project.basedir}/../java/src/main/java</compileSourceRoot>
                 <compileSourceRoot>${project.basedir}/../java-hudi/src/main/java</compileSourceRoot>
+                <compileSourceRoot>${project.basedir}/../java-spark/src/main/java</compileSourceRoot>
               </compileSourceRoots>
             </configuration>
           </execution>
@@ -64,7 +65,7 @@
         <artifactId>maven-javadoc-plugin</artifactId>
         <version>3.12.0</version>
         <configuration>
-          <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../java/src/main/java${path.separator}${project.basedir}/../java-hudi/src/main/java</sourcepath>
+          <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../java/src/main/java${path.separator}${project.basedir}/../java-hudi/src/main/java${path.separator}${project.basedir}/../java-spark/src/main/java</sourcepath>
           <subpackages>io.transductive.lakewatch</subpackages>
           <doclint>all</doclint>
           <failOnWarnings>true</failOnWarnings>

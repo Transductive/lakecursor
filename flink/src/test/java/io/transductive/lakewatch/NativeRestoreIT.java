@@ -40,9 +40,13 @@ class NativeRestoreIT {
         });
         server.start();
         try {
-            var config = new LakewatchClient.Config("http://127.0.0.1:" + server.getAddress().getPort(),
-                    "smoke.limited", "orders", "audit");
-            PlainIcebergJob.run(LakewatchIceberg.wrap(limited, config), dir, 3, 13);
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            PlainIcebergJob.run(LakewatchIceberg.wrap(limited, endpoint, "orders"), dir, 3, 13);
+            for (var event : events) {
+                assertEquals("audit", event.required("reference").asText());
+                assertEquals(source.dataset(), event.required("dataset").asText());
+                assertEquals("orders", event.required("consumer").asText());
+            }
             var heads = events.stream().filter(e -> e.path("observed_head").asBoolean())
                     .map(e -> e.required("revision").asText()).toList();
             assertEquals(java.util.List.of(head), heads);

@@ -12,6 +12,16 @@ import java.util.stream.Collectors;
 
 /** Completion-time boundaries shared by Hudi readers. Never infer a root from the active timeline. */
 record HudiTimeline(NavigableSet<String> revisions, Set<String> completions) {
+    static String dataset(HoodieTableMetaClient client) {
+        var config = client.getTableConfig();
+        String database = config.getDatabaseName();
+        String table = config.getTableName();
+        if (!ReaderNames.catalogName(table)) throw new IllegalArgumentException("Supply a Hudi dataset alias");
+        String label = database == null || database.isBlank() ? table : database + "." + table;
+        if (!ReaderNames.catalogName(label)) throw new IllegalArgumentException("Supply a Hudi dataset alias");
+        return label;
+    }
+
     static HudiTimeline read(HoodieTableMetaClient client) {
         if (client.getTableConfig().getTableVersion().lesserThan(HoodieTableVersion.EIGHT)) {
             throw new IllegalArgumentException("Completion-time offsets require Hudi table version 8 or newer");

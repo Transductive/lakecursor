@@ -4,12 +4,11 @@ Wrap the streaming Iceberg source on the way into Flink. All workers use Iceberg
 
 ## Attach to a pipeline
 
-Use Java 17, Flink 1.20.6 and the Iceberg 1.10.2 runtime for Flink 1.20. Both runtimes are provided by the job. From `flink/`, run `mvn package` and include `target/lakewatch-flink-0.1.0-SNAPSHOT.jar` in your job. Alternatively, `mvn install` installs `io.transductive:lakewatch-flink:0.1.0-SNAPSHOT` locally.
+Use Java 17, Flink 1.20.6 and the Iceberg 1.10.2 runtime for Flink 1.20. Both runtimes are provided by the job. From `flink/`, run `mvn package` and include `target/lakewatch-flink-0.0.1.jar` in your job. Alternatively, `mvn install` installs `io.transductive:lakewatch-flink:0.0.1` locally.
 
-For an existing `env.fromSource(...)` call, replace its first argument with `LakewatchIceberg.wrap(iceberg, config)`. Keep the existing source UID stable for restores, including when adding or removing Lakewatch. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
+For an existing `env.fromSource(...)` call, replace its first argument with `LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-rollup")`. Keep the existing source UID stable for restores, including when adding or removing Lakewatch. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
 
 ```java
-import io.transductive.lakewatch.LakewatchClient;
 import io.transductive.lakewatch.LakewatchIceberg;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
@@ -19,15 +18,21 @@ import org.apache.iceberg.flink.source.IcebergSource;
 // Existing Flink environment, Iceberg TableLoader and projected Iceberg Schema.
 var iceberg = IcebergSource.forRowData()
         .tableLoader(loader).project(schema).streaming(true).build();
-var config = new LakewatchClient.Config("lakewatch",
-        "sales.orders", "orders-rollup", "main");
-
-var rows = env.fromSource(LakewatchIceberg.wrap(iceberg, config),
+var watched = LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-rollup");
+var rows = env.fromSource(watched,
         WatermarkStrategy.noWatermarks(), "Orders",
         InternalTypeInfo.of(FlinkSchemaUtil.convert(schema))).uid("orders-source");
 ```
 
-Use a URL reachable from the JobManager. Use a unique stable consumer name for each logical source reading the dataset and reference. The reference label must match the branch read by the source. The wrapper leaves the scan, filters, assigner, source parallelism and checkpoint schedule to the job.
+Supply an endpoint reachable from the JobManager and a stable reader name. The coordinator reads the existing Iceberg planner's table and branch. A catalog name such as `prod.sales.orders` becomes the dataset. A path or nonstandard identifier uses `iceberg.<table UUID>` to keep the storage location private. No second scan or catalog refresh is needed.
+
+For a shared alias across catalogs or engines, pass the existing configuration form. The branch must match the source. A mismatch suspends reporting and leaves the Flink source running.
+
+```java
+var config = new io.transductive.lakewatch.LakewatchClient.Config(
+        "lakewatch", "sales.orders", "orders-rollup", "main");
+var watched = LakewatchIceberg.wrap(iceberg, config);
+```
 
 ## Watch real split assignments
 
@@ -88,13 +93,13 @@ mvn -Psmoke "-Dlakewatch.url=http://127.0.0.1:7878" "-Dlakewatch.mode=rescale" "
 - Each assignment opens work for a worker. An Iceberg completion acknowledgement closes only its matching split. A returned split remains outstanding. Completed later plans wait for earlier ones. In the UI, split numbers start at one within each plan. Workers can receive several assignments after a restore. The UI shows the first outstanding assignment known to the coordinator for each worker.
 - **Processed** means the source acknowledged all planned splits through that snapshot. A downstream transaction may still be open. Lag uses Iceberg snapshot summaries. Actual bytes and records processed stay unknown because the wrapper does not inspect records.
 - **Checkpoint** uses the last fully processed revision captured at the barrier and advances on Flink's successful acknowledgement. Without checkpointing, completed splits still advance processing.
-- The coordinator coalesces worker changes every 250 ms. It emits no heartbeat and sends no file paths or rows. For more than 1,024 observed workers only aggregate progress is sent. If Lakewatch rejects a report above `LAKEWATCH_MAX_REPORT_BYTES` (default 1 MiB), the coordinator retries with aggregate counts and the same pointer. Delivery is best effort through one ordered 128-report queue with one transport retry per request.
+- The coordinator coalesces worker changes every 250 ms. It emits no heartbeat and sends no file paths or rows. For more than 1,024 observed workers only aggregate progress is sent. If Lakewatch rejects a report above `LAKEWATCH_MAX_REPORT_BYTES` (default 1 MiB), the coordinator retries with aggregate counts and the same pointer. Delivery is best effort through one ordered 128-report queue. If delivery of the latest head fails, the next matching Iceberg poll retries the original event ID. A newer head supersedes the pending retry. Successful heads are silent on idle polls.
 
 ## Adding or removing Lakewatch
 
 The wrapper delegates split and enumerator serialization to Iceberg and returns the original enumerator state unchanged. It registers no operator state. Keep the existing source UID, connector version and compatible job graph.
 
-- **Add** by replacing `iceberg` with `LakewatchIceberg.wrap(iceberg, config)`. Restore the existing native checkpoint or savepoint.
+- **Add** by replacing `iceberg` with `LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-rollup")`. Restore the existing native checkpoint or savepoint.
 - **Remove** by passing `iceberg` directly again and dropping the Lakewatch dependency. Restore normally. The job makes no Lakewatch requests. Prior observations stay visible under Lakewatch's retention policy.
 
 The coordinator keeps its split assignments and pending checkpoint acknowledgements in memory. Counts restart with the coordinator. Flink may restore unfinished splits directly onto readers, including several splits on a rescaled worker. Lakewatch waits for evidence that restored work has drained and reports completions from newly observed plans. An idle job may have no new position to report. This waiting applies only to reporting. Iceberg continues processing normally.

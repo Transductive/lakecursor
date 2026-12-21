@@ -3,7 +3,7 @@ name: Server and streaming tests
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'site/**', 'mise.toml', '.github/workflows/docs.yml']
+    paths-ignore: ['**/*.md', 'site/**', '.github/workflows/docs.yml']
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -31,12 +31,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.11.6
       - run: |
           rustup update stable --no-self-update
           rustup default stable
           rustup component add clippy rustfmt
-          cargo fmt --check
-          docker compose --profile smoke --profile package config --quiet
           for db in lw_test lw_cap lw_ui; do
             docker exec "${{ job.services.postgres.id }}" createdb -U postgres "$db"
           done
@@ -46,8 +47,7 @@ jobs:
             ~/.cargo/registry
             target/debug
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked -- --include-ignored
+      - run: mise run ci:rust
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-server
@@ -64,15 +64,14 @@ jobs:
       matrix:
         engine: [flink, spark, mixed, hudi-spark, hudi-flink]
     env:
-      LAKEWATCH_BASIC_USER: ci
-      LAKEWATCH_BASE_PATH: /lakewatch
-      LAKEWATCH_URL: http://127.0.0.1:7878/lakewatch/
-      LAKEWATCH_MIXED_SNAPSHOTS: '8'
-      SPARK_LOCAL_IP: 127.0.0.1
+      LAKEWATCH_SMOKE_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.11.6
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -83,19 +82,4 @@ jobs:
           name: smoke-server
           path: bin
       - name: Exercise ${{ matrix.engine }} against a fresh authenticated server
-        run: |
-          chmod +x bin/lakewatch
-          export LAKEWATCH_BASIC_PASSWORD_FILE="$RUNNER_TEMP/reader-secret"
-          openssl rand -hex 24 > "$LAKEWATCH_BASIC_PASSWORD_FILE"
-          ./bin/lakewatch &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -u "ci:$(cat "$LAKEWATCH_BASIC_PASSWORD_FILE")" "${LAKEWATCH_URL}healthz"
-          if [[ "${{ matrix.engine }}" == mixed ]]; then
-            mvn -B -ntp -f java-grpc/pom.xml package
-            export LAKEWATCH_GRPC_JAR="$(realpath java-grpc/target/lakewatch-grpc-*.jar)"
-            export LAKEWATCH_REPORT_ENDPOINT=grpc://127.0.0.1:50051
-            LAKEWATCH_MAVEN_CACHE="$RUNNER_TEMP/mixed" sh tools/mixed.sh
-          else
-            mvn -B -ntp -f "${{ matrix.engine }}/pom.xml" -Psmoke verify
-          fi
+        run: mise run ci:smoke

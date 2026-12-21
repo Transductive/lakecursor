@@ -42,6 +42,8 @@ final class MockIcebergSource {
                 PartitionSpec.unpartitioned(), Map.of("format-version", "2"), location);
     }
 
+    String dataset() { return "iceberg." + table.uuid(); }
+
     String append() throws IOException {
         batch++;
         var append = table.newAppend();

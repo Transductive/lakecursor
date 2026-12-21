@@ -25,6 +25,12 @@ import java.util.function.BiConsumer;
  * Reports acknowledged Hudi Source V2 batches from the Flink coordinator.
  * Hudi still owns the source readers, splits, checkpoint state and serializers.
  * Keep the original source UID when attaching or removing this wrapper.
+ * <pre>{@code
+ * var watched = LakewatchHudiFlink.wrap(hoodie, "lakewatch", "orders-rollup");
+ * var orders = env.fromSource(watched, watermarks, "Orders", rowType).uid("orders-source");
+ * }</pre>
+ * <p>The short forms read Hudi 1.2.1's private metadata client field once.
+ * Use the explicit metadata client overload to avoid that dependency.
  * @param <T> element type of the wrapped source
  * @serial exclude
  */
@@ -55,6 +61,56 @@ public final class LakewatchHudiFlink<T> implements Source<T, HoodieSourceSplit,
     private final HoodieSource<T> source;
     private final HoodieTableMetaClient metaClient;
     private final Config config;
+
+    /**
+     * Wraps the native streaming source and uses its configured database and table name.
+     * If Hudi exposes only a table name, use the configuration overload to disambiguate catalogs.
+     * @param <T> element type
+     * @param source existing Hudi Source V2
+     * @param endpoint Lakewatch server address
+     * @param consumer stable reader name
+     * @return the monitored source, or the original source if metadata is inaccessible
+     */
+    public static <T> Source<T, HoodieSourceSplit, HoodieSplitEnumeratorState> wrap(
+            HoodieSource<T> source, String endpoint, String consumer) {
+        var table = metadata(source);
+        if (table == null) return source;
+        String dataset;
+        try {
+            dataset = HudiTimeline.dataset(table);
+        } catch (RuntimeException | LinkageError unavailable) {
+            LOG.warn("Lakewatch could not identify the Hudi table. Supply a dataset alias to enable reporting.");
+            return source;
+        }
+        return wrap(source, table, new Config(endpoint, dataset, consumer));
+    }
+
+    /**
+     * Uses an explicit dataset alias with the source's existing metadata client.
+     * @param <T> element type
+     * @param source existing Hudi Source V2
+     * @param config reporting settings
+     * @return the monitored source, or the original source if metadata is inaccessible
+     */
+    public static <T> Source<T, HoodieSourceSplit, HoodieSplitEnumeratorState> wrap(
+            HoodieSource<T> source, Config config) {
+        var table = metadata(source);
+        return table == null ? source : wrap(source, table, config);
+    }
+
+    // Hudi 1.2.1 has no public accessor. Never open a second catalog client here.
+    private static HoodieTableMetaClient metadata(HoodieSource<?> source) {
+        try {
+            var field = HoodieSource.class.getDeclaredField("metaClient");
+            field.setAccessible(true);
+            var table = (HoodieTableMetaClient) field.get(source);
+            if (table != null) return table;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            // Keep Hudi usable across connector changes.
+        }
+        LOG.warn("Lakewatch could not read Hudi metadata. Pass the metadata client explicitly to enable reporting.");
+        return null;
+    }
 
     private LakewatchHudiFlink(HoodieSource<T> source, HoodieTableMetaClient metaClient, Config config) {
         this.source = source;

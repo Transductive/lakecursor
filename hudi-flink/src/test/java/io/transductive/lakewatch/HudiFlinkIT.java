@@ -98,7 +98,7 @@ class HudiFlinkIT {
                 System.getenv().getOrDefault("LAKEWATCH_URL", "http://127.0.0.1:7878"));
         var http = new ReportHttp(endpoint);
         var config = new LakewatchHudiFlink.Config(System.getenv().getOrDefault("LAKEWATCH_REPORT_ENDPOINT", endpoint), dataset, "orders-flink");
-        var source = LakewatchHudiFlink.wrap(nativeSource, table, config);
+        var source = LakewatchHudiFlink.wrap(nativeSource, config);
         assertEquals(nativeSource.getEnumeratorCheckpointSerializer().getClass(),
                 source.getEnumeratorCheckpointSerializer().getClass());
         assertEquals(nativeSource.getSplitSerializer().getClass(), source.getSplitSerializer().getClass());

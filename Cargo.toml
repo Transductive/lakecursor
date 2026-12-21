@@ -1,6 +1,6 @@
 [package]
 name = "lakewatch"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 publish = false
 description = "Metadata-only monitoring for streaming lakehouse readers"

@@ -35,12 +35,14 @@ positions has been evicted, Lakewatch keeps the pointer and marks the distance u
 
 ## Get Started
 
-With Docker Compose and access to the private repository, try the simulator first.
+With Docker Compose, Python 3.11+ and [mise](https://mise.jdx.dev/), run these from the checkout. Review the task definitions before trusting a fresh checkout.
 
 ```sh
 git clone https://github.com/Transductive/lakewatch.git
 cd lakewatch
-docker compose --profile demo up -d --build
+mise trust
+mise install
+mise run demo
 ```
 
 Open the [demo dashboard](http://127.0.0.1:7879/?page=datasets).
@@ -49,7 +51,8 @@ Choose **Consumer** to locate a reader, then **Go live** to follow its next move
 To try real Iceberg readers against the separate service on port 7878, run
 
 ```sh
-docker compose run --rm mixed-smoke
+mise run up
+mise run smoke:mixed
 ```
 
 Open [Datasets](http://127.0.0.1:7878/?page=datasets) and select the printed
@@ -59,10 +62,10 @@ The smoke data lives in memory until the service stops.
 
 ## Connect a Reader
 
-Build the Java 17 add-ons with `docker compose run --rm sdk`.
+Build the Java 17 add-ons with `mise run sdk`.
 Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table format and engine.
 The archive also includes Javadocs, the wire contract and example reports.
-The current `0.1.0-SNAPSHOT` builds from source.
+Lakewatch `0.0.1` uses the v1 reader protocol.
 
 The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
 
@@ -75,35 +78,31 @@ Wrap an existing streaming Iceberg source before passing it to `env.fromSource`.
 Keep the original source UID when restoring from a savepoint.
 
 ```java
-import io.transductive.lakewatch.LakewatchClient;
 import io.transductive.lakewatch.LakewatchIceberg;
 
-var reader = new LakewatchClient.Config(
-    "lakewatch", "prod.sales.orders", "orders-audit", "main");
-var source = LakewatchIceberg.wrap(iceberg, reader);
+var source = LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-audit");
 ```
 
-The coordinator reports split assignments and consecutive completed plans.
+The coordinator derives the table and branch from Iceberg. It reports split assignments and consecutive completed plans.
 Iceberg owns the checkpoint format. See the [Flink guide](flink/README.md)
 for parallelism, restore behavior and connector compatibility.
 
 ### Iceberg on Apache Spark
 
-Attach the listener to the driver before starting a named query. Use a single
-incremental Iceberg source and a checkpoint directory unique to the query.
+Wrap Spark's configured reader just before `load`. Use a single incremental source on the main branch. The returned DataFrame and query belong to Spark.
 
 ```java
 import io.transductive.lakewatch.LakewatchSpark;
 
-String table = "prod.sales.orders";
-var orders = spark.readStream().format("iceberg").load(table);
-try (var watch = LakewatchSpark.watch(
-        spark, "lakewatch", "orders-rollup", table)) {
-    var query = orders.writeStream().queryName("orders-rollup")
-            .format("parquet").option("path", outputPath)
-            .option("checkpointLocation", checkpointPath).start();
-    query.awaitTermination();
-}
+String name = "orders-rollup";
+var orders = LakewatchSpark.watch(
+        spark.readStream().format("iceberg"), "lakewatch", name)
+        .load("prod.sales.orders");
+
+var query = orders.writeStream().queryName(name)
+        .format("parquet").option("path", outputPath)
+        .option("checkpointLocation", checkpointPath).start();
+query.awaitTermination();
 ```
 
 A partial batch shows its file position while processing lag stays at the last
@@ -141,6 +140,22 @@ in instants even when byte counts are unknown.
 - [Build the static field guide and Java API references](site/README.md)
 
 ## Develop with Lakewatch
+
+Run `mise tasks` for the full list. The local tasks use Docker, so a host Maven or Rust installation is optional.
+
+| Task | What it does |
+| --- | --- |
+| `mise run demo` / `mise run up` | Start the isolated simulator on 7879 or the server on 7878 |
+| `mise run smoke:flink` / `mise run smoke:spark` | Run the Iceberg reader suites against the local server |
+| `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
+| `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
+| `mise run stop` | Stop the two local services and preserve volumes |
+| `mise run test:postgres` | Run Clippy and Rust tests, including disposable PostgreSQL |
+| `mise run check` | Check workflows, versions, Rust, storage, Java, Javadocs and guide links |
+| `mise run site:serve` | Serve the local guide at port 8788 |
+| `mise run package` | Create the SDK, site, Linux amd64 image and checksums in `dist/` without publishing |
+
+Start the server with `mise run up` before smoke tests. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
 Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](flink/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 

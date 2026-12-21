@@ -6,34 +6,33 @@ Observe one incremental Hudi source from a Spark driver. Lakewatch reports the l
 
 The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix. For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
-Build with `mvn package` in `hudi-spark/` and pass `target/lakewatch-hudi-spark-0.1.0-SNAPSHOT.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
+Build with `mvn package` in `hudi-spark/` and pass `target/lakewatch-hudi-spark-0.0.1.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
 
-Use your existing Hudi-enabled Spark session and checkpoint location. Pass the same table root to the observer and `load`. Choose a stable dataset label shared with other readers, and a unique query name.
+Configure Spark's native `DataStreamReader` as usual. Wrap it before `load` and use the same unique name on the writer. Lakewatch calls Spark's `load` once, gets the session from the returned DataFrame and returns that exact DataFrame. Apply filters or projections normally. Spark starts the query and owns the checkpoint.
 
 ```java
 import io.transductive.lakewatch.LakewatchHudiSpark;
 
-String path = "s3a://warehouse/sales/orders";
 String name = "orders-rollup";
-try (var observer = LakewatchHudiSpark.watch(
-        spark, "lakewatch", name, path, "sales.orders")) {
-    var query = spark.readStream().format("hudi").load(path)
-            .writeStream().queryName(name)
-            .format("parquet").option("path", outputPath)
-            .option("checkpointLocation", checkpointPath).start();
-    query.awaitTermination();
-}
+var orders = LakewatchHudiSpark.watch(
+        spark.readStream().format("hudi"), "lakewatch", name)
+        .load("s3a://warehouse/sales/orders");
+
+var query = orders.writeStream().queryName(name)
+        .format("parquet").option("path", outputPath)
+        .option("checkpointLocation", checkpointPath).start();
+query.awaitTermination();
 ```
 
-The short form tracks processing only. If the checkpoint location is durable, opt into checkpoint reporting using the longer form.
+Lakewatch keeps the path on the driver. It uses the database and table from Hudi metadata, or the table name if the database is absent. The short form reports processing only. For a shared dataset label and a durable checkpoint, use
 
 ```java
-var config = new LakewatchHudiSpark.Config(
-        "lakewatch", name, path, "sales.orders", true);
-var observer = LakewatchHudiSpark.watch(spark, config);
+var orders = LakewatchHudiSpark.watch(
+        spark.readStream().format("hudi"), "lakewatch", name, "sales.orders", true)
+        .load("s3a://warehouse/sales/orders");
 ```
 
-Call `observer.close()` to detach. Spark can restore the same checkpoint before, during and after monitoring. Configure [Basic Auth or an HTTP proxy](../deploy/README.md) in the driver environment.
+Each handle is for one load and one named query run. It detaches on termination and drains pending reports in the background. If the query might never start, keep the handle returned by `watch` and close it when abandoning the stream. Closing it leaves Spark running. Use the existing `watch(spark, config)` overload for an independently managed listener across multiple runs, then call `close()` yourself.
 
 ## Read the position
 

@@ -4,33 +4,33 @@ This driver listener targets Java 17, Spark 3.5.7, Scala 2.12 and Iceberg 1.10.2
 
 ## Attach to an existing stream
 
-Build with `mvn package` in this directory and include `target/lakewatch-spark-0.1.0-SNAPSHOT.jar` with `--jars`. The application supplies Spark and `iceberg-spark-runtime-3.5_2.12`. Upgrade the Lakewatch server before deploying clients that send `spark_batch`.
+Build with `mvn package` in this directory and include `target/lakewatch-spark-0.0.1.jar` with `--jars`. The application supplies Spark and `iceberg-spark-runtime-3.5_2.12`. Upgrade the Lakewatch server before deploying clients that send `spark_batch`.
 
-Register before starting the query. Use a unique query name that stays stable across restarts. The short form uses the table identifier as the dataset and leaves checkpoint reporting off.
+Configure Spark's native `DataStreamReader` as usual. Wrap it before `load` and use the same unique name on the writer. Lakewatch calls Spark's `load` once, gets the session from the returned DataFrame and returns that exact DataFrame. Apply filters or projections normally. Spark starts the query and owns the checkpoint.
 
 ```java
 import io.transductive.lakewatch.LakewatchSpark;
 
 String name = "orders-rollup";
-String table = "prod.sales.orders";
-try (var observer = LakewatchSpark.watch(spark, "lakewatch", name, table)) {
-    var query = spark.readStream().format("iceberg").load(table)
-            .writeStream().queryName(name)
-            .format("parquet").option("path", outputPath)
-            .option("checkpointLocation", checkpointPath).start();
-    query.awaitTermination();
-}
+var orders = LakewatchSpark.watch(
+        spark.readStream().format("iceberg"), "lakewatch", name)
+        .load("prod.sales.orders");
+
+var query = orders.writeStream().queryName(name)
+        .format("parquet").option("path", outputPath)
+        .option("checkpointLocation", checkpointPath).start();
+query.awaitTermination();
 ```
 
-For a query with durable checkpoint storage, opt into recovery positions and choose a shared dataset name with the longer form.
+Use a catalog identifier in `load`. The short form uses this identifier as the dataset. For paths or nonstandard names, supply an explicit public alias. The short form reports processing only. For a shared dataset label and a durable checkpoint, use
 
 ```java
-var config = new LakewatchSpark.Config(
-        "lakewatch", name, table, "sales.orders", true);
-var observer = LakewatchSpark.watch(spark, config);
+var orders = LakewatchSpark.watch(
+        spark.readStream().format("iceberg"), "lakewatch", name, "sales.orders", true)
+        .load("prod.sales.orders");
 ```
 
-Call `observer.close()` to detach from a running job. Remove the registration and JAR to deploy without Lakewatch. Keep the existing source, sink and checkpoint location. The listener never reads or writes Spark checkpoint files, modifies the query plan or installs executor code.
+Each handle is for one load and one named query run. It detaches on termination and drains pending reports in the background. If the query might never start, keep the handle returned by `watch` and close it when abandoning the stream. Closing it leaves Spark running. Use the existing `watch(spark, config)` overload for an independently managed listener across multiple runs, then call `close()` yourself.
 
 ## How positions work
 

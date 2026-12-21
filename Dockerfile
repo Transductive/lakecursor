@@ -17,6 +17,14 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
     cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 
+# The local PostgreSQL check runs the same integration binary on a private network.
+FROM test AS postgres-test
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/work/target \
+    cargo test --locked --test service --no-run --message-format=json > /tmp/tests.json && \
+    cp "$(sed -n 's/.*"executable":"\([^"]*\/service-[^"]*\)".*/\1/p' /tmp/tests.json)" /service
+ENTRYPOINT ["/service", "--ignored", "postgres_"]
+
 FROM builder AS release
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
