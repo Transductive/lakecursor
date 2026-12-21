@@ -1,4 +1,4 @@
-use crate::{ENGINES, Run, SITE, docker, release};
+use crate::{Run, SITE, docker, java, release};
 use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -34,10 +34,10 @@ type Guide = (
 const GUIDES:&[Guide]=&[
     ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg or Hudi.", "docs/getting-started.md"),
     ("Start here", "readers", "Reading the graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
-    ("Iceberg", "flink", "Iceberg on Flink", "Follow split assignments and completed plans across parallel workers.", "flink/README.md"),
-    ("Iceberg", "spark", "Iceberg on Spark", "Read micro-batch offsets and attach a listener to an existing query.", "spark/README.md"),
-    ("Hudi", "hudi-spark", "Hudi on Spark", "Track a named streaming query through completed writes on a Hudi table.", "hudi-spark/README.md"),
-    ("Hudi", "hudi-flink", "Hudi on Flink", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "hudi-flink/README.md"),
+    ("Iceberg", "flink", "Iceberg on Flink", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v1.20/README.md"),
+    ("Iceberg", "spark", "Iceberg on Spark", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5/README.md"),
+    ("Hudi", "hudi-spark", "Hudi on Spark", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5/README.md"),
+    ("Hudi", "hudi-flink", "Hudi on Flink", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v1.20/README.md"),
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
@@ -94,7 +94,7 @@ fn guides(root: &Path) -> Result<()> {
             "+++\ntitle = {title:?}\ndescription = {intro:?}\nweight = {}\n[extra]\ncategory = {category:?}\nfirst = {}\napi = {}\n+++\n",
             index + 1,
             last != category,
-            ENGINES.contains(&slug)
+            java::reader(slug).is_some()
         );
         let mut start = 0;
         for cap in links.captures_iter(body) {
@@ -113,9 +113,9 @@ fn guides(root: &Path) -> Result<()> {
 fn api_docs(out: &Path) -> Result<()> {
     let version = release::version()?;
     let files = release::sdk(&version)?;
-    for engine in ENGINES {
-        let root = out.join("api").join(engine);
-        let jar = &files[&format!("lakewatch-{engine}-{version}-javadoc.jar")];
+    for reader in java::READERS {
+        let root = out.join("api").join(reader.slug);
+        let jar = &files[&format!("{}-{version}-javadoc.jar", reader.artifact)];
         let mut docs = ZipArchive::new(Cursor::new(jar))?;
         for i in 0..docs.len() {
             let mut entry = docs.by_index(i)?;
@@ -279,7 +279,10 @@ mod tests {
     #[test]
     fn nested_guide_links() -> Result<()> {
         assert_eq!(
-            link("docs/testing.md", "../flink/README.md")?,
+            link(
+                "docs/testing.md",
+                "../apache-flink/apache-iceberg/v1.20/README.md"
+            )?,
             "@/docs/flink.md"
         );
         assert!(resolve(Path::new("docs"), "../../outside").is_err());

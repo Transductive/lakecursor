@@ -2,11 +2,9 @@
 !LICENSE
 !NOTICE
 !java/pom.xml
-!java/src/
-!java-flink/src/
-!java-spark/src/
-!flink/pom.xml
-!flink/src/
-!spark/pom.xml
-!spark/src/
+!java/core/src/
+!apache-*/common/src/
+!apache-*/apache-iceberg/common/src/
+!apache-*/apache-iceberg/v*/pom.xml
+!apache-*/apache-iceberg/v*/src/
 !tools/smoke/

@@ -48,9 +48,9 @@ Use `docker compose -f compose.tools.yaml run --rm spark-smoke` for the listener
 
 ## Hudi reader checks
 
-Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../hudi-spark/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
+Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../apache-spark/apache-hudi/v3.5/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
 
-Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline.
+Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../apache-flink/apache-hudi/v1.20/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline. After removing the wrapper, the same job restores a native savepoint and reads the next two rows.
 
 ## Memory benchmark
 

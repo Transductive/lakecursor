@@ -1,22 +1,24 @@
 # syntax=docker/dockerfile:1
 FROM maven:3.9-eclipse-temurin-17 AS build
 ARG ENGINE
+ARG LINE
 WORKDIR /suite
 COPY java/pom.xml java/
-COPY ${ENGINE}/pom.xml engine/
+COPY apache-${ENGINE}/apache-iceberg/${LINE}/pom.xml engine/iceberg/module/
 RUN --mount=type=cache,id=m2-${ENGINE},target=/root/.m2 \
-    mvn -B -ntp -f engine/pom.xml -Ppipeline \
+    mvn -B -ntp -f engine/iceberg/module/pom.xml -Ppipeline \
     org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy-dependencies \
     -DoutputDirectory=/pipeline/lib
 
 COPY LICENSE NOTICE ./
-COPY java/src java/src
-COPY java-${ENGINE}/src java-${ENGINE}/src
-COPY ${ENGINE}/src engine/src
-COPY tools/smoke/ engine/src/test/java/io/transductive/lakewatch/
+COPY java/core/src java/core/src
+COPY apache-${ENGINE}/common/src engine/common/src
+COPY apache-${ENGINE}/apache-iceberg/common/src engine/iceberg/common/src
+COPY apache-${ENGINE}/apache-iceberg/${LINE}/src engine/iceberg/module/src
+COPY tools/smoke/ engine/iceberg/module/src/test/java/io/transductive/lakewatch/
 RUN --mount=type=cache,id=m2-${ENGINE},target=/root/.m2 \
-    mvn -B -ntp -f engine/pom.xml -Ppipeline test-compile && \
-    cp -r engine/target/classes engine/target/test-classes /pipeline/
+    mvn -B -ntp -f engine/iceberg/module/pom.xml -Ppipeline test-compile && \
+    cp -r engine/iceberg/module/target/classes engine/iceberg/module/target/test-classes /pipeline/
 
 FROM eclipse-temurin:17-jre-noble
 LABEL org.opencontainers.image.source="https://github.com/Transductive/lakewatch"

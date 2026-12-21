@@ -1,4 +1,4 @@
-use crate::{Container, ENGINES, Run, SDK, SITE, docker, wait_ready};
+use crate::{Container, Run, SDK, SITE, docker, java, wait_ready};
 use anyhow::{Context, Result, ensure};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,10 @@ const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
 fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
     let mut names = vec!["lakewatch".to_owned()];
     for engine in ["flink", "spark"] {
-        let pom = fs::read_to_string(root.join(engine).join("pom.xml"))?;
+        let pom = fs::read_to_string(
+            root.join(java::reader(engine).context("Missing pipeline reader")?.dir)
+                .join("pom.xml"),
+        )?;
         let doc = roxmltree::Document::parse(&pom)?;
         let property = format!("{engine}.version");
         let version = doc
@@ -75,6 +78,43 @@ pub fn images(publish: bool) -> Result<()> {
 }
 
 #[test]
+fn reader_artifacts_match_engine_lines() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for reader in java::READERS {
+        let mut parts = reader.dir.split('/');
+        let engine = parts.next().unwrap().strip_prefix("apache-").unwrap();
+        let format = parts.next().unwrap().strip_prefix("apache-").unwrap();
+        let line = parts.next().unwrap().strip_prefix('v').unwrap();
+        let pom = fs::read_to_string(root.join(reader.dir).join("pom.xml"))?;
+        let doc = roxmltree::Document::parse(&pom)?;
+        let property = format!("{engine}.version");
+        let version = doc
+            .descendants()
+            .find(|n| n.has_tag_name(property.as_str()))
+            .and_then(|n| n.text())
+            .context("Missing engine version")?;
+        ensure!(
+            version.starts_with(&format!("{line}.")),
+            "{} must match {version}",
+            reader.dir
+        );
+        let mut expected = format!("lakewatch-{engine}-{format}-{line}");
+        if engine == "spark" {
+            let scala = doc
+                .descendants()
+                .filter(|n| n.has_tag_name("artifactId"))
+                .filter_map(|n| n.text())
+                .find_map(|s| s.strip_prefix("spark-sql_"))
+                .context("Missing Spark SQL binary version")?;
+            expected.push('_');
+            expected.push_str(scala);
+        }
+        assert_eq!(reader.artifact, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
     let public = include_str!("../../compose.yaml");
     let local = include_str!("../../compose.build.yaml");
@@ -114,10 +154,20 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
     Ok(())
 }
 
-fn pom(module: &str, version: &str, has_parent: bool) -> Result<()> {
+fn pom(module: &str, version: &str, artifact: Option<&str>) -> Result<()> {
     let text = fs::read_to_string(format!("{module}/pom.xml"))?;
     let doc = roxmltree::Document::parse(&text)?;
     let project = doc.root_element();
+    if let Some(id) = artifact {
+        ensure!(
+            project
+                .children()
+                .find(|n| n.has_tag_name("artifactId"))
+                .and_then(|n| n.text())
+                == Some(id),
+            "{module}/pom.xml must produce {id}"
+        );
+    }
     let check = |node: roxmltree::Node| {
         node.children()
             .find(|n| n.has_tag_name("version"))
@@ -126,7 +176,7 @@ fn pom(module: &str, version: &str, has_parent: bool) -> Result<()> {
     };
     ensure!(
         check(project)
-            && (!has_parent
+            && (artifact.is_none()
                 || project
                     .children()
                     .find(|n| n.has_tag_name("parent"))
@@ -156,11 +206,11 @@ pub fn version() -> Result<String> {
             .any(|p| p["name"].as_str() == Some("lakewatch") && p["version"].as_str() == Some(v)),
         "Update Cargo.lock"
     );
-    for module in ENGINES {
-        pom(module, v, true)?;
+    for reader in java::READERS {
+        pom(reader.dir, v, Some(reader.artifact))?;
     }
-    for module in ["java", "java-grpc"] {
-        pom(module, v, false)?;
+    for module in ["java", "java/grpc"] {
+        pom(module, v, None)?;
     }
     if env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag") {
         ensure!(
@@ -200,9 +250,9 @@ pub fn sdk(v: &str) -> Result<Files> {
         );
     }
     let mut expected = vec![format!("lakewatch-grpc-{v}.jar")];
-    for engine in ENGINES {
+    for reader in java::READERS {
         for suffix in ["", "-javadoc"] {
-            expected.push(format!("lakewatch-{engine}-{v}{suffix}.jar"));
+            expected.push(format!("{}-{v}{suffix}.jar", reader.artifact));
         }
     }
     expected.sort();

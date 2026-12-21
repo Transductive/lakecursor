@@ -17,7 +17,7 @@ Select **analytics.clickstream** in the demo and use **Consumer** to follow eith
 
 If a write starts early and finishes late, follow completion order. The window stays in this order when another reader fills in older history. **Seen** is the observation time when the client supplied no UTC commit timestamp. Lakewatch leaves the commit time gap unknown in that case.
 
-The [Spark listener](../hudi-spark/README.md) reports completed batches and the [Flink wrapper](../hudi-flink/README.md) reports acknowledged splits. Both use observed links. Archived history may leave a gap. A count of completed writes alone cannot tell you how many bytes an incremental query still has to read.
+The [Spark listener](../apache-spark/apache-hudi/v3.5/README.md) reports completed batches and the [Flink wrapper](../apache-flink/apache-hudi/v1.20/README.md) reports acknowledged splits. Both use observed links. Archived history may leave a gap. A count of completed writes alone cannot tell you how many bytes an incremental query still has to read.
 
 ## Reading the dashboard
 
