@@ -26,10 +26,17 @@ reports, so use an isolated Lakewatch instance.
 
 ## Send a change
 
-Open a focused pull request against `main`. Describe what changed, which
+All changes to `main` go through pull requests, including maintainer changes.
+Open a focused PR against `main`. Describe what changed, which
 tests you ran and any compatibility implications. Keep reader integrations
 removable without changing native checkpoint formats. Preserve the distinction
 between unknown lag and a measured zero.
+
+When you mark a pull request ready for review, GitHub requests a review
+from [@MarquisC](https://github.com/MarquisC), the repository code owner.
+Contributions require that approval and passing Rust, packaging and streaming
+checks. Changes to the diff dismiss previous approvals. Only @MarquisC can
+override review or CI requirements when merging a pull request.
 
 Update the connector README and Javadocs alongside API changes. Run
 `mise run site:check` to verify the published examples and links.
