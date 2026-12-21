@@ -42,4 +42,4 @@ A successful batch can cover multiple commits. The reader moves directly to its 
 
 ## Run the smoke test
 
-From the repository root with Lakewatch running, use `docker compose run --rm hudi-spark-smoke`. A local Spark session writes a temporary copy-on-write table, reads it without monitoring, resumes with the observer, then resumes after removal. Look for `smoke.hudi_spark_*` in Datasets. The test checks all 24 distinct rows and verifies the reader position against the Lakewatch API.
+From the repository root with Lakewatch running, use `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. A local Spark session writes a temporary copy-on-write table, reads it without monitoring, resumes with the observer, then resumes after removal. Look for `smoke.hudi_spark_*` in Datasets. The test checks all 24 distinct rows and verifies the reader position against the Lakewatch API.

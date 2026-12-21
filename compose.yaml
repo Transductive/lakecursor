@@ -1,10 +1,36 @@
+# The default stack runs the Rust server alone. Enable the smoke profile for live readers.
+x-pipeline: &pipeline
+  pull_policy: never
+  profiles: [smoke]
+  depends_on:
+    lakewatch: {condition: service_started}
+    rustfs: {condition: service_healthy}
+  networks: [default, warehouse]
+  volumes:
+    - scratch:/shared
+  environment:
+    LAKEWATCH_BASIC_USER:
+    LAKEWATCH_BASIC_PASSWORD:
+    LAKEWATCH_BASIC_PASSWORD_FILE:
+    LAKEWATCH_PROXY_URL:
+    LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
+    LAKEWATCH_MAX_REPORT_BYTES:
+    LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
+    LAKEWATCH_MIXED_SNAPSHOTS: ${LAKEWATCH_MIXED_SNAPSHOTS:-10}
+    SPARK_LOCAL_IP: 127.0.0.1
+    AWS_REGION: us-east-1
+    AWS_EC2_METADATA_DISABLED: "true"
+    AWS_ACCESS_KEY_ID: &local_key lakewatch-smoke
+    AWS_SECRET_ACCESS_KEY: &local_secret local-disposable-warehouse
+
 services:
   lakewatch:
     build: .
+    pull_policy: never
     image: lakewatch:local
     ports:
-      - "127.0.0.1:7878:7878"
-      - "127.0.0.1:50051:50051"
+      - "127.0.0.1:${LAKEWATCH_HTTP_PORT:-7878}:7878"
+      - "127.0.0.1:${LAKEWATCH_GRPC_PORT:-50051}:50051"
     volumes:
       - lakewatch-data:/data
     environment:
@@ -22,197 +48,50 @@ services:
       - LAKEWATCH_MAX_REPORT_BYTES
       - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-memory}
 
-  demo:
-    profiles: [demo]
-    image: lakewatch:local
-    pull_policy: never
-    command: ["--demo"]
-    ports:
-      - "127.0.0.1:7879:7878"
-      - "127.0.0.1:50052:50052"
-    environment:
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_GRPC: 0.0.0.0:50052
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_EVICTION_POLICY: ${LAKEWATCH_DEMO_EVICTION_POLICY:-${LAKEWATCH_EVICTION_POLICY:-OLDEST_FIRST}}
-      LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
+  flink:
+    <<: *pipeline
+    image: lakewatch-flink-1.20.6:local
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args: {ENGINE: flink}
 
-  spark-smoke:
+  spark:
+    <<: *pipeline
+    image: lakewatch-spark-3.5.7:local
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args: {ENGINE: spark}
+
+  rustfs:
     profiles: [smoke]
-    image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
-    working_dir: /work
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    networks: [warehouse]
     environment:
-      SPARK_LOCAL_IP: 127.0.0.1
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-    volumes:
-      - ./java:/java:ro
-      - ./java-spark:/java-spark:ro
-      - ./spark/pom.xml:/work/pom.xml:ro
-      - ./spark/src:/work/src:ro
-      - spark-maven:/root/.m2
-    command:
-      - mvn
-      - -B
-      - -ntp
-      - -Psmoke
-      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
-      - verify
+      RUSTFS_ACCESS_KEY: *local_key
+      RUSTFS_SECRET_KEY: *local_secret
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_VOLUMES: /data
+    tmpfs:
+      - /data:uid=10001,gid=10001,mode=0700,size=1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
 
-  flink-smoke:
-    profiles: [smoke]
-    image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
-    working_dir: /work
-    environment:
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-    volumes:
-      - ./java:/java:ro
-      - ./java-flink:/java-flink:ro
-      - ./flink/pom.xml:/work/pom.xml:ro
-      - ./flink/src:/work/src:ro
-      - flink-maven:/root/.m2
-    command:
-      - mvn
-      - -B
-      - -ntp
-      - -Psmoke
-      - -Dlakewatch.mode=${LAKEWATCH_FLINK_MODE:-both}
-      - -Dlakewatch.seconds=${LAKEWATCH_FLINK_SECONDS:-30}
-      - -Dlakewatch.backlog=${LAKEWATCH_FLINK_BACKLOG:-100}
-      - verify
-
-  mixed-smoke:
-    profiles: [smoke]
-    build: {context: ., target: java-tasks}
-    depends_on: [lakewatch]
-    working_dir: /suite
-    environment:
-      SPARK_LOCAL_IP: 127.0.0.1
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-      LAKEWATCH_MIXED_SNAPSHOTS: ${LAKEWATCH_MIXED_SNAPSHOTS:-10}
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-    volumes:
-      - ./java:/suite/java:ro
-      - ./java-spark:/suite/java-spark:ro
-      - ./java-flink:/suite/java-flink:ro
-      - ./spark/src:/suite/spark/src:ro
-      - ./spark/pom.xml:/suite/spark/pom.xml:ro
-      - ./flink/src:/suite/flink/src:ro
-      - ./flink/pom.xml:/suite/flink/pom.xml:ro
-      - ./tools:/suite/tools:ro
-      - spark-maven:/cache/spark
-      - flink-maven:/cache/flink
-    command: ["xtask", "mixed"]
-
-  hudi-spark-smoke:
-    profiles: [smoke]
-    image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
-    working_dir: /work
-    environment:
-      SPARK_LOCAL_IP: 127.0.0.1
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-    volumes:
-      - ./java:/java:ro
-      - ./java-hudi:/java-hudi:ro
-      - ./java-spark:/java-spark:ro
-      - ./hudi-spark/pom.xml:/work/pom.xml:ro
-      - ./hudi-spark/src:/work/src:ro
-      - hudi-spark-maven:/root/.m2
-    command:
-      - mvn
-      - -B
-      - -ntp
-      - -Psmoke
-      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
-      - verify
-
-  hudi-flink-smoke:
-    profiles: [smoke]
-    image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
-    working_dir: /work
-    environment:
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-    volumes:
-      - ./java:/java:ro
-      - ./java-hudi:/java-hudi:ro
-      - ./java-flink:/java-flink:ro
-      - ./hudi-flink/pom.xml:/work/pom.xml:ro
-      - ./hudi-flink/src:/work/src:ro
-      - hudi-flink-maven:/root/.m2
-    command: ["mvn", "-B", "-ntp", "-Psmoke", "verify"]
-
-  sdk:
-    profiles: [package]
-    build: {context: ., target: java-tasks}
-    working_dir: /suite
-    volumes:
-      - ./java:/suite/java:ro
-      - ./java-spark:/suite/java-spark:ro
-      - ./java-flink:/suite/java-flink:ro
-      - ./spark/pom.xml:/suite/spark/pom.xml:ro
-      - ./spark/src:/suite/spark/src:ro
-      - ./spark/README.md:/suite/spark/README.md:ro
-      - ./flink/pom.xml:/suite/flink/pom.xml:ro
-      - ./flink/src:/suite/flink/src:ro
-      - ./flink/README.md:/suite/flink/README.md:ro
-      - ./tools:/suite/tools:ro
-      - ./proto:/suite/proto:ro
-      - ./LICENSE:/suite/LICENSE:ro
-      - ./NOTICE:/suite/NOTICE:ro
-      - ./licenses:/suite/licenses:ro
-      - ./java-grpc/pom.xml:/suite/java-grpc/pom.xml:ro
-      - ./java-grpc/src:/suite/java-grpc/src:ro
-      - ./java-hudi:/suite/java-hudi:ro
-      - ./hudi-spark/pom.xml:/suite/hudi-spark/pom.xml:ro
-      - ./hudi-spark/src:/suite/hudi-spark/src:ro
-      - ./hudi-spark/README.md:/suite/hudi-spark/README.md:ro
-      - hudi-spark-maven:/cache/hudi-spark
-      - ./hudi-flink/pom.xml:/suite/hudi-flink/pom.xml:ro
-      - ./hudi-flink/src:/suite/hudi-flink/src:ro
-      - ./hudi-flink/README.md:/suite/hudi-flink/README.md:ro
-      - hudi-flink-maven:/cache/hudi-flink
-      - ./dist:/dist
-      - spark-maven:/cache/spark
-      - flink-maven:/cache/flink
-    command: ["xtask", "sdk-jars"]
+networks:
+  warehouse:
+    internal: true
 
 volumes:
-  hudi-spark-maven:
-  hudi-flink-maven:
-  spark-maven:
-  flink-maven:
   lakewatch-data:
+  # Only the readers share the JDBC pointer, job signals, checkpoints and output.
+  # The tmpfs disappears when the last job exits, including on interrupted runs.
+  scratch:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=10001,gid=10001,mode=0700,size=256m

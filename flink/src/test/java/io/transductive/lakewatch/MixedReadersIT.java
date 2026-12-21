@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named = "lakewatch.mixed", matches = ".+")
 class MixedReadersIT {
+    static final String ENGINE = "flink";
     private final String url = System.getProperty("lakewatch.url");
     private final Path dir = Path.of(System.getProperty("lakewatch.mixed"));
     private final String dataset = "smoke." + dir.getFileName();
@@ -31,6 +32,7 @@ class MixedReadersIT {
     private final ArrayList<String> snapshots = new ArrayList<>();
     private final Map<String, Integer> positions = new HashMap<>();
     private boolean spread;
+    private boolean sawBacklog;
 
     private void deploy(MockIcebergSource table, String name, int workers, String restore) throws Exception {
         var config = new Configuration().set(RestartStrategyOptions.RESTART_STRATEGY, "none");
@@ -63,7 +65,13 @@ class MixedReadersIT {
             int i = snapshots.indexOf(row.required("processed").asText());
             int head = snapshots.indexOf(row.required("head").asText());
             if (i >= 0) {
-                assertEquals(head - i, row.at("/lag/revisions").asInt(-1));
+                // One engine can report a newer head before the other supplies the
+                // intervening links. Do not interpret an unknown distance as zero.
+                var lag = row.at("/lag/revisions");
+                if (!lag.isNull() || head == i) {
+                    assertEquals(head - i, lag.asInt(-1));
+                    sawBacklog |= head > i;
+                }
                 now.put(entry.getKey(), i + 1);
             }
         }
@@ -87,7 +95,12 @@ class MixedReadersIT {
     }
 
     @Test void sharedTableAndRewind() throws Exception {
-        var table = new MockIcebergSource(Files.createDirectories(dir.resolve("wh/db")));
+        run(Map.of());
+    }
+
+    void run(Map<String, String> catalog) throws Exception {
+        var table = catalog.isEmpty() ? new MockIcebergSource(Files.createDirectories(dir.resolve("wh/db")))
+                : new MockIcebergSource(catalog);
         snapshots.add(table.append());
         Files.createFile(dir.resolve("ready"));
         System.out.println("Watch " + dataset);
@@ -118,6 +131,7 @@ class MixedReadersIT {
                     && rows.values().stream().allMatch(r -> r.path("name").asText().endsWith("audit")
                     || head.equals(r.path("checkpoint").asText())));
             assertTrue(spread, "Expected three distinct simultaneous positions");
+            assertTrue(sawBacklog, "Expected a measurable backlog during catch-up");
             for (var entry : last.entrySet()) {
                 boolean spark = entry.getKey().startsWith("spark");
                 var row = entry.getValue();

@@ -17,6 +17,7 @@ pub fn server() -> Result<()> {
         .lines()
         .find_map(|line| line.strip_prefix("host: "))
         .context("Missing host")?;
+    let target = std::env::var("CARGO_BUILD_TARGET").unwrap_or_else(|_| host.to_owned());
     let metadata: Value = serde_json::from_str(
         &Command::new("cargo")
             .args([
@@ -24,7 +25,7 @@ pub fn server() -> Result<()> {
                 "--locked",
                 "--format-version=1",
                 "--filter-platform",
-                host,
+                &target,
             ])
             .read()?,
     )?;

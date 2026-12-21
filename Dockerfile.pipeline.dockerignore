@@ -1,0 +1,12 @@
+*
+!LICENSE
+!NOTICE
+!java/pom.xml
+!java/src/
+!java-flink/src/
+!java-spark/src/
+!flink/pom.xml
+!flink/src/
+!spark/pom.xml
+!spark/src/
+!tools/smoke/

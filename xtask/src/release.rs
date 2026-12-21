@@ -14,6 +14,28 @@ const IMAGE: &str = "dist/lakewatch-linux-amd64.tar.gz";
 const SUMS: &str = "dist/SHA256SUMS";
 const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
 
+#[test]
+fn pipeline_names_match_engine_versions() {
+    let compose = include_str!("../../compose.yaml");
+    for (engine, pom) in [
+        ("flink", include_str!("../../flink/pom.xml")),
+        ("spark", include_str!("../../spark/pom.xml")),
+    ] {
+        let doc = roxmltree::Document::parse(pom).unwrap();
+        let property = format!("{engine}.version");
+        let version = doc
+            .descendants()
+            .find(|n| n.has_tag_name(property.as_str()))
+            .and_then(|n| n.text())
+            .expect("missing engine version");
+        let image = format!("image: lakewatch-{engine}-{version}:local");
+        assert!(
+            compose.lines().any(|line| line.trim() == image),
+            "Expected {image}"
+        );
+    }
+}
+
 fn pom(module: &str, version: &str, has_parent: bool) -> Result<()> {
     let text = fs::read_to_string(format!("{module}/pom.xml"))?;
     let doc = roxmltree::Document::parse(&text)?;
