@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-17 AS build
+ARG ENGINE
+WORKDIR /suite
+COPY java/pom.xml java/
+COPY ${ENGINE}/pom.xml engine/
+RUN --mount=type=cache,id=m2-${ENGINE},target=/root/.m2 \
+    mvn -B -ntp -f engine/pom.xml -Ppipeline \
+    org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy-dependencies \
+    -DoutputDirectory=/pipeline/lib
+
+COPY LICENSE NOTICE ./
+COPY java/src java/src
+COPY java-${ENGINE}/src java-${ENGINE}/src
+COPY ${ENGINE}/src engine/src
+COPY tools/smoke/ engine/src/test/java/io/transductive/lakewatch/
+RUN --mount=type=cache,id=m2-${ENGINE},target=/root/.m2 \
+    mvn -B -ntp -f engine/pom.xml -Ppipeline test-compile && \
+    cp -r engine/target/classes engine/target/test-classes /pipeline/
+
+FROM eclipse-temurin:17-jre-noble
+LABEL org.opencontainers.image.source="https://github.com/Transductive/lakewatch"
+RUN useradd --create-home --uid 10001 reader
+WORKDIR /home/reader
+COPY --from=build /pipeline/lib /pipeline/lib
+COPY --from=build /pipeline/classes /pipeline/classes
+COPY --from=build /pipeline/test-classes /pipeline/test-classes
+COPY LICENSE NOTICE /usr/share/doc/lakewatch/
+USER 10001:10001
+ENTRYPOINT ["java", "-Xmx2g", "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED", "--add-opens=java.base/java.nio=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED", "-cp", "/pipeline/classes:/pipeline/test-classes:/pipeline/lib/*", "io.transductive.lakewatch.Pipeline"]

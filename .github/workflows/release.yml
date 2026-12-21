@@ -39,6 +39,8 @@ jobs:
           path: dist
       - name: Build and verify the Linux image and release checksums
         run: mise run release:bundle
+      - name: Run the containerized Flink and Spark pipelines against RustFS
+        run: mise run smoke:mixed
       - name: Attach the image, SDK and static site to the public release
         env:
           GH_TOKEN: ${{ github.token }}

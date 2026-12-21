@@ -39,3 +39,11 @@ tower = { version = "0.5", features = ["util"] }
 
 [profile.dev]
 debug = 0
+
+# Size-tune the container without disabling panic isolation in the server.
+[profile.container]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

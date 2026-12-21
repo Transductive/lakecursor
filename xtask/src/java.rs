@@ -145,34 +145,26 @@ fn ci_env(cmd: &mut Command, password: &Path) {
         .env("SPARK_LOCAL_IP", "127.0.0.1");
 }
 
-pub fn mixed(ci: Option<&Path>) -> Result<()> {
+// CI also exercises native Maven builds with the optional transport on a local table.
+fn mixed(password: &Path) -> Result<()> {
     let dir = tempfile::Builder::new().prefix("mixed_").tempdir()?;
-    let mut cache = PathBuf::from("/cache");
-    let mut endpoint = env::var("LAKEWATCH_URL").unwrap_or_default();
-    let mut plugin = None;
-    if let Some(password) = ci {
-        let mut build = maven("java-grpc", None);
-        ci_env(&mut build, password);
-        build.arg("package").run()?;
-        plugin = Some(env::current_dir()?.join(jar("java-grpc", false)?));
-        endpoint = URL.to_owned();
-        cache = env::var_os("RUNNER_TEMP")
-            .map(PathBuf::from)
-            .unwrap_or_else(env::temp_dir)
-            .join("mixed");
-    }
-    let snapshots = env::var("LAKEWATCH_MIXED_SNAPSHOTS")
-        .unwrap_or_else(|_| if ci.is_some() { "8" } else { "10" }.into());
+    let mut build = maven("java-grpc", None);
+    ci_env(&mut build, password);
+    build.arg("package").run()?;
+    let plugin = env::current_dir()?.join(jar("java-grpc", false)?);
+    let cache = env::var_os("RUNNER_TEMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir)
+        .join("mixed");
+    let snapshots = env::var("LAKEWATCH_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
     let reader = |engine: &str| {
         let mut cmd = maven(engine, Some(&cache.join(engine)));
-        if let (Some(password), Some(jar)) = (ci, &plugin) {
-            ci_env(&mut cmd, password);
-            cmd.env("LAKEWATCH_GRPC_JAR", jar)
-                .env("LAKEWATCH_REPORT_ENDPOINT", "grpc://127.0.0.1:50051");
-        }
+        ci_env(&mut cmd, password);
+        cmd.env("LAKEWATCH_GRPC_JAR", &plugin)
+            .env("LAKEWATCH_REPORT_ENDPOINT", "grpc://127.0.0.1:50051");
         cmd.args(["-Psmoke", "-Dit.test=MixedReadersIT"])
             .arg(format!("-Dlakewatch.mixed={}", dir.path().display()))
-            .arg(format!("-Dlakewatch.url={endpoint}"))
+            .arg(format!("-Dlakewatch.url={URL}"))
             .arg(format!("-Dlakewatch.snapshots={snapshots}"))
             .arg("verify");
         cmd
@@ -227,7 +219,7 @@ pub fn ci() -> Result<()> {
             .is_ok_and(|r| r.status() == 200)
     })?;
     if engine == "mixed" {
-        return mixed(Some(secret.path()));
+        return mixed(secret.path());
     }
     let mut cmd = maven(&engine, None);
     ci_env(&mut cmd, secret.path());

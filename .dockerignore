@@ -4,6 +4,7 @@
 !LICENSE
 !NOTICE
 !licenses/Apache-2.0.txt
+!licenses/musl/COPYRIGHT
 !build.rs
 !src/
 !templates/

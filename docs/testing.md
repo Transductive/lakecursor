@@ -18,19 +18,30 @@ mise run stop
 
 ## Five readers on one Iceberg table
 
-Start an updated Lakewatch server with `docker compose up -d --build lakewatch`. Run `mise run smoke:mixed`. Select the printed `smoke.mixed_*` dataset and choose **Go live**. The test creates a disposable local Hadoop catalog and shares the table directory between two JVMs. It uses real Iceberg files and source connectors. The two engines stay on separate classpaths.
+Run `mise run smoke:mixed`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` dataset and choose **Go live**.
+
+| Container | Role |
+| --- | --- |
+| `lakewatch:local` | Rust service and UI. Only receives metadata over the Compose network. |
+| `lakewatch-flink-1.20.6:local` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `lakewatch-spark-3.5.7:local` | Runs two streaming queries on the same table and checks their output. |
+| RustFS | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
+
+Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. Lakewatch has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
+
+The task checks both exit codes, stops RustFS and leaves Lakewatch running. For Docker alone, run `docker compose --profile smoke up --build` and keep it attached to watch the logs. Ctrl+C stops the whole stack, including the in-memory dashboard. To run just the service, use `docker compose up -d --build lakewatch`.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.
-- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. LAKEWATCH_MIXED_SNAPSHOTS accepts 7 to 40, default 10. At the default the test took about 82 seconds with warm Maven caches. The dashboard retains the last reports after the jobs stop.
+- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. LAKEWATCH_MIXED_SNAPSHOTS accepts 7 to 40, default 10. The dashboard retains the last reports after the jobs stop.
 
-Use `docker compose run --rm spark-smoke` for the listener removal and maintenance tests. A second disposable Iceberg table gets a real [data file rewrite](https://iceberg.apache.org/docs/1.10.2/spark-procedures/), a [branch append](https://iceberg.apache.org/docs/1.10.2/spark-writes/), a tag and an expired root snapshot. The test explicitly submits the observed catalog facts and test reader positions. The production Spark listener follows one incremental main-branch query. It does not manage tables or poll for expiration. The server test in [lineage_stress.rs](../tests/lineage_stress.rs) covers 32 branches, 2,048 synthetic revisions, 512 rewrites, 512 expirations, duplicate retries and pointer rollbacks.
+Use `docker compose -f compose.tools.yaml run --rm spark-smoke` for the listener removal and maintenance tests. A second disposable Iceberg table gets a real [data file rewrite](https://iceberg.apache.org/docs/1.10.2/spark-procedures/), a [branch append](https://iceberg.apache.org/docs/1.10.2/spark-writes/), a tag and an expired root snapshot. The test explicitly submits the observed catalog facts and test reader positions. The production Spark listener follows one incremental main-branch query. It does not manage tables or poll for expiration. The server test in [lineage_stress.rs](../tests/lineage_stress.rs) covers 32 branches, 2,048 synthetic revisions, 512 rewrites, 512 expirations, duplicate retries and pointer rollbacks.
 
 ## Hudi reader checks
 
-Start the main service, then run `docker compose run --rm hudi-spark-smoke`. The [Spark test](../hudi-spark/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
+Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../hudi-spark/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
 
-Run `docker compose run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline.
+Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../hudi-flink/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline.
 
 ## Memory benchmark
 

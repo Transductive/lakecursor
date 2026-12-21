@@ -43,7 +43,7 @@ Each handle is for one load and one named query run. It detaches on termination 
 
 ## Smoke test
 
-Run `docker compose up -d --build lakewatch` and then `docker compose run --rm spark-smoke` from the project root. The smoke profile reports checkpoints by default. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to test processing alone. Both runs use Spark's own checkpoint directory.
+Run `docker compose up -d --build lakewatch` and then `docker compose -f compose.tools.yaml run --rm spark-smoke` from the project root. The smoke profile reports checkpoints by default. Set `LAKEWATCH_SPARK_CHECKPOINTS=false` to test processing alone. Both runs use Spark's own checkpoint directory.
 
 For a standalone Maven test, run `mvn -Psmoke verify`. Add `"-Dlakewatch.url=http://127.0.0.1:7878"` to forward reports to a running Lakewatch instance. Use `"-Dlakewatch.checkpoints=false"` to suppress checkpoint reports.
 

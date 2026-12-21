@@ -63,17 +63,17 @@ mise run demo
 Open the [demo dashboard](http://127.0.0.1:7879/?page=datasets).
 Choose **Consumer** to locate a reader, then **Go live** to follow its next move.
 
-To try real Iceberg readers against the separate service on port 7878, run
+To watch Flink and Spark read Iceberg from a temporary RustFS S3 bucket, run
 
 ```sh
-mise run up
 mise run smoke:mixed
 ```
 
 Open [Datasets](http://127.0.0.1:7878/?page=datasets) and select the printed
 `smoke.mixed_*` table. Three Flink jobs and two Spark queries share one table.
 Watch one Flink job restore an earlier savepoint, move backward and catch up.
-The smoke data lives in memory until the service stops.
+The task stops the temporary object store and leaves the dashboard on port 7878.
+For Docker alone, run `docker compose --profile smoke up --build`. The [smoke guide](docs/testing.md) describes the images and checks.
 
 ## Connect a Reader
 

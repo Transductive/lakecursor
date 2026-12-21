@@ -14,6 +14,8 @@ import org.apache.iceberg.*;
 import org.apache.iceberg.data.GenericAppenderFactory;
 import org.apache.iceberg.data.GenericRecord;
 import org.apache.iceberg.flink.TableLoader;
+import org.apache.iceberg.flink.CatalogLoader;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.flink.source.IcebergSource;
 import org.apache.iceberg.flink.source.StreamingStartingStrategy;
 import org.apache.iceberg.hadoop.HadoopTables;
@@ -34,12 +36,27 @@ final class MockIcebergSource {
     static final int FILES = 6;
     private final String location;
     private final Table table;
+    private final TableLoader loader;
     private long batch;
 
     MockIcebergSource(Path dir) {
         location = dir.resolve("table").toUri().toString();
+        loader = TableLoader.fromHadoopTable(location);
         table = new HadoopTables(new Configuration()).create(SCHEMA,
                 PartitionSpec.unpartitioned(), Map.of("format-version", "2"), location);
+    }
+
+    MockIcebergSource(Map<String, String> options) {
+        var catalog = CatalogLoader.custom("local", options, new Configuration(), options.get("catalog-impl"));
+        var id = TableIdentifier.of("db", "table");
+        // Only the fixture initializes the schema. Reader connections just load the pointer.
+        var init = new java.util.HashMap<>(options);
+        init.put("jdbc.init-catalog-tables", "true");
+        var writer = CatalogLoader.custom("local", init, new Configuration(), init.get("catalog-impl"));
+        table = writer.loadCatalog().createTable(id, SCHEMA, PartitionSpec.unpartitioned(),
+                Map.of("format-version", "2"));
+        location = table.location();
+        loader = TableLoader.fromCatalog(catalog, id);
     }
 
     String dataset() { return "iceberg." + table.uuid(); }
@@ -73,7 +90,7 @@ final class MockIcebergSource {
 
     IcebergSource<RowData> catchUpSource() {
         // Keep each poll small even when the branch has a large backlog.
-        return builder(location).set("max-planning-snapshot-count", "1").build();
+        return builder(loader.clone()).set("max-planning-snapshot-count", "1").build();
     }
 
     static IcebergSource<RowData> source(String location) {
@@ -87,8 +104,12 @@ final class MockIcebergSource {
     }
 
     private static IcebergSource.Builder<RowData> builder(String location) {
+        return builder(TableLoader.fromHadoopTable(location));
+    }
+
+    private static IcebergSource.Builder<RowData> builder(TableLoader loader) {
         return IcebergSource.forRowData()
-                .tableLoader(TableLoader.fromHadoopTable(location))
+                .tableLoader(loader)
                 .streaming(true)
                 .streamingStartingStrategy(StreamingStartingStrategy.INCREMENTAL_FROM_EARLIEST_SNAPSHOT)
                 // Keep tiny files in separate splits. Use the default Iceberg assigner.

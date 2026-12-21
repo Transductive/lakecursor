@@ -18,14 +18,15 @@ COPY --from=tasks /xtask /usr/local/bin/xtask
 FROM toolchain AS lint
 RUN rustup component add clippy
 
-FROM toolchain AS builder
+FROM scratch AS sources
+WORKDIR /work
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
 COPY static static
 COPY templates templates
 COPY proto proto
 FROM lint AS test
-COPY --from=builder /work /work
+COPY --from=sources /work /work
 COPY tests tests
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
@@ -39,24 +40,38 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     xtask service-test
 ENTRYPOINT ["/service", "--ignored", "postgres_"]
 
-FROM builder AS release
+# Keep the compiler and protoc on Debian. Only the service targets static musl.
+FROM toolchain AS container-builder
+RUN apt-get update -qq && apt-get install -y --no-install-recommends musl-tools && \
+    echo "$(uname -m)-unknown-linux-musl" > /musl-target && rustup target add "$(cat /musl-target)" && \
+    mkdir -p /data /runtime/tmp && chmod 1777 /runtime/tmp
+COPY --from=sources /work /work
+
+FROM container-builder AS release
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
-    cargo build --release --locked && cp target/release/lakewatch /lakewatch
+    target="$(cat /musl-target)" && \
+    TARGET_CC=musl-gcc cargo build --profile container --locked --target "$target" && \
+    cp "target/$target/container/lakewatch" /lakewatch
 
-FROM builder AS server-notices
+FROM container-builder AS server-notices
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=from=tasks,source=/xtask,target=/usr/local/bin/xtask \
-    xtask server-notices
+    CARGO_BUILD_TARGET="$(cat /musl-target)" xtask server-notices && \
+    tar -czf /dependencies.tar.gz -C /notices .
 
-FROM debian:bookworm-slim
-COPY --from=server-notices /notices /usr/share/doc/lakewatch/dependencies
+FROM scratch AS lakewatch
+LABEL org.opencontainers.image.source="https://github.com/Transductive/lakewatch"
+COPY --from=server-notices /dependencies.tar.gz /usr/share/doc/lakewatch/
+COPY licenses/musl/COPYRIGHT /usr/share/doc/lakewatch/musl/
 COPY LICENSE NOTICE licenses/Apache-2.0.txt /usr/share/doc/lakewatch/
 COPY static/marks/README.md /usr/share/doc/lakewatch/static/marks/
-RUN mkdir -p /data && chown 10001:10001 /data
+COPY --from=release /runtime/ /
+COPY --from=release /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=release --chown=10001:10001 /data/ /data/
 COPY --from=release /lakewatch /usr/local/bin/lakewatch
 USER 10001:10001
 WORKDIR /data
 ENV LAKEWATCH_HTTP=0.0.0.0:7878 LAKEWATCH_GRPC=0.0.0.0:50051
 EXPOSE 7878 50051
-ENTRYPOINT ["lakewatch"]
+ENTRYPOINT ["/usr/local/bin/lakewatch"]

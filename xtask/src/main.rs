@@ -93,15 +93,26 @@ fn main() -> Result<()> {
         "release:check" => release::version().map(|_| ()),
         "release:bundle" => release::bundle(),
         "release:publish" => release::publish(),
+        "images:stage" => release::images(false),
+        "images:publish" => release::images(true),
         "sdk" => {
             let version = release::version()?;
             fs::create_dir_all("dist")?;
-            docker(&["compose", "run", "--build", "--rm", "sdk"]).run()?;
+            docker(&[
+                "compose",
+                "-f",
+                "compose.tools.yaml",
+                "run",
+                "--build",
+                "--rm",
+                "sdk",
+            ])
+            .run()?;
             release::sdk(&version).map(|_| ())
         }
         "sdk:verify" => release::sdk(&release::version()?).map(|_| ()),
         "sdk-jars" => java::package(),
-        "mixed" => java::mixed(None),
+        "smoke:mixed" => smoke::mixed(),
         "site:build" | "site:serve" => site::build(task == "site:serve"),
         "test:postgres" => smoke::postgres(),
         "service-test" => smoke::service_test(),

@@ -40,7 +40,7 @@ Run these commands in the Lakewatch repository root with Docker running.
 
 ```sh
 docker compose up -d --build lakewatch
-docker compose run --rm flink-smoke
+docker compose -f compose.tools.yaml run --rm flink-smoke
 ```
 
 Expand a reader in [Consumers](http://127.0.0.1:7878/?page=consumers). Under **Source workers**, each worker shows its assigned split, last finished split and count for this coordinator run. In [Datasets](http://127.0.0.1:7878/?page=datasets), select the `smoke.iceberg_*` table printed in the logs, select its reader and click **Go live**. Snapshot links in the inspector jump to that revision. Reload Datasets to pick up a newly created table.

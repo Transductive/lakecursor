@@ -96,9 +96,50 @@ pub fn ci_rust() -> Result<()> {
     Ok(())
 }
 
+pub fn mixed() -> Result<()> {
+    // Keep Lakewatch running so the final reader positions remain inspectable.
+    // Let both jobs finish their assertions, even if one exits a little earlier.
+    docker(&["compose", "up", "--build", "--wait", "lakewatch", "rustfs"]).run()?;
+    let result = docker(&[
+        "compose",
+        "up",
+        "--build",
+        "--no-deps",
+        "--abort-on-container-failure",
+        "flink",
+        "spark",
+    ])
+    .run();
+    let cleanup = docker(&["compose", "stop", "rustfs"]).run();
+    result?;
+    cleanup?;
+    for engine in ["flink", "spark"] {
+        let id = docker(&["compose", "ps", "-aq", engine]).read()?;
+        let status = docker(&[
+            "inspect",
+            "-f",
+            "{{.State.Status}} {{.State.ExitCode}}",
+            &id,
+        ])
+        .read()?;
+        ensure!(
+            status == "exited 0",
+            "{engine} did not finish successfully: {status}"
+        );
+    }
+    Ok(())
+}
+
 pub fn flink(mode: &str, args: &[String]) -> Result<()> {
     let first = args.first().map(String::as_str);
-    let mut job = docker(&["compose", "run", "--rm", "flink-smoke"]);
+    let mut job = docker(&[
+        "compose",
+        "-f",
+        "compose.tools.yaml",
+        "run",
+        "--rm",
+        "flink-smoke",
+    ]);
     job.env("LAKEWATCH_FLINK_MODE", mode);
     if mode == "catchup" {
         ensure!(

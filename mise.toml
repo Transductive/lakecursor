@@ -8,15 +8,27 @@ run = "docker compose up -d --build lakewatch"
 
 [tasks.demo]
 description = "Start only the temporary simulator on localhost:7879"
-run = ["docker compose build lakewatch", "docker compose --profile demo up -d --no-deps demo"]
+run = ["docker compose build lakewatch", "docker compose -f compose.tools.yaml --profile demo up -d --no-deps demo"]
 
 [tasks.stop]
-description = "Stop the local server and simulator, keeping volumes"
-run = "docker compose --profile demo stop lakewatch demo"
+description = "Stop Lakewatch, the simulator and smoke services"
+run = "docker compose -f compose.tools.yaml --profile demo --profile smoke stop"
 
 [tasks.build]
 description = "Build the local Linux server image"
 run = "docker compose build lakewatch"
+
+[tasks."build:images"]
+description = "Build the Rust service and both standalone JVM pipelines"
+run = "docker compose --profile smoke build lakewatch flink spark"
+
+[tasks."images:stage"]
+description = "CI only, upload smoke-tested images for this architecture"
+run = "cargo xtask images:stage"
+
+[tasks."images:publish"]
+description = "CI only, publish multi-platform manifests on GHCR"
+run = "cargo xtask images:publish"
 
 [tasks.test]
 description = "Run Clippy and Rust tests in Docker"
@@ -70,23 +82,23 @@ run = "cargo xtask bench"
 
 [tasks."smoke:flink"]
 description = "Iceberg on Flink with checkpoints off and on"
-run = "docker compose run --rm flink-smoke"
+run = "docker compose -f compose.tools.yaml run --rm flink-smoke"
 
 [tasks."smoke:spark"]
 description = "Iceberg on Spark including listener removal"
-run = "docker compose run --rm spark-smoke"
+run = "docker compose -f compose.tools.yaml run --rm spark-smoke"
 
 [tasks."smoke:mixed"]
-description = "Three Flink and two Spark readers on one Iceberg table"
-run = "docker compose run --rm --build mixed-smoke"
+description = "Run parallel Flink and Spark pipelines against Iceberg on RustFS"
+run = "cargo xtask smoke:mixed"
 
 [tasks."smoke:hudi-flink"]
 description = "Hudi Source V2 including Parquet writes and reads"
-run = "docker compose run --rm hudi-flink-smoke"
+run = "docker compose -f compose.tools.yaml run --rm hudi-flink-smoke"
 
 [tasks."smoke:hudi-spark"]
 description = "Hudi streaming with Spark checkpoint restore"
-run = "docker compose run --rm hudi-spark-smoke"
+run = "docker compose -f compose.tools.yaml run --rm hudi-spark-smoke"
 
 [tasks."smoke:catchup"]
 description = "Flink catching up to 100 snapshots, configurable with LAKEWATCH_FLINK_BACKLOG"
@@ -107,7 +119,7 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "docker compose --profile demo --profile smoke --profile package config --quiet"]
+run = ["actionlint", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with three disposable PostgreSQL databases"
