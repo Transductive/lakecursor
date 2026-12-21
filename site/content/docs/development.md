@@ -36,7 +36,30 @@ mise run smoke:hudi-spark
 mise run smoke:hudi-flink
 ```
 
-The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside `flink`, `spark`, `hudi-flink` or `hudi-spark` for unit tests and the corresponding Javadoc JAR.
+The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside the version directory of a reader to build its runtime and Javadoc JARs. For example, from the repository root run
+
+```sh
+mvn -f apache-flink/apache-iceberg/v1.20/pom.xml package
+mise run sdk
+```
+
+## Reader compatibility
+
+Maven selects one adapter when building the JAR. The directory names follow the engine major and minor version. The POM pins the engine patch and connector release. The support table lists the combinations we test.
+
+| Source project | Tested dependencies | Artifact ID |
+| --- | --- | --- |
+| [Iceberg on Flink](../../../apache-flink/apache-iceberg/v1.20/README.md) | Flink 1.20.6, Iceberg 1.10.2 | `lakewatch-flink-iceberg-1.20` |
+| [Hudi on Flink](../../../apache-flink/apache-hudi/v1.20/README.md) | Flink 1.20.6, Hudi 1.2.1 | `lakewatch-flink-hudi-1.20` |
+| [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakewatch-spark-iceberg-3.5_2.12` |
+| [Hudi on Spark](../../../apache-spark/apache-hudi/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakewatch-spark-hudi-3.5_2.12` |
+
+- `java/core` supplies transport and identity. `java/hudi` reads completion timelines for both engines. `java/grpc` builds the optional transport plugin.
+- `apache-flink/common` observes native assignments, worker acknowledgements and checkpoint barriers. Each versioned adapter interprets connector plans, split requests and pending work on restore. An unsupported plan stops observation for that execution. Missing optional detail does not invalidate confirmed processing.
+- `apache-spark/common` filters query runs and queues advancing batches on the driver. The versioned adapter recognizes the connector source and interprets its offsets. A new execution gets a new adapter.
+- Each format's `common` directory holds reporting code shared by that format's engine versions. Maven compiles these sources directly into each reader.
+
+When adding a new line, keep private field access and offset assumptions in the version directory. Register the module in `xtask/src/java.rs`, add its Compose mounts, guide and CI matrix entry, and run the common contract tests with the connector's native restore tests. Add a new adapter only when compatibility requires different code or a different binary dependency.
 
 ## Publish containers
 

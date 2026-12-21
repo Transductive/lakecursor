@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Reader JAR names now include the engine, table format and engine release line.
+  Spark JARs also identify the Scala binary version. See the [reader guide](README.md#choose-the-reader-jar)
+  for the mapping. Replace the old JAR and keep the existing Java calls and source UIDs.
+- Share Flink coordinator and Spark listener logic across connectors. Connector
+  adapters are selected at build time. Lakewatch adds no checkpoint state.
+
 ## 0.0.1
 
 Lakewatch tracks streaming readers on Apache Iceberg and Apache Hudi. The first
