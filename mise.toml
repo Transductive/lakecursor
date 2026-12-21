@@ -126,10 +126,10 @@ description = "Verify existing SDK and guide, smoke the amd64 image and write re
 run = "cargo xtask release:bundle"
 
 [tasks."release:publish"]
-description = "Attach verified archives to a private CI release tag"
+description = "Attach verified archives to a public CI release tag"
 run = "cargo xtask release:publish"
 
 [tasks.package]
-description = "Create all private release artifacts locally without publishing"
+description = "Create all release artifacts locally without publishing"
 depends = ["site:check"]
 run = "cargo xtask release:bundle"

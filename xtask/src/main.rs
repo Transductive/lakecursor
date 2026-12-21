@@ -1,5 +1,6 @@
 //! Run from the repository root via cargo xtask. Docker also uses this binary inside Maven.
 mod java;
+mod notices;
 mod release;
 mod site;
 mod smoke;
@@ -104,6 +105,7 @@ fn main() -> Result<()> {
         "site:build" | "site:serve" => site::build(task == "site:serve"),
         "test:postgres" => smoke::postgres(),
         "service-test" => smoke::service_test(),
+        "server-notices" => notices::server(),
         "ci:rust" => smoke::ci_rust(),
         "ci:smoke" => java::ci(),
         "example" | "example:catchup" => smoke::example(task == "example:catchup"),

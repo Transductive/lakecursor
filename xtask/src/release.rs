@@ -113,6 +113,16 @@ pub fn sdk(v: &str) -> Result<Files> {
             .eq(expected.iter()),
         "Unexpected or missing SDK JARs for {v}"
     );
+    for file in [
+        "LICENSE",
+        "NOTICE",
+        "JAVA-DEPENDENCIES.txt",
+        "Protobuf.txt",
+        "Animal-Sniffer.txt",
+        "Apache-2.0.txt",
+    ] {
+        ensure!(files.contains_key(file), "Missing SDK notice {file}");
+    }
     let sums = files
         .remove("SHA256SUMS")
         .context("Missing SDK checksums")?;
@@ -204,20 +214,30 @@ pub fn publish() -> Result<()> {
                 ".visibility"
             ])
             .read()?
-            == "PRIVATE",
-        "Expected a private repository"
+            == "PUBLIC",
+        "Expected a public repository"
     );
     ensure!(
         fs::read_to_string(SUMS)? == archive_sums()?,
         "Release checksums do not match"
     );
+    let changelog = fs::read_to_string("CHANGELOG.md")?;
+    let heading = format!("## {}\n", &tag[1..]);
+    let (_, section) = changelog
+        .split_once(&heading)
+        .context("Missing changelog entry for tag")?;
+    let notes = section.split("\n## ").next().unwrap().trim();
+    ensure!(!notes.is_empty(), "Empty release notes");
+    fs::create_dir_all("target")?;
+    fs::write("target/release-notes.md", notes)?;
     Command::new("gh")
         .args(["release", "create", &tag])
         .args(ARCHIVES)
         .args([
             SUMS,
             "--verify-tag",
-            "--generate-notes",
+            "--notes-file",
+            "target/release-notes.md",
             "--title",
             &format!("Lakewatch {tag}"),
         ])

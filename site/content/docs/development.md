@@ -45,4 +45,4 @@ mise run site:check
 mise run site:serve
 ```
 
-The build reads the repository guides, builds the Javadocs, renders the site with Zola and checks internal links. The local preview listens on port 8788. The resulting static files stay private until you choose to host them.
+The build reads the repository guides, builds the Javadocs, renders the site with Zola and checks internal links. The local preview listens on port 8788. GitHub Actions deploys the verified site from the public main branch to [GitHub Pages](https://transductive.github.io/lakewatch/).

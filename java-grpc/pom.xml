@@ -4,6 +4,9 @@
   <artifactId>lakewatch-grpc</artifactId>
   <version>0.0.1</version>
 
+  <licenses>
+    <license><name>MIT License</name><url>https://opensource.org/license/mit</url></license>
+  </licenses>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -46,6 +49,14 @@
     </dependency>
   </dependencies>
   <build>
+    <resources>
+      <resource><directory>src/main/resources</directory></resource>
+      <resource>
+        <directory>${project.basedir}/..</directory>
+        <includes><include>LICENSE</include><include>NOTICE</include><include>licenses/*.txt</include></includes>
+        <targetPath>META-INF/lakewatch</targetPath>
+      </resource>
+    </resources>
     <extensions>
       <extension>
         <groupId>kr.motd.maven</groupId>

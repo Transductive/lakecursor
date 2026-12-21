@@ -107,6 +107,18 @@ pub fn package() -> Result<()> {
     for file in ["lakewatch.proto", "SDK-v1.md", "reader-v1.jsonl"] {
         files.insert(file.to_string(), fs::read(format!("proto/{file}"))?);
     }
+    for file in ["LICENSE", "NOTICE"] {
+        files.insert(file.to_string(), fs::read(file)?);
+    }
+    for entry in fs::read_dir("licenses")? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "txt") {
+            files.insert(
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                fs::read(path)?,
+            );
+        }
+    }
     files.insert("SHA256SUMS".into(), checksums(&files).into_bytes());
     let output = File::create("/dist/lakewatch-sdk-v1.tar.gz")?;
     let mut tar = tar::Builder::new(GzEncoder::new(output, Compression::fast()));

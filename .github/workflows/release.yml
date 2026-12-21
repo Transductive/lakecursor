@@ -1,4 +1,4 @@
-name: Private release
+name: Release
 
 on:
   push:
@@ -11,9 +11,13 @@ jobs:
   verify:
     uses: ./.github/workflows/server.yml
   docs:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     uses: ./.github/workflows/docs.yml
   release:
-    if: github.event.repository.private && github.repository == 'Transductive/lakewatch'
+    if: github.repository == 'Transductive/lakewatch' && github.event.repository.private == false
     needs: [verify, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -35,7 +39,7 @@ jobs:
           path: dist
       - name: Build and verify the Linux image and release checksums
         run: mise run release:bundle
-      - name: Attach the image, SDK and static site to the private tag
+      - name: Attach the image, SDK and static site to the public release
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise run release:publish

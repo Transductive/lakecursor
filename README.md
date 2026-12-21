@@ -13,6 +13,8 @@ The service receives metadata from readers. It needs no table credentials, produ
 integration or heartbeats. Run it in memory with Arrow and DataFusion, or connect
 PostgreSQL to keep history across restarts.
 
+[Field guide](https://transductive.github.io/lakewatch/) · [API Reference](https://transductive.github.io/lakewatch/docs/api/) · [Latest release](https://github.com/Transductive/lakewatch/releases/latest)
+
 ## A First Look
 
 A table adds 12 MB, compacts its files, then adds another 8 MB. A reader that
@@ -34,6 +36,19 @@ Without a checkpoint, only processing lag appears. If the history between two
 positions has been evicted, Lakewatch keeps the pointer and marks the distance unknown.
 
 ## Get Started
+
+For a quick demo on Linux amd64, download `lakewatch-linux-amd64.tar.gz` from
+[the 0.0.1 release](https://github.com/Transductive/lakewatch/releases/tag/v0.0.1),
+check it against `SHA256SUMS` and run
+
+```sh
+docker load -i lakewatch-linux-amd64.tar.gz
+docker run --rm -p 127.0.0.1:7879:7878 lakewatch:v0.0.1 --demo
+```
+
+Open [the simulator](http://127.0.0.1:7879/) to follow the sample readers.
+
+### Build from source
 
 With Docker Compose, a Rust toolchain with a linker and [mise](https://mise.jdx.dev/), run these from the checkout. Review the task definitions before trusting a fresh checkout.
 
@@ -175,5 +190,9 @@ cargo test --locked -- --include-ignored
 ```
 
 The [Actions workflows](.github/workflows) verify the server, all four connectors
-and the static documentation. The site stays in private build artifacts.
-Version tags produce a private release with the server image, SDK and field guide.
+and the static documentation. The main branch publishes the field guide to GitHub Pages.
+Version tags publish the server image, SDK, field guide and checksums as GitHub Releases.
+
+## Project information
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](NOTICE)

@@ -234,6 +234,9 @@ pub fn build(serve: bool) -> Result<()> {
             out.join("files").join(Path::new(file).file_name().unwrap()),
         )?;
     }
+    for file in ["LICENSE", "NOTICE"] {
+        fs::copy(file, out.join(file))?;
+    }
     File::create(out.join(".nojekyll"))?;
     api_docs(&out)?;
     check(&out)?;

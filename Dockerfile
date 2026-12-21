@@ -44,7 +44,15 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
     cargo build --release --locked && cp target/release/lakewatch /lakewatch
 
+FROM builder AS server-notices
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=from=tasks,source=/xtask,target=/usr/local/bin/xtask \
+    xtask server-notices
+
 FROM debian:bookworm-slim
+COPY --from=server-notices /notices /usr/share/doc/lakewatch/dependencies
+COPY LICENSE NOTICE licenses/Apache-2.0.txt /usr/share/doc/lakewatch/
+COPY static/marks/README.md /usr/share/doc/lakewatch/static/marks/
 RUN mkdir -p /data && chown 10001:10001 /data
 COPY --from=release /lakewatch /usr/local/bin/lakewatch
 USER 10001:10001
