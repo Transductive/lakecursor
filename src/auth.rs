@@ -26,9 +26,9 @@ impl BasicAuth {
                 })
                 .transpose()
         }
-        let user = optional("LAKEWATCH_BASIC_USER")?;
-        let password = optional("LAKEWATCH_BASIC_PASSWORD")?;
-        let file = optional("LAKEWATCH_BASIC_PASSWORD_FILE")?;
+        let user = optional("LAKECURSOR_BASIC_USER")?;
+        let password = optional("LAKECURSOR_BASIC_PASSWORD")?;
+        let file = optional("LAKECURSOR_BASIC_PASSWORD_FILE")?;
         ensure!(
             file.is_none() || password.is_none(),
             "configure one Basic password source"
@@ -90,7 +90,7 @@ async fn authorize(State(auth): State<BasicAuth>, request: Request, next: Next) 
         StatusCode::UNAUTHORIZED,
         [(
             header::WWW_AUTHENTICATE,
-            "Basic realm=\"Lakewatch\", charset=\"UTF-8\"",
+            "Basic realm=\"Lakecursor\", charset=\"UTF-8\"",
         )],
     )
         .into_response()

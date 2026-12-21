@@ -106,12 +106,12 @@ async function load() {
         " · " +
         count(data.reports - data.archived_reports) +
         " uncompressed"
-      : "Lakewatch compresses groups of 100 once 100 newer reports arrive.";
+      : "Lakecursor compresses groups of 100 once 100 newer reports arrive.";
     $("saved").textContent = bytes(data.state_bytes);
     $("allocation-note").textContent =
       (data.engine === "SQLite"
         ? "SQLite file. "
-        : "Lakewatch tables and indexes. ") +
+        : "Lakecursor tables and indexes. ") +
       "At capacity, the oldest reports roll off first. Current reader positions are preserved.";
   }
   const byView = data.policy.eviction_policy === "UI_BEHAVIOR";
@@ -121,8 +121,8 @@ async function load() {
         ? ""
         : data.engine === "SQLite"
           ? "SQLite file. "
-          : "Lakewatch tables and indexes. ") +
-      "At capacity, Lakewatch clears history from never-viewed tables first, then the least recently viewed. It removes each table’s oldest reports first.";
+          : "Lakecursor tables and indexes. ") +
+      "At capacity, Lakecursor clears history from never-viewed tables first, then the least recently viewed. It removes each table’s oldest reports first.";
   }
   $("days").textContent = days(data.policy.days) + " default";
   $("window").textContent = data.oldest_ms

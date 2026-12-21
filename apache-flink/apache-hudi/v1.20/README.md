@@ -1,19 +1,19 @@
-# Lakewatch for Hudi on Apache Flink
+# Lakecursor for Hudi on Apache Flink
 
 Use this add-on when you already build a streaming `HoodieSource<T>` with the Flink DataStream API. It targets Java 17, Flink 1.20.6 and Apache Hudi 1.2.1 with table version 8 or newer. The job supplies Flink, Hadoop and `hudi-flink1.20-bundle`.
 
 ## Attach to a streaming source
 
-The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix. For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
+The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix. For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
-Run `mvn -f apache-flink/apache-hudi/v1.20/pom.xml package` from the Lakewatch checkout. Include `apache-flink/apache-hudi/v1.20/target/lakewatch-flink-hudi-1.20-0.0.1.jar` in the job. Keep the existing source UID, type information and watermark strategy.
+Run `mvn -f apache-flink/apache-hudi/v1.20/pom.xml package` from the Lakecursor checkout. Include `apache-flink/apache-hudi/v1.20/target/lakecursor-flink-hudi-1.20-0.0.1.jar` in the job. Keep the existing source UID, type information and watermark strategy.
 
-Pass the existing unbounded `HoodieSource<RowData>`, the Lakewatch endpoint and a stable reader name. The wrapper reuses Hudi's metadata client, native enumerator, readers and serializers.
+Pass the existing unbounded `HoodieSource<RowData>`, the Lakecursor endpoint and a stable reader name. The wrapper reuses Hudi's metadata client, native enumerator, readers and serializers.
 
 ```java
-import io.transductive.lakewatch.LakewatchHudiFlink;
+import io.transductive.lakecursor.LakecursorHudiFlink;
 
-var watched = LakewatchHudiFlink.wrap(hoodie, "lakewatch", "orders-flink");
+var watched = LakecursorHudiFlink.wrap(hoodie, "lakecursor", "orders-flink");
 var orders = env.fromSource(watched, watermarks, "Orders", rowType)
         .uid("orders-source");
 ```
@@ -21,15 +21,15 @@ var orders = env.fromSource(watched, watermarks, "Orders", rowType)
 The default dataset is Hudi's `database.table` or the table name when no database is recorded. Use an alias to distinguish catalogs or align with a Spark reader.
 
 ```java
-var config = new LakewatchHudiFlink.Config("lakewatch", "prod.sales.orders", "orders-flink");
-var watched = LakewatchHudiFlink.wrap(hoodie, config);
+var config = new LakecursorHudiFlink.Config("lakecursor", "prod.sales.orders", "orders-flink");
+var watched = LakecursorHudiFlink.wrap(hoodie, config);
 ```
 
-Hudi 1.2.1 stores the metadata client in a private field. If read-only access fails, the short forms log a warning and return the original source. To avoid reflection, use `LakewatchHudiFlink.wrap(hoodie, metaClient, config)` with the same client used to build the source.
+Hudi 1.2.1 stores the metadata client in a private field. If read-only access fails, the short forms log a warning and return the original source. To avoid reflection, use `LakecursorHudiFlink.wrap(hoodie, metaClient, config)` with the same client used to build the source.
 
-This wrapper targets [Hudi Source V2](https://hudi.apache.org/docs/reading_tables_streaming_reads/), the opt-in FLIP-27 source. The legacy SourceFunction, bounded scans and sources constructed inside Flink SQL are outside this integration. Enabling `read.source-v2.enabled` in a SQL query by itself does not register Lakewatch. Switching an existing legacy job to V2 is a separate connector migration.
+This wrapper targets [Hudi Source V2](https://hudi.apache.org/docs/reading_tables_streaming_reads/), the opt-in FLIP-27 source. The legacy SourceFunction, bounded scans and sources constructed inside Flink SQL are outside this integration. Enabling `read.source-v2.enabled` in a SQL query by itself does not register Lakecursor. Switching an existing legacy job to V2 is a separate connector migration.
 
-Set Basic credentials and any HTTP forward proxy on the JobManager using the [deployment guide](../../../deploy/README.md). Source workers require no Lakewatch endpoint access. Replace `watched` with `hoodie` and remove the JAR to detach. The same Hudi readers and serializers handle splits and checkpoint state in either case.
+Set Basic credentials and any HTTP forward proxy on the JobManager using the [deployment guide](../../../deploy/README.md). Source workers require no Lakecursor endpoint access. Replace `watched` with `hoodie` and remove the JAR to detach. The same Hudi readers and serializers handle splits and checkpoint state in either case.
 
 ## Read the positions
 
@@ -41,13 +41,13 @@ Hudi can include several writes in one discovery batch. The coordinator uses the
 - **Processed** advances after Hudi readers acknowledge every split of the batch and all earlier batches. Idle polls, empty discoveries and assignments alone never advance it.
 - **Checkpoint** shows the processed boundary captured at a barrier once Flink confirms the checkpoint. Without checkpointing, this position stays absent.
 
-The wrapper checks requested and completion instants against active writes. For archived-only reads, Hudi may supply a newer file selection threshold. Lakewatch withholds unverified positions. It also omits byte and record counts because the number of consumed splits cannot establish those totals. Lag counts write boundaries, including any the job filters out.
+The wrapper checks requested and completion instants against active writes. For archived-only reads, Hudi may supply a newer file selection threshold. Lakecursor withholds unverified positions. It also omits byte and record counts because the number of consumed splits cannot establish those totals. Lag counts write boundaries, including any the job filters out.
 
 Reports use a bounded background queue. Overload or a metadata or network outage can leave gaps. The job keeps reading. After a restart, the coordinator starts a new execution and reports only work it can confirm from fresh observations.
 
 ## Exercise the MiniCluster
 
-Start a disposable Lakewatch server on `http://127.0.0.1:7878/` or set `LAKEWATCH_URL` to a reachable test deployment. Run the following from the checkout.
+Start a disposable Lakecursor server on `http://127.0.0.1:7878/` or set `LAKECURSOR_URL` to a reachable test deployment. Run the following from the checkout.
 
 ```sh
 mvn -f apache-flink/apache-hudi/v1.20/pom.xml -Psmoke verify

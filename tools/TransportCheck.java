@@ -1,7 +1,7 @@
-package io.transductive.lakewatch;
+package io.transductive.lakecursor;
 
 import com.sun.net.httpserver.HttpServer;
-import io.transductive.lakewatch.spi.ReportPlugin;
+import io.transductive.lakecursor.spi.ReportPlugin;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -22,7 +22,7 @@ public final class TransportCheck {
         var types = new CopyOnWriteArrayList<String>();
         var bodies = new CopyOnWriteArrayList<byte[]>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/lakewatch/api/v1/events", exchange -> {
+        server.createContext("/lakecursor/api/v1/events", exchange -> {
             try (exchange) {
                 types.add(exchange.getRequestHeaders().getFirst("Content-Type"));
                 bodies.add(exchange.getRequestBody().readAllBytes());
@@ -31,7 +31,7 @@ public final class TransportCheck {
             }
         });
         server.start();
-        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/lakewatch/";
+        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/lakecursor/";
         ReportTransport.JsonEncoder json = value -> ("{\"event_id\":\"" + ((Map<?, ?>) value).get("event_id")
                 + "\"}").getBytes(StandardCharsets.UTF_8);
         try (var transport = new ReportTransport(url, json)) {

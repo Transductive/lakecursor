@@ -34,11 +34,14 @@ impl Sql {
             )
             .fetch_one(&mut db)
             .await?;
-            anyhow::ensure!(locked == 1, "another Lakewatch instance owns this database");
+            anyhow::ensure!(
+                locked == 1,
+                "another Lakecursor instance owns this database"
+            );
         }
         disk::initialize(&mut db, sqlite).await?;
         let (mut model, mut seq) = if let Some(row) =
-            sqlx::query("SELECT watermark,payload FROM lakewatch_state WHERE id=1")
+            sqlx::query("SELECT watermark,payload FROM lakecursor_state WHERE id=1")
                 .fetch_optional(&mut db)
                 .await?
         {
@@ -67,7 +70,7 @@ impl Sql {
         }
         if policy.ui_behavior() {
             for row in sqlx::query(
-                "SELECT name,last_viewed_ms FROM lakewatch_datasets WHERE last_viewed_ms>0",
+                "SELECT name,last_viewed_ms FROM lakecursor_datasets WHERE last_viewed_ms>0",
             )
             .fetch_all(&mut db)
             .await?
@@ -103,7 +106,7 @@ impl Backend for Sql {
         if new {
             disk::dataset_id(&mut tx, name).await?;
         }
-        sqlx::query("UPDATE lakewatch_datasets SET last_viewed_ms=$1 WHERE name=$2")
+        sqlx::query("UPDATE lakecursor_datasets SET last_viewed_ms=$1 WHERE name=$2")
             .bind(now)
             .bind(name)
             .execute(&mut *tx)
@@ -221,7 +224,7 @@ impl Backend for Sql {
                     id
                 };
                 let added = sqlx::query(
-                    "INSERT INTO lakewatch_events(seq,received,dataset_id,body_bytes,event_id)
+                    "INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
                 VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
                 )
                 .bind(seq)
@@ -232,7 +235,7 @@ impl Backend for Sql {
                 .execute(&mut *tx)
                 .await?;
                 let result = if added.rows_affected() == 1 {
-                    sqlx::query("INSERT INTO lakewatch_hot(seq,payload) VALUES($1,$2)")
+                    sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES($1,$2)")
                         .bind(seq)
                         .bind(body)
                         .execute(&mut *tx)
@@ -254,9 +257,9 @@ impl Backend for Sql {
                 // The PostgreSQL fast path writes both rows or neither in one statement.
                 let result = sqlx::query_scalar::<_, i64>(&format!(
                     "WITH added AS (
-                INSERT INTO lakewatch_events(seq,received,dataset_id,body_bytes,event_id)
+                INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
                 VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING RETURNING seq)
-                INSERT INTO lakewatch_hot(seq,payload)
+                INSERT INTO lakecursor_hot(seq,payload)
                 SELECT seq,$6 FROM added RETURNING {}",
                     disk::PG_SIZE
                 ))
@@ -342,12 +345,12 @@ impl Backend for Sql {
         let rows=sqlx::query(&format!(
                 "SELECT d.name AS dataset, COUNT(*) AS reports, CAST(SUM(e.body_bytes+4+{id_size}) AS BIGINT) AS raw,
                 MIN(received) AS oldest, MAX(received) AS newest,CAST(SUM(e.body_bytes) AS BIGINT) AS body
-                FROM lakewatch_events e JOIN lakewatch_datasets d ON e.dataset_id=d.id GROUP BY d.name"
+                FROM lakecursor_events e JOIN lakecursor_datasets d ON e.dataset_id=d.id GROUP BY d.name"
             )).fetch_all(&mut *db).await?;
         let storage=sqlx::query(&format!(
-                "SELECT CAST(COALESCE(SUM({bytes}(payload)),0)+(SELECT COALESCE(SUM({bytes}(payload)),0) FROM lakewatch_hot) AS BIGINT) AS stored,
+                "SELECT CAST(COALESCE(SUM({bytes}(payload)),0)+(SELECT COALESCE(SUM({bytes}(payload)),0) FROM lakecursor_hot) AS BIGINT) AS stored,
                 CAST(COALESCE(SUM(CASE WHEN entries>1 THEN entries ELSE 0 END),0) AS BIGINT) AS archived,
-                COUNT(CASE WHEN entries>1 THEN 1 END) AS batches FROM lakewatch_payloads"
+                COUNT(CASE WHEN entries>1 THEN 1 END) AS batches FROM lakecursor_payloads"
             )).fetch_one(&mut *db).await?;
 
         let mut usage = Usage {
@@ -369,7 +372,7 @@ impl Backend for Sql {
             );
         }
         usage.saved = sqlx::query_scalar::<_, i64>(&format!(
-            "SELECT CAST({bytes}(payload) AS BIGINT) FROM lakewatch_state WHERE id=1"
+            "SELECT CAST({bytes}(payload) AS BIGINT) FROM lakecursor_state WHERE id=1"
         ))
         .fetch_optional(&mut *db)
         .await?

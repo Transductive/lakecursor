@@ -55,7 +55,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                             ..Default::default()
                         };
                         let m = metrics.entry(name).or_insert_with(|| Metric {
-                            name: format!("lakewatch.reader.{name}"),
+                            name: format!("lakecursor.reader.{name}"),
                             unit: unit.into(),
                             data: Some(if start.is_some() {
                                 Data::Sum(Sum {
@@ -246,7 +246,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
     ExportMetricsServiceRequest {
         resource_metrics: vec![ResourceMetrics {
             resource: Some(Resource {
-                attributes: vec![attr("service.name", "lakewatch")],
+                attributes: vec![attr("service.name", "lakecursor")],
                 ..Default::default()
             }),
             scope_metrics: vec![ScopeMetrics {
@@ -374,14 +374,14 @@ mod tests {
         model.apply(event, 200);
         let values = gauges(&model, true);
         assert_eq!(
-            values["lakewatch.reader.spark.batch.input.rows"],
+            values["lakecursor.reader.spark.batch.input.rows"],
             Value::AsInt(0)
         );
         assert_eq!(
-            values["lakewatch.reader.spark.batch.duration"],
+            values["lakecursor.reader.spark.batch.duration"],
             Value::AsDouble(0.125)
         );
-        assert!(!values.contains_key("lakewatch.reader.spark.batch.processed.rate"));
+        assert!(!values.contains_key("lakecursor.reader.spark.batch.processed.rate"));
     }
 
     #[test]
@@ -423,13 +423,13 @@ mod tests {
             300,
         );
         let values = gauges(&model, true);
-        assert_eq!(values["lakewatch.reader.lag.instants"], Value::AsInt(0));
+        assert_eq!(values["lakecursor.reader.lag.instants"], Value::AsInt(0));
         assert_eq!(
-            values["lakewatch.reader.checkpoint.lag.instants"],
+            values["lakecursor.reader.checkpoint.lag.instants"],
             Value::AsInt(0)
         );
         assert_eq!(
-            values["lakewatch.reader.spark.batch.input.rows"],
+            values["lakecursor.reader.spark.batch.input.rows"],
             Value::AsInt(5)
         );
         assert!(
@@ -461,13 +461,13 @@ mod tests {
         );
         model.apply(event(PROCESSED, "head"), 600);
         let values = gauges(&model, true);
-        assert_eq!(values["lakewatch.reader.lag.bytes"], Value::AsInt(0));
+        assert_eq!(values["lakecursor.reader.lag.bytes"], Value::AsInt(0));
         assert!(!values.keys().any(|k| k.contains("checkpoint")));
         model.apply(event(CHECKPOINT, "base"), 700);
         let values = gauges(&model, true);
-        assert_eq!(values["lakewatch.reader.lag.bytes"], Value::AsInt(0));
+        assert_eq!(values["lakecursor.reader.lag.bytes"], Value::AsInt(0));
         assert_eq!(
-            values["lakewatch.reader.checkpoint.lag.bytes"],
+            values["lakecursor.reader.checkpoint.lag.bytes"],
             Value::AsInt(1200)
         );
         assert!(

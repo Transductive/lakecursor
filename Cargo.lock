@@ -2089,7 +2089,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lakewatch"
+name = "lakecursor"
 version = "0.0.1"
 dependencies = [
  "anyhow",

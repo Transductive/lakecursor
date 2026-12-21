@@ -1,6 +1,6 @@
-# Lakewatch field guide
+# Lakecursor field guide
 
-The site uses Zola 0.23.6, the Rust static site generator. The blue and gray palette and the three-layer icon come from the Lakewatch dashboard. The homepage example runs entirely in the browser and uses four illustrative snapshot labels. It never contacts a Lakewatch instance.
+The site uses Zola 0.23.6, the Rust static site generator. The blue and gray palette and the three-layer icon come from the Lakecursor dashboard. The homepage example runs entirely in the browser and uses four illustrative snapshot labels. It never contacts a Lakecursor instance.
 
 ## Preview locally
 
@@ -22,7 +22,7 @@ The [Rust task](../xtask/src/site.rs) reads the integration READMEs, [usage guid
 
 ## Publishing
 
-The [documentation workflow](../.github/workflows/docs.yml) uploads `dist/lakewatch-site.zip` and `dist/lakewatch-sdk-v1.tar.gz` to GitHub Actions for 14 days. Extract the site ZIP and serve the directory with a static HTTP server. Relative links support a project prefix such as `/lakewatch/`. The archive includes `.nojekyll`. On the public main branch, a successful build deploys the same site to [GitHub Pages](https://transductive.github.io/lakewatch/). Pull requests only build and verify the site.
+The [documentation workflow](../.github/workflows/docs.yml) uploads `dist/lakecursor-site.zip` and `dist/lakecursor-sdk-v1.tar.gz` to GitHub Actions for 14 days. Extract the site ZIP and serve the directory with a static HTTP server. Relative links support a project prefix such as `/lakecursor/`. The archive includes `.nojekyll`. On the public main branch, a successful build deploys the same site to [GitHub Pages](https://transductive.github.io/lakecursor/). Pull requests only build and verify the site.
 
 Run `mise run package` to build the SDK, site and Linux amd64 image locally. The task probes a temporary container on an ephemeral loopback port and writes `dist/SHA256SUMS`. Nothing is published.
 

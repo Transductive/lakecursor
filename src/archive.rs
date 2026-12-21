@@ -48,7 +48,7 @@ impl Frame {
                 && frame.items[0].seq == first
                 && frame.items.last().unwrap().seq == last
                 && frame.items.windows(2).all(|w| w[0].seq < w[1].seq),
-            "invalid Lakewatch frame at {first}"
+            "invalid Lakecursor frame at {first}"
         );
         Ok(frame)
     }
@@ -78,10 +78,10 @@ impl Frame {
             self.items.pop().unwrap().body
         } else {
             let bytes = self.encode_to_vec();
-            ensure!(bytes.len() <= MAX_FRAME, "oversized Lakewatch frame");
+            ensure!(bytes.len() <= MAX_FRAME, "oversized Lakecursor frame");
             zstd::bulk::compress(&bytes, 1)?
         };
-        sqlx::query("INSERT INTO lakewatch_payloads(first_seq,last_seq,entries,payload) VALUES($1,$2,$3,$4)")
+        sqlx::query("INSERT INTO lakecursor_payloads(first_seq,last_seq,entries,payload) VALUES($1,$2,$3,$4)")
             .bind(first).bind(last).bind(count as i32).bind(payload).execute(db).await?;
         Ok(())
     }
@@ -90,10 +90,10 @@ impl Frame {
 // The hot table stays small even during sustained PostgreSQL writes.
 // Reclaim its dead rows periodically without rewriting the entire archive.
 pub async fn reclaim(db: &mut AnyConnection) -> anyhow::Result<()> {
-    let rows = sqlx::query("SELECT seq,payload FROM lakewatch_hot ORDER BY seq")
+    let rows = sqlx::query("SELECT seq,payload FROM lakecursor_hot ORDER BY seq")
         .fetch_all(&mut *db)
         .await?;
-    sqlx::query("TRUNCATE lakewatch_hot")
+    sqlx::query("TRUNCATE lakecursor_hot")
         .execute(&mut *db)
         .await?;
     let items = rows
@@ -111,7 +111,7 @@ async fn insert_hot(db: &mut AnyConnection, items: Vec<(i64, Vec<u8>)>) -> anyho
         .map(|i| format!("(${},${})", 2 * i + 1, 2 * i + 2))
         .collect::<Vec<_>>()
         .join(",");
-    let sql = format!("INSERT INTO lakewatch_hot (seq,payload) VALUES {params}");
+    let sql = format!("INSERT INTO lakecursor_hot (seq,payload) VALUES {params}");
     let mut query = sqlx::query(&sql);
     for (seq, body) in items {
         query = query.bind(seq).bind(body);
@@ -124,8 +124,8 @@ async fn insert_hot(db: &mut AnyConnection, items: Vec<(i64, Vec<u8>)>) -> anyho
 // individually accessible. Sequence gaps are legal after manual cleanup.
 pub async fn seal(db: &mut AnyConnection, shrink: bool) -> anyhow::Result<()> {
     let rows = sqlx::query(
-        "SELECT seq,payload FROM lakewatch_hot
-        WHERE seq < (SELECT seq FROM lakewatch_hot ORDER BY seq DESC LIMIT 1 OFFSET $1)
+        "SELECT seq,payload FROM lakecursor_hot
+        WHERE seq < (SELECT seq FROM lakecursor_hot ORDER BY seq DESC LIMIT 1 OFFSET $1)
         ORDER BY seq LIMIT $2",
     )
     .bind((BATCH - 1) as i64)
@@ -140,7 +140,7 @@ pub async fn seal(db: &mut AnyConnection, shrink: bool) -> anyhow::Result<()> {
                 body: row.try_get("payload")?,
             });
         }
-        sqlx::query("DELETE FROM lakewatch_hot WHERE seq <= $1")
+        sqlx::query("DELETE FROM lakecursor_hot WHERE seq <= $1")
             .bind(items[BATCH - 1].seq)
             .execute(&mut *db)
             .await?;
@@ -178,10 +178,10 @@ pub async fn read(db: &mut AnyConnection, rows: Vec<AnyRow>) -> anyhow::Result<V
     wanted.sort_unstable();
     while index < wanted.len() {
         let parts = sqlx::query(
-            "SELECT first_seq,last_seq,entries,payload FROM lakewatch_payloads
-          WHERE first_seq >= COALESCE((SELECT MAX(first_seq) FROM lakewatch_payloads WHERE first_seq <= $1),$1)
+            "SELECT first_seq,last_seq,entries,payload FROM lakecursor_payloads
+          WHERE first_seq >= COALESCE((SELECT MAX(first_seq) FROM lakecursor_payloads WHERE first_seq <= $1),$1)
           AND first_seq <= $2 AND last_seq >= $1
-          UNION ALL SELECT seq,seq,1,payload FROM lakewatch_hot WHERE seq BETWEEN $1 AND $2
+          UNION ALL SELECT seq,seq,1,payload FROM lakecursor_hot WHERE seq BETWEEN $1 AND $2
           ORDER BY first_seq LIMIT 256",
         )
         .bind(cursor)
@@ -234,7 +234,7 @@ pub async fn read(db: &mut AnyConnection, rows: Vec<AnyRow>) -> anyhow::Result<V
 }
 
 pub const SELECT: &str = "SELECT e.seq,e.received,e.event_id,e.body_bytes,d.name AS dataset
-    FROM lakewatch_events e JOIN lakewatch_datasets d ON e.dataset_id=d.id";
+    FROM lakecursor_events e JOIN lakecursor_datasets d ON e.dataset_id=d.id";
 
 // Purge exactly the selected sequence IDs. Only partially removed frames
 // need decoding. Fully removed frames are deleted in bulk.
@@ -243,7 +243,7 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
         return Ok(());
     }
     let rows = sqlx::query(
-        "SELECT first_seq,last_seq,entries FROM lakewatch_payloads
+        "SELECT first_seq,last_seq,entries FROM lakecursor_payloads
         WHERE last_seq >= $1 AND first_seq <= $2 ORDER BY first_seq",
     )
     .bind(*deleted.first().unwrap())
@@ -252,7 +252,7 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
     .await?;
     let mut drop_ids = vec![];
     let mut removed = 0;
-    let hot = sqlx::query_scalar::<_, i64>("SELECT seq FROM lakewatch_hot")
+    let hot = sqlx::query_scalar::<_, i64>("SELECT seq FROM lakecursor_hot")
         .fetch_all(&mut *db)
         .await?;
     let ids = hot
@@ -262,7 +262,7 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
         .collect::<Vec<_>>();
     if !ids.is_empty() {
         sqlx::query(&format!(
-            "DELETE FROM lakewatch_hot WHERE seq IN ({})",
+            "DELETE FROM lakecursor_hot WHERE seq IN ({})",
             ids.join(",")
         ))
         .execute(&mut *db)
@@ -278,13 +278,13 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
         }
         removed += n;
         if n != row.try_get::<i32, _>("entries")? as usize {
-            let row=sqlx::query("SELECT first_seq,last_seq,entries,payload FROM lakewatch_payloads WHERE first_seq=$1")
+            let row=sqlx::query("SELECT first_seq,last_seq,entries,payload FROM lakecursor_payloads WHERE first_seq=$1")
                 .bind(first).fetch_one(&mut *db).await?;
             let mut frame = Frame::read(&row)?;
             let len = frame.items.len();
             frame.items.retain(|e| !deleted.contains(&e.seq));
             ensure!(frame.items.len() + n == len, "missing archived report");
-            sqlx::query("DELETE FROM lakewatch_payloads WHERE first_seq=$1")
+            sqlx::query("DELETE FROM lakecursor_payloads WHERE first_seq=$1")
                 .bind(first)
                 .execute(&mut *db)
                 .await?;
@@ -301,7 +301,7 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
             .collect::<Vec<_>>()
             .join(",");
         sqlx::query(&format!(
-            "DELETE FROM lakewatch_payloads WHERE first_seq IN ({ids})"
+            "DELETE FROM lakecursor_payloads WHERE first_seq IN ({ids})"
         ))
         .execute(&mut *db)
         .await?;

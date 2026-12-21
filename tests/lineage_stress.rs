@@ -2,7 +2,7 @@ use axum::{
     body::{Body, to_bytes},
     http::Request,
 };
-use lakewatch::{
+use lakecursor::{
     protocol::Event,
     server::{App, router},
     store::Store,

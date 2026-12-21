@@ -1,16 +1,64 @@
-# Contributor builds override only the three Lakewatch images.
+# Source builds for Lakecursor and its two streaming pipelines.
+x-pipeline: &pipeline
+  profiles: [smoke]
+  depends_on:
+    lakecursor: {condition: service_started}
+    rustfs: {condition: service_healthy}
+  networks: [default, warehouse]
+  volumes:
+    - scratch:/shared
+  environment:
+    LAKECURSOR_BASIC_USER:
+    LAKECURSOR_BASIC_PASSWORD:
+    LAKECURSOR_BASIC_PASSWORD_FILE:
+    LAKECURSOR_PROXY_URL:
+    LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+    LAKECURSOR_MAX_REPORT_BYTES:
+    LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
+    LAKECURSOR_MIXED_SNAPSHOTS: ${LAKECURSOR_MIXED_SNAPSHOTS:-10}
+    SPARK_LOCAL_IP: 127.0.0.1
+    AWS_REGION: us-east-1
+    AWS_EC2_METADATA_DISABLED: "true"
+    AWS_ACCESS_KEY_ID: &local_key lakecursor-smoke
+    AWS_SECRET_ACCESS_KEY: &local_secret local-disposable-warehouse
+
 services:
-  lakewatch:
-    image: lakewatch:local
+  lakecursor:
+    image: lakecursor:local
     pull_policy: never
     build:
       context: .
       labels: &image_labels
         org.opencontainers.image.revision: ${GITHUB_SHA:-local}
         org.opencontainers.image.version: ${GITHUB_SHA:-local}
+    ports:
+      - "127.0.0.1:${LAKECURSOR_HTTP_PORT:-7878}:7878"
+      - "127.0.0.1:${LAKECURSOR_GRPC_PORT:-50051}:50051"
+    volumes:
+      - lakecursor-data:/data
+    environment:
+      # Forward legacy deployment settings so the server can reject an incomplete upgrade.
+      - LAKEWATCH_BASIC_USER
+      - LAKEWATCH_BASIC_PASSWORD
+      - LAKEWATCH_BASIC_PASSWORD_FILE
+      - LAKEWATCH_DATABASE_URL
+      - LAKECURSOR_BASE_PATH
+      - LAKECURSOR_BASIC_USER
+      - LAKECURSOR_BASIC_PASSWORD
+      - LAKECURSOR_BASIC_PASSWORD_FILE
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+      - OTEL_METRIC_EXPORT_INTERVAL
+      - LAKECURSOR_OTEL_CHECKPOINT_LAG
+      - LAKECURSOR_RETENTION_DAYS
+      - LAKECURSOR_RETENTION_RULES
+      - LAKECURSOR_EVICTION_POLICY
+      - LAKECURSOR_STORAGE_BUDGET_MB
+      - LAKECURSOR_MAX_REPORT_BYTES
+      - LAKECURSOR_DATABASE_URL=${LAKECURSOR_DATABASE_URL:-memory}
 
   flink:
-    image: lakewatch-flink-1.20.6:local
+    <<: *pipeline
+    image: lakecursor-flink-1.20.6:local
     pull_policy: never
     build:
       context: .
@@ -19,10 +67,44 @@ services:
       labels: *image_labels
 
   spark:
-    image: lakewatch-spark-3.5.7:local
+    <<: *pipeline
+    image: lakecursor-spark-3.5.7:local
     pull_policy: never
     build:
       context: .
       dockerfile: Dockerfile.pipeline
       args: {ENGINE: spark, LINE: v3.5}
       labels: *image_labels
+
+  rustfs:
+    profiles: [smoke]
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    networks: [warehouse]
+    environment:
+      RUSTFS_ACCESS_KEY: *local_key
+      RUSTFS_SECRET_KEY: *local_secret
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_VOLUMES: /data
+    tmpfs:
+      - /data:uid=10001,gid=10001,mode=0700,size=1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+networks:
+  warehouse:
+    internal: true
+
+volumes:
+  lakecursor-data:
+    name: ${LAKECURSOR_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_lakecursor-data}
+  # Only the readers share the JDBC pointer, job signals, checkpoints and output.
+  # The tmpfs disappears when the last job exits, including on interrupted runs.
+  scratch:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=10001,gid=10001,mode=0700,size=256m

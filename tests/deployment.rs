@@ -1,5 +1,5 @@
 use axum::{body::Body, http::Request};
-use lakewatch::{
+use lakecursor::{
     auth::BasicAuth,
     protocol::{Event, ingestion_client::IngestionClient, ingestion_server::IngestionServer},
     server::{App, router},
@@ -8,6 +8,21 @@ use lakewatch::{
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
 use tower::ServiceExt;
+
+#[test]
+fn legacy_credentials_cannot_silently_disable_auth() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_lakecursor"))
+        .env_clear()
+        .env("LAKEWATCH_BASIC_USER", "legacy")
+        .env("LAKEWATCH_BASIC_PASSWORD", "private-test-value")
+        .arg("--http=invalid-if-not-checked")
+        .output()
+        .unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(error.contains("LAKECURSOR_*"));
+    assert!(!error.contains("private-test-value"));
+}
 
 #[test]
 fn partial_credentials_fail_closed() {
@@ -41,6 +56,7 @@ async fn basic_covers_routes_and_rpc() {
         "/marks/flink.png",
         "/healthz",
         "/lakewatch.proto",
+        "/lakecursor.proto",
         "/api/v1/events",
         "/api/v1/lineage",
         "/api/v1/overview",
@@ -120,7 +136,7 @@ async fn basic_covers_routes_and_rpc() {
 
 #[tokio::test]
 async fn proxy_prefix_has_one_canonical_root() {
-    use lakewatch::server::mount;
+    use lakecursor::server::mount;
     let app = router(App {
         store: Store::open("memory").await.unwrap(),
         demo: false,
@@ -141,7 +157,7 @@ async fn proxy_prefix_has_one_canonical_root() {
         ("/tools/watch/marks/hudi.ico", 200),
         ("/tools/watch/marks/unknown", 404),
         ("/tools/watch/api/v1/overview", 200),
-        ("/tools/watch/lakewatch.proto", 200),
+        ("/tools/watch/lakecursor.proto", 200),
         ("/api/v1/overview", 404),
     ] {
         let res = routes

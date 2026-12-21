@@ -1,16 +1,16 @@
 # OpenTelemetry
 
-Start with `lakewatch.reader.lag.bytes` and `lakewatch.reader.lag.snapshots`, grouped by dataset, branch, consumer and instance. Compare the two when the table is being compacted. A reader can cross several rewritten snapshots without processing additional logical bytes.
+Start with `lakecursor.reader.lag.bytes` and `lakecursor.reader.lag.snapshots`, grouped by dataset, branch, consumer and instance. Compare the two when the table is being compacted. A reader can cross several rewritten snapshots without processing additional logical bytes.
 
 ## Connect the collector
 
 ```sh
 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://collector:4317
 OTEL_METRIC_EXPORT_INTERVAL=15000
-LAKEWATCH_OTEL_CHECKPOINT_LAG=true
+LAKECURSOR_OTEL_CHECKPOINT_LAG=true
 ```
 
-Put these settings in the Compose `.env` file and recreate the service. Substitute a collector address reachable from the Lakewatch container.
+Put these settings in the Compose `.env` file and recreate the service. Substitute a collector address reachable from the Lakecursor container.
 
 Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such as `http://collector:4317` reachable from the service. HTTPS uses bundled WebPKI roots. Set `OTEL_METRIC_EXPORT_INTERVAL` in milliseconds (default 60000, minimum 1000). Export stays disabled without an endpoint. The Compose demo does not inherit these settings.
 
@@ -18,7 +18,7 @@ Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such
 
 For Hudi the corresponding series are `lag.instants`, `checkpoint.lag.instants` and `instant.duration`. The distance counts completed write boundaries along known links. Spark reports the batch metrics it can measure and omits file position and file count. The reader may be several instants behind with no byte estimate.
 
-The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKEWATCH_OTEL_CHECKPOINT_LAG=false` to suppress the four checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
+The Rust service emits `lakecursor.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKECURSOR_OTEL_CHECKPOINT_LAG=false` to suppress the four checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
 
 | Suffix | Meaning |
 | --- | --- |
@@ -37,4 +37,4 @@ The Rust service emits `lakewatch.reader.*` metrics with dataset, branch, consum
 
 Suppose a reader has caught up and its last checkpoint covers a snapshot two appends behind. The processing series reports zero. The checkpoint series can still report two revisions. For a reader without checkpointing the checkpoint series is absent.
 
-When Lakewatch evicts part of a reader’s ancestry, it retains the last pointer but loses evidence for the distance. Preserve gaps in charts. Filling them with zero would show a reader as caught up without evidence.
+When Lakecursor evicts part of a reader’s ancestry, it retains the last pointer but loses evidence for the distance. Preserve gaps in charts. Filling them with zero would show a reader as caught up without evidence.

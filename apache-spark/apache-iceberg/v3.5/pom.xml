@@ -3,11 +3,11 @@
   <modelVersion>4.0.0</modelVersion>
   <parent>
     <groupId>io.transductive</groupId>
-    <artifactId>lakewatch-java</artifactId>
+    <artifactId>lakecursor-java</artifactId>
     <version>0.0.1</version>
     <relativePath>../../../java/pom.xml</relativePath>
   </parent>
-  <artifactId>lakewatch-spark-iceberg-3.5_2.12</artifactId>
+  <artifactId>lakecursor-spark-iceberg-3.5_2.12</artifactId>
   <version>0.0.1</version>
   <properties>
     <spark.version>3.5.7</spark.version>
@@ -56,13 +56,13 @@
         <version>3.12.0</version>
         <configuration>
           <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../common/src/main/java${path.separator}${project.basedir}/../../../java/core/src/main/java${path.separator}${project.basedir}/../../common/src/main/java</sourcepath>
-          <subpackages>io.transductive.lakewatch</subpackages>
+          <subpackages>io.transductive.lakecursor</subpackages>
           <doclint>all</doclint>
           <failOnWarnings>true</failOnWarnings>
           <notimestamp>true</notimestamp>
           <nohelp>true</nohelp>
           <detectJavaApiLink>false</detectJavaApiLink>
-          <windowtitle>Lakewatch Â· Spark API</windowtitle>
+          <windowtitle>Lakecursor · Spark API</windowtitle>
         </configuration>
         <executions>
           <execution>

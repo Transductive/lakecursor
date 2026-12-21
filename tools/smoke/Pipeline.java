@@ -1,4 +1,4 @@
-package io.transductive.lakewatch;
+package io.transductive.lakecursor;
 
 import software.amazon.awssdk.services.s3.S3Client;
 
@@ -17,9 +17,9 @@ public final class Pipeline {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "warn");
-        int snapshots = Integer.parseInt(System.getenv().getOrDefault("LAKEWATCH_MIXED_SNAPSHOTS", "10"));
+        int snapshots = Integer.parseInt(System.getenv().getOrDefault("LAKECURSOR_MIXED_SNAPSHOTS", "10"));
         if (snapshots < 7 || snapshots > 40) throw new IllegalArgumentException("Expected 7 to 40 snapshots");
-        String url = System.getenv().getOrDefault("LAKEWATCH_URL", "http://lakewatch:7878/");
+        String url = System.getenv().getOrDefault("LAKECURSOR_URL", "http://lakecursor:7878/");
         var http = new ReportHttp(url);
         Instant deadline = Instant.now().plus(Duration.ofSeconds(60));
         while (true) {
@@ -47,11 +47,11 @@ public final class Pipeline {
             }
             dir = ROOT.resolve(Files.readString(current));
         }
-        System.setProperty("lakewatch.url", url);
-        System.setProperty("lakewatch.snapshots", Integer.toString(snapshots));
-        System.setProperty("lakewatch.mixed", dir.toString());
+        System.setProperty("lakecursor.url", url);
+        System.setProperty("lakecursor.snapshots", Integer.toString(snapshots));
+        System.setProperty("lakecursor.mixed", dir.toString());
         String warehouse = "s3://" + bucket(dir) + "/warehouse";
-        System.out.println("Watch smoke." + dir.getFileName() + " in Lakewatch, warehouse " + warehouse);
+        System.out.println("Watch smoke." + dir.getFileName() + " in Lakecursor, warehouse " + warehouse);
         new MixedReadersIT().run(Map.of(
                 "catalog-impl", "org.apache.iceberg.jdbc.JdbcCatalog",
                 // The five concurrent readers must not block the writer's pointer commits.

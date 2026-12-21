@@ -441,7 +441,7 @@ pub async fn page(
     let (page, title) = match opts.page.as_deref() {
         Some("consumers") => ("consumers", "Consumers"),
         Some("datasets") => ("datasets", "Datasets"),
-        Some("storage") => ("storage", "Lakewatch storage"),
+        Some("storage") => ("storage", "Lakecursor storage"),
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
     };

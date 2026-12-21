@@ -5,7 +5,7 @@
 <h3>HTTP · POST · JSON or Protobuf</h3><code id="endpoint">/api/v1/events</code>
 <p>Java readers use HTTP by default. Send JSON or a binary <code>Event</code> with <code>Content-Type: application/protobuf</code>.</p>
 <h3>Optional gRPC · port {{ grpc }}</h3><code>lakewatch.v1.Ingestion/Report</code>
-<p>For gRPC, add the Lakewatch gRPC JAR and use <code>grpc://</code> or <code>grpcs://</code> for TLS.</p>
+<p>For gRPC, add the Lakecursor gRPC JAR and use <code>grpc://</code> or <code>grpcs://</code> for TLS.</p>
 <label class="select sample-format"><select id="sample-format" aria-label="Example table format"><option>Iceberg</option><option>Hudi</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <div class="sample"><strong id="sample-kind">Observed snapshot</strong><button data-copy="observation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy JSON</button></div>
 <pre id="observation">{
@@ -30,5 +30,5 @@
   "consumer": "orders-rollup",
   "revision": "72036"
 }</pre>
-<p><a href="./SDK-v1.md">Reader SDK v1</a> · <a href="./reader-v1.jsonl" download>Examples</a> · <a href="./lakewatch.proto" download>Download protobuf schema</a></p>
+<p><a href="./SDK-v1.md">Reader SDK v1</a> · <a href="./reader-v1.jsonl" download>Examples</a> · <a href="./lakecursor.proto" download>Download protobuf schema</a></p>
 </dialog>

@@ -283,12 +283,12 @@ impl Capacity {
     }
     pub(crate) async fn refresh(&mut self, db: &mut AnyConnection) -> anyhow::Result<()> {
         self.next =
-            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(seq),0) FROM lakewatch_events")
+            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(seq),0) FROM lakecursor_events")
                 .fetch_one(&mut *db)
                 .await?
                 + 1;
         self.names.clear();
-        for row in sqlx::query("SELECT id,name FROM lakewatch_datasets")
+        for row in sqlx::query("SELECT id,name FROM lakecursor_datasets")
             .fetch_all(db)
             .await?
         {
@@ -338,7 +338,7 @@ impl Capacity {
         let mut tx = db.begin().await?;
         archive::remove(&mut tx, &plan.ids.iter().copied().collect()).await?;
         delete_headers(&mut tx, &plan.ids).await?;
-        sqlx::query("DELETE FROM lakewatch_datasets WHERE last_viewed_ms=0 AND id NOT IN (SELECT dataset_id FROM lakewatch_events)").execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM lakecursor_datasets WHERE last_viewed_ms=0 AND id NOT IN (SELECT dataset_id FROM lakecursor_events)").execute(&mut *tx).await?;
         save(&mut tx, &model).await?;
         let mut allocated = disk::allocation(&mut tx, self.sqlite).await?;
         if allocated > self.limit {
@@ -368,7 +368,7 @@ impl Capacity {
         policy: &Policy,
         now: i64,
     ) -> anyhow::Result<i64> {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lakewatch_events")
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lakecursor_events")
             .fetch_one(&mut *db)
             .await?;
         let previously_rolled = model.rolled_reports;
@@ -385,8 +385,8 @@ impl Capacity {
                     ""
                 };
                 let rows = sqlx::query(&format!(
-                    "SELECT e.seq,e.received,d.name FROM lakewatch_events e
-                     JOIN lakewatch_datasets d ON e.dataset_id=d.id
+                    "SELECT e.seq,e.received,d.name FROM lakecursor_events e
+                     JOIN lakecursor_datasets d ON e.dataset_id=d.id
                      ORDER BY {order}e.received,e.seq LIMIT $1"
                 ))
                 .bind(remaining - keep)
@@ -439,7 +439,7 @@ async fn delete_headers(db: &mut AnyConnection, ids: &[i64]) -> anyhow::Result<(
             .collect::<Vec<_>>()
             .join(",");
         sqlx::query(&format!(
-            "DELETE FROM lakewatch_events WHERE seq IN ({list})"
+            "DELETE FROM lakecursor_events WHERE seq IN ({list})"
         ))
         .execute(&mut *db)
         .await?;
@@ -453,19 +453,19 @@ async fn repack(db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<()> {
     if !sqlite {
         archive::reclaim(db).await?;
     }
-    sqlx::query("CREATE TEMP TABLE lakewatch_window AS SELECT * FROM lakewatch_events")
+    sqlx::query("CREATE TEMP TABLE lakecursor_window AS SELECT * FROM lakecursor_events")
         .execute(&mut *db)
         .await?;
-    sqlx::query("CREATE TEMP TABLE lakewatch_names AS SELECT * FROM lakewatch_datasets WHERE last_viewed_ms>0 OR id IN (SELECT dataset_id FROM lakewatch_window)").execute(&mut *db).await?;
-    sqlx::query("CREATE TEMP TABLE lakewatch_frames AS SELECT * FROM lakewatch_payloads")
+    sqlx::query("CREATE TEMP TABLE lakecursor_names AS SELECT * FROM lakecursor_datasets WHERE last_viewed_ms>0 OR id IN (SELECT dataset_id FROM lakecursor_window)").execute(&mut *db).await?;
+    sqlx::query("CREATE TEMP TABLE lakecursor_frames AS SELECT * FROM lakecursor_payloads")
         .execute(&mut *db)
         .await?;
     if sqlite {
         for name in [
-            "lakewatch_events",
-            "lakewatch_datasets",
-            "lakewatch_payloads",
-            "lakewatch_state",
+            "lakecursor_events",
+            "lakecursor_datasets",
+            "lakecursor_payloads",
+            "lakecursor_state",
         ] {
             sqlx::query(&format!("DELETE FROM {name}"))
                 .execute(&mut *db)
@@ -473,15 +473,15 @@ async fn repack(db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<()> {
         }
     } else {
         sqlx::query(
-            "TRUNCATE lakewatch_events,lakewatch_datasets,lakewatch_payloads,lakewatch_state",
+            "TRUNCATE lakecursor_events,lakecursor_datasets,lakecursor_payloads,lakecursor_state",
         )
         .execute(&mut *db)
         .await?;
     }
     for (target, source) in [
-        ("lakewatch_datasets", "lakewatch_names"),
-        ("lakewatch_events", "lakewatch_window"),
-        ("lakewatch_payloads", "lakewatch_frames"),
+        ("lakecursor_datasets", "lakecursor_names"),
+        ("lakecursor_events", "lakecursor_window"),
+        ("lakecursor_payloads", "lakecursor_frames"),
     ] {
         sqlx::query(&format!(
             "INSERT INTO {target} SELECT * FROM {source} ORDER BY 1"
@@ -499,7 +499,7 @@ async fn repack(db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<()> {
 pub struct CapacityExceeded;
 impl std::fmt::Display for CapacityExceeded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("The storage cap cannot fit the protected reader state. Increase LAKEWATCH_STORAGE_BUDGET_MB.")
+        f.write_str("The storage cap cannot fit the protected reader state. Increase LAKECURSOR_STORAGE_BUDGET_MB.")
     }
 }
 impl std::error::Error for CapacityExceeded {}
@@ -507,7 +507,7 @@ impl std::error::Error for CapacityExceeded {}
 // Checkpoint through the last retained sequence. New rows use MAX(seq)+1
 // under the exclusive writer lock, including after clearing the entire log.
 async fn save(db: &mut AnyConnection, model: &Model) -> anyhow::Result<()> {
-    sqlx::query("INSERT INTO lakewatch_state (id,watermark,payload) VALUES (1,(SELECT COALESCE(MAX(seq),0) FROM lakewatch_events),$1)
+    sqlx::query("INSERT INTO lakecursor_state (id,watermark,payload) VALUES (1,(SELECT COALESCE(MAX(seq),0) FROM lakecursor_events),$1)
         ON CONFLICT (id) DO UPDATE SET watermark=excluded.watermark,payload=excluded.payload")
         .bind(disk::pack(model)?).execute(db).await?;
     Ok(())
@@ -560,7 +560,7 @@ mod tests {
             event.normalize(now).unwrap();
             let received = now - 8 * DAY;
             let body = disk::encode(&mut event);
-            sqlx::query("INSERT INTO lakewatch_events(received,body_bytes,event_id,dataset_id) VALUES ($1,$2,$3,1)")
+            sqlx::query("INSERT INTO lakecursor_events(received,body_bytes,event_id,dataset_id) VALUES ($1,$2,$3,1)")
                 .bind(received).bind(body.len() as i32).bind(&event.event_id).execute(&mut db).await.unwrap();
             archive::migrate_page(&mut db, vec![(i as i64 + 1, body)], false)
                 .await
@@ -585,7 +585,7 @@ mod tests {
             .await
             .unwrap();
         assert!(view.read().await.recent.is_empty());
-        let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM lakewatch_state")
+        let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM lakecursor_state")
             .fetch_one(&mut db)
             .await
             .unwrap();

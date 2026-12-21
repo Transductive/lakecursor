@@ -1,8 +1,8 @@
-# Lakewatch
+# Lakecursor
 
 **Using an open table format like Iceberg or Hudi? See how far your streaming reader is from the latest commit.**
 
-Lakewatch is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
+Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
 Follow Flink and Spark consumers through Iceberg snapshots or Hudi completion
 instants. Compare the last processed position with the latest observed write
 and the point where a reader could resume.
@@ -13,7 +13,7 @@ The service receives metadata from readers. It needs no table credentials, produ
 integration or heartbeats. Run it in memory with Arrow and DataFusion, or connect
 PostgreSQL to keep history across restarts.
 
-[Field guide](https://transductive.github.io/lakewatch/) · [API Reference](https://transductive.github.io/lakewatch/docs/api/) · [Latest release](https://github.com/Transductive/lakewatch/releases/latest)
+[Field guide](https://transductive.github.io/lakecursor/) · [API Reference](https://transductive.github.io/lakecursor/docs/api/) · [Latest release](https://github.com/Transductive/lakecursor/releases/latest)
 
 ## A First Look
 
@@ -33,16 +33,16 @@ sales.orders / main
 
 The reader above has **8 MB of processing lag** and **20 MB of checkpoint lag**.
 Without a checkpoint, only processing lag appears. If the history between two
-positions has been evicted, Lakewatch keeps the pointer and marks the distance unknown.
+positions has been evicted, Lakecursor keeps the pointer and marks the distance unknown.
 
 ## Get Started
 
 ### Five readers on one Iceberg table
 
-In an empty directory with Docker Compose, run
+The no-build demo uses the last published **Lakewatch** images and their original settings. For Lakecursor, [build from source](#build-from-source). In an empty directory with Docker Compose, run
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/Transductive/lakewatch/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
 docker compose --profile smoke up
 ```
 
@@ -55,10 +55,10 @@ Run `docker compose --profile smoke down` to remove the stack. For the service a
 
 ### Quick simulator
 
-To explore the UI with synthetic reports and a single container, run
+To explore the last published UI with synthetic reports and a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:latest --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:sha-5dc0d622d444cabbad147da939872dd988157c7e --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
@@ -68,39 +68,39 @@ Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** 
 With Docker Compose, a Rust toolchain with a linker and [mise](https://mise.jdx.dev/), review the checkout's task definitions before trusting them.
 
 ```sh
-git clone https://github.com/Transductive/lakewatch.git
-cd lakewatch
+git clone https://github.com/Transductive/lakecursor.git
+cd lakecursor
 mise trust
 mise install
 mise run smoke:mixed
 ```
 
-This builds the three Lakewatch images locally. The [smoke guide](docs/testing.md) covers configuration, the Docker-only build and verification.
+This builds the three Lakecursor images locally. The [smoke guide](docs/testing.md) covers configuration, the Docker-only build and verification.
 
 ## Connect a Reader
 
 Build the Java 17 add-ons with `mise run sdk`.
-Extract `dist/lakewatch-sdk-v1.tar.gz` and add the runtime JAR for your table format and engine.
+Extract `dist/lakecursor-sdk-v1.tar.gz` and add the runtime JAR for your table format and engine.
 The archive also includes Javadocs, the wire contract and example reports.
-Lakewatch `0.0.1` uses the v1 reader protocol.
+Lakecursor uses the v1 reader protocol.
 
 ### Choose the reader JAR
 
-For a source build, match the engine line and table format below. Spark also needs a matching Scala binary version. The final `-<version>` is the Lakewatch release. Use one reader JAR per integration. Each bundles its shared reporting code and uses the connector your job already provides.
+For a source build, match the engine line and table format below. Spark also needs a matching Scala binary version. The final `-<version>` is the Lakecursor release. Use one reader JAR per integration. Each bundles its shared reporting code and uses the connector your job already provides.
 
 | Engine | Table | Artifact ID for source builds |
 | --- | --- | --- |
-| Flink 1.20 | Iceberg | `lakewatch-flink-iceberg-1.20` |
-| Flink 1.20 | Hudi | `lakewatch-flink-hudi-1.20` |
-| Spark 3.5, Scala 2.12 | Iceberg | `lakewatch-spark-iceberg-3.5_2.12` |
-| Spark 3.5, Scala 2.12 | Hudi | `lakewatch-spark-hudi-3.5_2.12` |
+| Flink 1.20 | Iceberg | `lakecursor-flink-iceberg-1.20` |
+| Flink 1.20 | Hudi | `lakecursor-flink-hudi-1.20` |
+| Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
+| Spark 3.5, Scala 2.12 | Hudi | `lakecursor-spark-hudi-3.5_2.12` |
 
-The original [v0.0.1 archive](https://github.com/Transductive/lakewatch/releases/tag/v0.0.1) uses the earlier names `lakewatch-flink`, `lakewatch-hudi-flink`, `lakewatch-spark` and `lakewatch-hudi-spark`, respectively. Replace the previous JAR when upgrading. The Java entry points and native checkpoint formats stay the same.
+See [Migrating from Lakewatch](docs/migration.md) for the v0.0.1 JAR names, Java imports and deployment changes.
 
-The reader JAR sends JSON over HTTP(S). `lakewatch` means `http://lakewatch:7878/`. A URL such as `https://metrics.example.org/lakewatch/` preserves the gateway prefix.
+The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
-For gRPC, add `lakewatch-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakewatch:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
-The server limits each report to 1 MiB by default. Set `LAKEWATCH_MAX_REPORT_BYTES` to adjust this independently of the storage budget.
+For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
+The server limits each report to 1 MiB by default. Set `LAKECURSOR_MAX_REPORT_BYTES` to adjust this independently of the storage budget.
 
 ### Iceberg on Apache Flink
 
@@ -108,9 +108,9 @@ Wrap an existing streaming Iceberg source before passing it to `env.fromSource`.
 Keep the original source UID when restoring from a savepoint.
 
 ```java
-import io.transductive.lakewatch.LakewatchIceberg;
+import io.transductive.lakecursor.LakecursorIceberg;
 
-var source = LakewatchIceberg.wrap(iceberg, "lakewatch", "orders-audit");
+var source = LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-audit");
 ```
 
 The coordinator derives the table and branch from Iceberg. It reports split assignments and consecutive completed plans.
@@ -122,11 +122,11 @@ for parallelism, restore behavior and connector compatibility.
 Wrap Spark's configured reader just before `load`. Use a single incremental source on the main branch. The returned DataFrame and query belong to Spark.
 
 ```java
-import io.transductive.lakewatch.LakewatchSpark;
+import io.transductive.lakecursor.LakecursorSpark;
 
 String name = "orders-rollup";
-var orders = LakewatchSpark.watch(
-        spark.readStream().format("iceberg"), "lakewatch", name)
+var orders = LakecursorSpark.watch(
+        spark.readStream().format("iceberg"), "lakecursor", name)
         .load("prod.sales.orders");
 
 var query = orders.writeStream().queryName(name)
@@ -169,7 +169,7 @@ in instants even when byte counts are unknown.
 - [Reproduce the 10,000-reader benchmark](docs/testing.md)
 - [Build the static field guide and Java API references](site/README.md)
 
-## Develop with Lakewatch
+## Develop with Lakecursor
 
 Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo xtask` require a Rust toolchain and linker.
 
@@ -192,7 +192,7 @@ Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `m
 
 The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
-Basic Auth is optional and configured through deployment. Set `LAKEWATCH_BASIC_USER` and either `LAKEWATCH_BASIC_PASSWORD_FILE` or `LAKEWATCH_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v1.20/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
+Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v1.20/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
@@ -200,8 +200,8 @@ For persistent storage, use one server per database. SQLite takes an exclusive l
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-# Set LAKEWATCH_TEST_POSTGRES to a disposable PostgreSQL database and
-# LAKEWATCH_TEST_CAP_POSTGRES and LAKEWATCH_TEST_UI_POSTGRES to separate empty disposable databases.
+# Set LAKECURSOR_TEST_POSTGRES to a disposable PostgreSQL database and
+# LAKECURSOR_TEST_CAP_POSTGRES and LAKECURSOR_TEST_UI_POSTGRES to separate empty disposable databases.
 cargo test --locked -- --include-ignored
 ```
 

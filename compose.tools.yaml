@@ -1,11 +1,11 @@
 # Contributor-only simulator, individual connector tests and SDK packaging.
 include:
-  - path: [compose.yaml, compose.build.yaml]
+  - path: compose.build.yaml
 
 services:
   demo:
     profiles: [demo]
-    image: lakewatch:local
+    image: lakecursor:local
     pull_policy: never
     command: ["--demo"]
     ports:
@@ -15,25 +15,28 @@ services:
       LAKEWATCH_BASIC_USER:
       LAKEWATCH_BASIC_PASSWORD:
       LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_GRPC: 0.0.0.0:50052
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_EVICTION_POLICY: ${LAKEWATCH_DEMO_EVICTION_POLICY:-${LAKEWATCH_EVICTION_POLICY:-OLDEST_FIRST}}
-      LAKEWATCH_STORAGE_BUDGET_MB: ${LAKEWATCH_DEMO_STORAGE_BUDGET_MB:-${LAKEWATCH_STORAGE_BUDGET_MB:-50}}
+      LAKECURSOR_BASIC_USER:
+      LAKECURSOR_BASIC_PASSWORD:
+      LAKECURSOR_BASIC_PASSWORD_FILE:
+      LAKECURSOR_GRPC: 0.0.0.0:50052
+      LAKECURSOR_MAX_REPORT_BYTES:
+      LAKECURSOR_EVICTION_POLICY: ${LAKECURSOR_DEMO_EVICTION_POLICY:-${LAKECURSOR_EVICTION_POLICY:-OLDEST_FIRST}}
+      LAKECURSOR_STORAGE_BUDGET_MB: ${LAKECURSOR_DEMO_STORAGE_BUDGET_MB:-${LAKECURSOR_STORAGE_BUDGET_MB:-50}}
 
   spark-smoke:
     profiles: [test]
     image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
+    depends_on: [lakecursor]
     working_dir: /suite/apache-spark/apache-iceberg/v3.5
     environment:
       SPARK_LOCAL_IP: 127.0.0.1
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
+      LAKECURSOR_BASIC_USER:
+      LAKECURSOR_BASIC_PASSWORD:
+      LAKECURSOR_BASIC_PASSWORD_FILE:
+      LAKECURSOR_PROXY_URL:
+      LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+      LAKECURSOR_MAX_REPORT_BYTES:
+      LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
@@ -49,22 +52,22 @@ services:
       - -B
       - -ntp
       - -Psmoke
-      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
+      - -Dlakecursor.checkpoints=${LAKECURSOR_SPARK_CHECKPOINTS:-true}
       - verify
 
   flink-smoke:
     profiles: [test]
     image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
+    depends_on: [lakecursor]
     working_dir: /suite/apache-flink/apache-iceberg/v1.20
     environment:
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
+      LAKECURSOR_BASIC_USER:
+      LAKECURSOR_BASIC_PASSWORD:
+      LAKECURSOR_BASIC_PASSWORD_FILE:
+      LAKECURSOR_PROXY_URL:
+      LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+      LAKECURSOR_MAX_REPORT_BYTES:
+      LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
@@ -80,25 +83,25 @@ services:
       - -B
       - -ntp
       - -Psmoke
-      - -Dlakewatch.mode=${LAKEWATCH_FLINK_MODE:-both}
-      - -Dlakewatch.seconds=${LAKEWATCH_FLINK_SECONDS:-30}
-      - -Dlakewatch.backlog=${LAKEWATCH_FLINK_BACKLOG:-100}
+      - -Dlakecursor.mode=${LAKECURSOR_FLINK_MODE:-both}
+      - -Dlakecursor.seconds=${LAKECURSOR_FLINK_SECONDS:-30}
+      - -Dlakecursor.backlog=${LAKECURSOR_FLINK_BACKLOG:-100}
       - verify
 
   hudi-spark-smoke:
     profiles: [test]
     image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
+    depends_on: [lakecursor]
     working_dir: /suite/apache-spark/apache-hudi/v3.5
     environment:
       SPARK_LOCAL_IP: 127.0.0.1
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
+      LAKECURSOR_BASIC_USER:
+      LAKECURSOR_BASIC_PASSWORD:
+      LAKECURSOR_BASIC_PASSWORD_FILE:
+      LAKECURSOR_PROXY_URL:
+      LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+      LAKECURSOR_MAX_REPORT_BYTES:
+      LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
@@ -115,22 +118,22 @@ services:
       - -B
       - -ntp
       - -Psmoke
-      - -Dlakewatch.checkpoints=${LAKEWATCH_SPARK_CHECKPOINTS:-true}
+      - -Dlakecursor.checkpoints=${LAKECURSOR_SPARK_CHECKPOINTS:-true}
       - verify
 
   hudi-flink-smoke:
     profiles: [test]
     image: maven:3.9-eclipse-temurin-17
-    depends_on: [lakewatch]
+    depends_on: [lakecursor]
     working_dir: /suite/apache-flink/apache-hudi/v1.20
     environment:
-      LAKEWATCH_BASIC_USER:
-      LAKEWATCH_BASIC_PASSWORD:
-      LAKEWATCH_BASIC_PASSWORD_FILE:
-      LAKEWATCH_PROXY_URL:
-      LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-      LAKEWATCH_MAX_REPORT_BYTES:
-      LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
+      LAKECURSOR_BASIC_USER:
+      LAKECURSOR_BASIC_PASSWORD:
+      LAKECURSOR_BASIC_PASSWORD_FILE:
+      LAKECURSOR_PROXY_URL:
+      LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+      LAKECURSOR_MAX_REPORT_BYTES:
+      LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro

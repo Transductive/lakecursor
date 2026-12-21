@@ -10,12 +10,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-const IMAGE: &str = "dist/lakewatch-linux-amd64.tar.gz";
+const IMAGE: &str = "dist/lakecursor-linux-amd64.tar.gz";
 const SUMS: &str = "dist/SHA256SUMS";
 const ARCHIVES: [&str; 3] = [IMAGE, SDK, SITE];
 
 fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
-    let mut names = vec!["lakewatch".to_owned()];
+    let mut names = vec!["lakecursor".to_owned()];
     for engine in ["flink", "spark"] {
         let pom = fs::read_to_string(
             root.join(java::reader(engine).context("Missing pipeline reader")?.dir)
@@ -28,7 +28,7 @@ fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
             .find(|n| n.has_tag_name(property.as_str()))
             .and_then(|n| n.text())
             .context("Missing engine version")?;
-        names.push(format!("lakewatch-{engine}-{version}"));
+        names.push(format!("lakecursor-{engine}-{version}"));
     }
     Ok(names)
 }
@@ -36,9 +36,9 @@ fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
 // The workflow publishes manifest lists only after both native smoke jobs succeed.
 pub fn images(publish: bool) -> Result<()> {
     ensure!(
-        env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakewatch")
+        env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
             && env::var("GITHUB_REF").as_deref() == Ok("refs/heads/main"),
-        "Run the image workflow on Transductive/lakewatch main"
+        "Run the image workflow on Transductive/lakecursor main"
     );
     let sha = env::var("GITHUB_SHA")?;
     ensure!(
@@ -98,7 +98,7 @@ fn reader_artifacts_match_engine_lines() -> Result<()> {
             "{} must match {version}",
             reader.dir
         );
-        let mut expected = format!("lakewatch-{engine}-{format}-{line}");
+        let mut expected = format!("lakecursor-{engine}-{format}-{line}");
         if engine == "spark" {
             let scala = doc
                 .descendants()
@@ -124,7 +124,9 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
             .join("..")
             .as_path(),
     )? {
-        let image = format!("image: ghcr.io/transductive/{name}:sha-");
+        // The standalone file targets the last public images until the first Lakecursor publication.
+        let published = name.replacen("lakecursor", "lakewatch", 1);
+        let image = format!("image: ghcr.io/transductive/{published}:sha-");
         let sha = public
             .lines()
             .find_map(|line| line.trim().strip_prefix(&image))
@@ -203,7 +205,7 @@ pub fn version() -> Result<String> {
             .as_array()
             .context("Missing lockfile packages")?
             .iter()
-            .any(|p| p["name"].as_str() == Some("lakewatch") && p["version"].as_str() == Some(v)),
+            .any(|p| p["name"].as_str() == Some("lakecursor") && p["version"].as_str() == Some(v)),
         "Update Cargo.lock"
     );
     for reader in java::READERS {
@@ -218,7 +220,7 @@ pub fn version() -> Result<String> {
             "Expected release tag v{v}"
         );
     }
-    println!("Verified Lakewatch {v} in Cargo, the lockfile and all Maven modules");
+    println!("Verified Lakecursor {v} in Cargo, the lockfile and all Maven modules");
     Ok(v.to_owned())
 }
 
@@ -249,7 +251,7 @@ pub fn sdk(v: &str) -> Result<Files> {
             "Empty or duplicate {name}"
         );
     }
-    let mut expected = vec![format!("lakewatch-grpc-{v}.jar")];
+    let mut expected = vec![format!("lakecursor-grpc-{v}.jar")];
     for reader in java::READERS {
         for suffix in ["", "-javadoc"] {
             expected.push(format!("{}-{v}{suffix}.jar", reader.artifact));
@@ -305,7 +307,7 @@ pub fn bundle() -> Result<()> {
     for i in 0..site.len() {
         io::copy(&mut site.by_index(i)?, &mut io::sink())?;
     }
-    let image = format!("lakewatch:v{v}");
+    let image = format!("lakecursor:v{v}");
     let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
     docker(&[
         "build",
@@ -319,7 +321,7 @@ pub fn bundle() -> Result<()> {
     ])
     .run()?;
     ensure!(
-        docker(&["run", "--rm", &image, "--version"]).read()? == format!("lakewatch {v}"),
+        docker(&["run", "--rm", &image, "--version"]).read()? == format!("lakecursor {v}"),
         "Wrong image version"
     );
     {
@@ -339,7 +341,7 @@ pub fn bundle() -> Result<()> {
     copy?;
     gzip.finish()?.persist(IMAGE)?;
     fs::write(SUMS, archive_sums()?)?;
-    println!("Lakewatch v{v} archives and checksums ready in dist");
+    println!("Lakecursor v{v} archives and checksums ready in dist");
     Ok(())
 }
 
@@ -347,8 +349,8 @@ pub fn publish() -> Result<()> {
     let tag = format!("v{}", version()?);
     ensure!(
         env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag")
-            && env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakewatch"),
-        "Requires a Lakewatch release tag"
+            && env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor"),
+        "Requires a Lakecursor release tag"
     );
     Command::new("git")
         .args(["merge-base", "--is-ancestor", "HEAD", "origin/main"])
@@ -389,7 +391,7 @@ pub fn publish() -> Result<()> {
             "--notes-file",
             "target/release-notes.md",
             "--title",
-            &format!("Lakewatch {tag}"),
+            &format!("Lakecursor {tag}"),
         ])
         .run()
 }

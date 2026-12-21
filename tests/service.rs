@@ -4,7 +4,7 @@ use axum::{
     http::Request,
 };
 use chrono::Utc;
-use lakewatch::{
+use lakecursor::{
     protocol::{Event, ingestion_client::IngestionClient, ingestion_server::IngestionServer},
     server::{App, router},
     store::{Error, Store},
@@ -89,7 +89,7 @@ async fn binary_http_rejects_corrupt_and_invalid_events() {
 
 #[tokio::test]
 async fn published_reader_v1_vectors_work_across_transports() {
-    use lakewatch::protocol::ingestion_server::Ingestion;
+    use lakecursor::protocol::ingestion_server::Ingestion;
     let s = memory().await;
     let vectors = include_str!("../proto/reader-v1.jsonl");
     for (index, line) in vectors.lines().enumerate() {
@@ -363,9 +363,39 @@ async fn renders_empty_and_escaped_pages() {
         "/?page=activity",
     ] {
         let html = get(&s, url).await;
-        assert!(html.contains("Lakewatch"));
+        assert!(html.contains("Lakecursor"));
         assert!(!html.contains(hostile));
     }
+}
+
+#[tokio::test]
+async fn conflicting_prefixes_leave_both_stores_alone() {
+    use sqlx::{AnyConnection, Connection};
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/both.db?mode=rwc", dir.path().display());
+    sqlx::any::install_default_drivers();
+    let mut db = AnyConnection::connect(&url).await.unwrap();
+    for prefix in ["lakewatch", "lakecursor"] {
+        sqlx::query(&format!(
+            "CREATE TABLE {prefix}_events(seq INTEGER PRIMARY KEY)"
+        ))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    }
+    db.close().await.unwrap();
+    let Err(e) = Store::open(&url).await else {
+        panic!("ambiguous store accepted")
+    };
+    assert!(e.to_string().contains("Both Lakewatch and Lakecursor"));
+    let mut db = AnyConnection::connect(&url).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('lakewatch_events','lakecursor_events')",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(count, 2);
 }
 
 async fn restart(url: &str) {
@@ -412,9 +442,9 @@ async fn sqlite_reopens_and_deduplicates() {
 }
 
 #[tokio::test]
-#[ignore = "requires a disposable LAKEWATCH_TEST_POSTGRES database"]
+#[ignore = "requires a disposable LAKECURSOR_TEST_POSTGRES database"]
 async fn postgres_reopens_and_deduplicates() {
-    let url = std::env::var("LAKEWATCH_TEST_POSTGRES").unwrap();
+    let url = std::env::var("LAKECURSOR_TEST_POSTGRES").unwrap();
     assert!(url.starts_with("postgres"));
     restart(&url).await;
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -837,7 +867,7 @@ async fn metrics_arrive_over_otlp_grpc() {
             .add_service(MetricsServiceServer::new(Collector(tx)))
             .serve_with_incoming(TcpListenerStream::new(listener)),
     );
-    lakewatch::telemetry::start(s, url, 1000).unwrap();
+    lakecursor::telemetry::start(s, url, 1000).unwrap();
     let batch = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
         .await
         .unwrap()
@@ -846,7 +876,7 @@ async fn metrics_arrive_over_otlp_grpc() {
     let find = |name: &str| {
         metrics
             .iter()
-            .find(|m| m.name == format!("lakewatch.reader.{name}"))
+            .find(|m| m.name == format!("lakecursor.reader.{name}"))
     };
     assert!(find("checkpoint.lag.records").is_none());
     let Some(Data::Gauge(g)) = &find("lag.bytes").unwrap().data else {
@@ -874,7 +904,7 @@ async fn metrics_arrive_over_otlp_grpc() {
 }
 
 async fn pressure(url: &str) {
-    use lakewatch::retention::Policy;
+    use lakecursor::retention::Policy;
     use sqlx::{AnyConnection, Connection};
     // Start from the previous release's schema with an already saved projection
     // and one report newer than its watermark.
@@ -890,7 +920,7 @@ async fn pressure(url: &str) {
         ..event("first", "revision.observed", "head")
     };
     head.normalize(t).unwrap();
-    let mut model = lakewatch::model::Model::default();
+    let mut model = lakecursor::model::Model::default();
     model.apply(head, t);
     sqlx::query("INSERT INTO lakewatch_state VALUES (1,1,$1)")
         .bind(serde_json::to_string(&model).unwrap())
@@ -959,6 +989,18 @@ async fn pressure(url: &str) {
     storage_post(&store, "clear", preview["token"].clone(), 409).await;
     drop(store);
     tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    // Recreate the released five-table layout after retention has packed state and history.
+    // Both PostgreSQL and SQLite must restore the same pointer and retry IDs.
+    let mut db = AnyConnection::connect(url).await.unwrap();
+    for suffix in ["datasets", "events", "state", "payloads", "hot"] {
+        sqlx::query(&format!(
+            "ALTER TABLE lakecursor_{suffix} RENAME TO lakewatch_{suffix}"
+        ))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    }
+    db.close().await.unwrap();
     let store = Store::open_with_policy(url, rules()).await.unwrap();
     assert!(store.report(progress(1599)).await.unwrap().duplicate);
     let rows = overview(&store).await;
@@ -997,7 +1039,7 @@ async fn sqlite_migration_and_rollover() {
 #[tokio::test]
 #[ignore = "requires an empty disposable PostgreSQL database"]
 async fn postgres_migration_and_rollover() {
-    if let Ok(url) = std::env::var("LAKEWATCH_TEST_CAP_POSTGRES") {
+    if let Ok(url) = std::env::var("LAKECURSOR_TEST_CAP_POSTGRES") {
         assert!(url.starts_with("postgres"));
         pressure(&url).await;
     }
@@ -1110,7 +1152,7 @@ async fn usage(s: &Store) -> Value {
 }
 #[tokio::test]
 async fn arrow_eviction_preserves_readers_and_invalidates_previews() {
-    let mut policy = lakewatch::retention::Policy::new(7, "{}").unwrap();
+    let mut policy = lakecursor::retention::Policy::new(7, "{}").unwrap();
     policy.budget_mb = 1;
     let s = Store::open_with_policy("memory", policy).await.unwrap();
     let empty = usage(&s).await;
@@ -1208,7 +1250,7 @@ async fn dashboard_views_are_opt_in() {
 }
 
 async fn view_priority(url: &str) {
-    use lakewatch::retention::{EvictionPolicy, Policy};
+    use lakecursor::retention::{EvictionPolicy, Policy};
     let settings = || {
         let mut p = Policy::new(7, "{}").unwrap();
         p.eviction_policy = EvictionPolicy::UiBehavior;
@@ -1342,7 +1384,7 @@ async fn sqlite_ui_behavior() {
 #[tokio::test]
 #[ignore = "requires an empty disposable PostgreSQL database"]
 async fn postgres_ui_behavior() {
-    if let Ok(url) = std::env::var("LAKEWATCH_TEST_UI_POSTGRES") {
+    if let Ok(url) = std::env::var("LAKECURSOR_TEST_UI_POSTGRES") {
         assert!(url.starts_with("postgres"));
         view_priority(&url).await;
     }
@@ -1418,7 +1460,7 @@ async fn processing_advances_without_checkpoints_and_late_barriers_are_independe
 }
 
 fn large_report(n: u32) -> Event {
-    use lakewatch::protocol::{SplitProgress, WorkerPosition};
+    use lakecursor::protocol::{SplitProgress, WorkerPosition};
     let current = "1".repeat(96);
     Event {
         kind: "consumer.progress".into(),
@@ -1446,7 +1488,7 @@ fn large_report(n: u32) -> Event {
 
 #[tokio::test]
 async fn report_limit_applies_to_both_encodings() {
-    use lakewatch::server::{DEFAULT_MAX_REPORT_BYTES, router_with_limit};
+    use lakecursor::server::{DEFAULT_MAX_REPORT_BYTES, router_with_limit};
     use prost::Message;
     let event = large_report(0);
     assert!(event.encoded_len() > 16_384);
@@ -1703,7 +1745,7 @@ async fn hudi_offsets_use_completed_instants_without_iceberg_file_counts() {
 
 #[tokio::test]
 async fn legacy_spark_zero_offsets_survive_grpc() {
-    use lakewatch::protocol::ingestion_server::Ingestion;
+    use lakecursor::protocol::ingestion_server::Ingestion;
     let s = memory().await;
     let event: Event = serde_json::from_value(json!({"event_id":"legacy","dataset":"sales.orders",
         "engine":"Spark","format":"Iceberg","consumer":"reader","type":"consumer.progress",
