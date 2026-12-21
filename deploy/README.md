@@ -1,6 +1,6 @@
 # Deploying Lakecursor
 
-These examples use the [standalone Compose file](../compose.yaml) and the published Lakecursor images. See [Migrating from Lakewatch](../docs/migration.md) before upgrading an existing deployment.
+These examples use the [standalone Compose file](../compose.yaml) and the published Lakecursor images.
 
 ## Basic Auth
 
@@ -53,7 +53,7 @@ The dashboard uses relative links and API paths. The Connect panel calculates th
 
 - **Strip the prefix** using [lakecursor.conf](lakecursor.conf) inside the TLS virtual host. Leave LAKECURSOR_BASE_PATH unset. The [Nginx proxy_pass URI](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass) ends with a slash so the upstream receives /api/v1/events.
 - **Preserve the prefix** by setting LAKECURSOR_BASE_PATH=/lakecursor and forwarding the unchanged URI with `proxy_pass http://lakecursor:7878;`. Send both /lakecursor and /lakecursor/ to that upstream. The server redirects the first URL to the second and preserves query parameters. Root HTTP routes are unavailable in this mode.
-- **gRPC** uses a separate HTTP/2 TLS listener or service location. Keep the fully qualified method path unchanged. For Nginx use `location /lakewatch.v1.Ingestion/ { grpc_set_header Authorization $http_authorization; grpc_pass grpc://lakecursor:50051; }`. The HTTP base path has no effect on gRPC.
+- **gRPC** uses a separate HTTP/2 TLS listener or service location. Keep the fully qualified method path unchanged. For Nginx use `location /lakecursor.v1.Ingestion/ { grpc_set_header Authorization $http_authorization; grpc_pass grpc://lakecursor:50051; }`. The HTTP base path has no effect on gRPC.
 
 ## Forward proxy
 

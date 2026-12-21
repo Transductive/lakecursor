@@ -1,6 +1,6 @@
 use crate::{
     archive, disk,
-    model::{CHECKPOINT, HEARTBEAT, MINUTE, Model, PROCESSED, PROGRESS, Reader},
+    model::{CHECKPOINT, MINUTE, Model, PROCESSED, PROGRESS, Reader},
     protocol::Event,
 };
 use serde::{Deserialize, Serialize};
@@ -191,14 +191,12 @@ pub enum Category {
     Processed,
     Checkpoints,
     Metadata,
-    Heartbeats,
 }
 fn category(e: &Event) -> Category {
     match e.kind.as_str() {
         PROGRESS => Category::Progress,
         PROCESSED => Category::Processed,
         CHECKPOINT => Category::Checkpoints,
-        HEARTBEAT => Category::Heartbeats,
         _ => Category::Metadata,
     }
 }
@@ -562,7 +560,10 @@ mod tests {
             let body = disk::encode(&mut event);
             sqlx::query("INSERT INTO lakecursor_events(received,body_bytes,event_id,dataset_id) VALUES ($1,$2,$3,1)")
                 .bind(received).bind(body.len() as i32).bind(&event.event_id).execute(&mut db).await.unwrap();
-            archive::migrate_page(&mut db, vec![(i as i64 + 1, body)], false)
+            sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES ($1,$2)")
+                .bind(i as i64 + 1)
+                .bind(body)
+                .execute(&mut db)
                 .await
                 .unwrap();
             model.apply(event, received);

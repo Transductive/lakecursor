@@ -18,7 +18,6 @@ pub struct Work {
 #[derive(Clone, Serialize, Deserialize)]
 struct Sample {
     time: i64,
-    #[serde(rename = "checkpoint")] // Retain the recovery format for legacy samples.
     position: String,
     head: String,
 }

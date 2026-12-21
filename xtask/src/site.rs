@@ -42,7 +42,6 @@ const GUIDES:&[Guide]=&[
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
     ("Operations", "observability", "OpenTelemetry", "Export reader metrics and understand gaps in a time series.", "docs/observability.md"),
-    ("Operations", "migration", "Migrating to Lakecursor", "Upgrade deployments, dashboards and Java readers from Lakewatch.", "docs/migration.md"),
     ("Operations", "testing", "Tests and benchmarks", "Reproduce the five-reader run and the 10,000-reader memory benchmark.", "docs/testing.md"),
     ("Reference", "api", "API Reference", "Browse the generated Java APIs and the reporting protocol.", "site/content/docs/api.md"),
     ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),

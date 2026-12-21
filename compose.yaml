@@ -31,11 +31,6 @@ services:
     volumes:
       - lakecursor-data:/data
     environment:
-      # Forward legacy deployment settings so the server can reject an incomplete upgrade.
-      - LAKEWATCH_BASIC_USER
-      - LAKEWATCH_BASIC_PASSWORD
-      - LAKEWATCH_BASIC_PASSWORD_FILE
-      - LAKEWATCH_DATABASE_URL
       - LAKECURSOR_BASE_PATH
       - LAKECURSOR_BASIC_USER
       - LAKECURSOR_BASIC_PASSWORD

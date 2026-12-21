@@ -1,7 +1,5 @@
 syntax = "proto3";
-// The v1 package is part of the deployed gRPC method path.
-package lakewatch.v1;
-option java_package = "lakecursor.v1";
+package lakecursor.v1;
 
 service Ingestion {
   rpc Report(Event) returns (Receipt);
@@ -15,7 +13,7 @@ message Event {
   string dataset = 3;
   string reference = 4; // defaults to main
   string format = 5;
-  string producer = 6;
+  reserved 6;
   string consumer = 7;
   string instance = 8;
   string engine = 9;
@@ -34,7 +32,7 @@ message Event {
   bool observed_head = 21; // revision.observed also reports the reference head
   optional int64 committed_at_ms = 22; // snapshot time, not discovery time
   string operation = 23; // append, replace, delete, overwrite
-  // Optional deltas on consumer.processed or legacy consumer.checkpoint.
+  // Optional deltas on consumer.processed or consumer.checkpoint.
   optional int64 processed_bytes = 24;
   optional int64 processed_records = 25;
   optional int64 duration_ms = 26;

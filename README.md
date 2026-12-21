@@ -79,8 +79,8 @@ This builds the three Lakecursor images locally. The [smoke guide](docs/testing.
 
 ## Connect a Reader
 
-Build the Java 17 add-ons with `mise run sdk`.
-Extract `dist/lakecursor-sdk-v1.tar.gz` and add the runtime JAR for your table format and engine.
+Download the [Java 17 reader SDK](https://github.com/Transductive/lakecursor/releases/latest/download/lakecursor-sdk-v1.tar.gz) or build it with `mise run sdk`.
+Extract the archive and add the runtime JAR for your table format and engine.
 The archive also includes Javadocs, the wire contract and example reports.
 Lakecursor uses the v1 reader protocol.
 
@@ -94,8 +94,6 @@ For a source build, match the engine line and table format below. Spark also nee
 | Flink 1.20 | Hudi | `lakecursor-flink-hudi-1.20` |
 | Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
 | Spark 3.5, Scala 2.12 | Hudi | `lakecursor-spark-hudi-3.5_2.12` |
-
-See [Migrating from Lakewatch](docs/migration.md) for the v0.0.1 JAR names, Java imports and deployment changes.
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 

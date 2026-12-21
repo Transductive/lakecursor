@@ -13,17 +13,12 @@ import java.util.Map;
 record ReportSettings(String authorization, InetSocketAddress proxy, long maxReportBytes) {
     @Override public String toString() { return "ReportSettings[redacted]"; }
 
-    // A job may upgrade its JAR before its driver environment changes.
-    private static String setting(Map<String, String> env, String name) {
-        return env.getOrDefault("LAKECURSOR_" + name, env.get("LAKEWATCH_" + name));
-    }
-
     static ReportSettings read(Map<String, String> env) throws IOException {
         String authorization;
         InetSocketAddress proxy;
-        String user = setting(env, "BASIC_USER");
-        String password = setting(env, "BASIC_PASSWORD");
-        String file = setting(env, "BASIC_PASSWORD_FILE");
+        String user = env.get("LAKECURSOR_BASIC_USER");
+        String password = env.get("LAKECURSOR_BASIC_PASSWORD");
+        String file = env.get("LAKECURSOR_BASIC_PASSWORD_FILE");
         if (file != null) {
             if (password != null) throw new IOException("Choose one Basic password source");
             password = Files.readString(Path.of(file)).replaceFirst("[\\r\\n]+\\z", "");
@@ -38,7 +33,7 @@ record ReportSettings(String authorization, InetSocketAddress proxy, long maxRep
             authorization = "Basic " + Base64.getEncoder().encodeToString(
                     (user + ":" + password).getBytes(StandardCharsets.UTF_8));
         }
-        String address = setting(env, "PROXY_URL");
+        String address = env.get("LAKECURSOR_PROXY_URL");
         if (address == null || address.isBlank()) {
             proxy = null;
         } else {
@@ -52,7 +47,7 @@ record ReportSettings(String authorization, InetSocketAddress proxy, long maxRep
         // If the deployment supplies the server's limit here too, avoid a rejected upload.
         long limit;
         try {
-            String configured = setting(env, "MAX_REPORT_BYTES");
+            String configured = env.get("LAKECURSOR_MAX_REPORT_BYTES");
             limit = configured == null ? 0xffff_ffffL : Long.parseLong(configured);
         } catch (NumberFormatException invalid) {
             throw new IOException("Invalid LAKECURSOR_MAX_REPORT_BYTES");

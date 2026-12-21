@@ -5,7 +5,7 @@ Open **Storage** to see the 50 MB cap, allocated bytes, the actual oldest report
 The storage budget is a positive integer in decimal MB. The backend determines what counts toward it.
 
 - **Memory** counts the used Arrow buffers, including the open batch, sequence numbers, receipt times, event IDs, dataset names, Protobuf bodies and offsets. Rust keeps the reader projection and retry lookup separately. Allow extra RAM for those, reserved capacity, the executable and temporary SQL work. DataFusion queries a snapshot of the batches for the Storage panel. A batch closes at 512 reports or approximately 48 kB. By default, Lakecursor evicts the oldest complete batches at capacity until usage falls to 95% or less.
-- **PostgreSQL** counts all five Lakecursor tables, their indexes and TOAST. **SQLite** counts the dedicated database file. Allow extra space for temporary copies during migration or repacking, journals, WAL and unrelated database objects.
+- **PostgreSQL** counts all five Lakecursor tables, their indexes and TOAST. **SQLite** counts the dedicated database file. Allow extra space for temporary copies during repacking, journals, WAL and unrelated database objects.
 
 ## Choose the eviction order
 
@@ -50,7 +50,7 @@ Rust writes each new Protobuf body to `lakecursor_hot`. Once at least 100 newer 
 
 **Storage** shows the actual allocation against the cap. The compression comparison covers report bodies only (`body_bytes` → `stored_body_bytes`), including bodies still stored individually. The table breakdown and cleanup previews count uncompressed bodies, event IDs and dataset keys (`report_bytes`). Shared compression, index pages and database overhead make disk savings different from those counts.
 
-If you are upgrading from Lakewatch, review the [migration guide](migration.md). Back up all Lakecursor tables together before upgrading. First startup converts either the old JSON schema or the individual Protobuf schema in a transaction. Older releases cannot open the new format. Allow space for both versions during migration. The PostgreSQL role must own the tables for migration and be able to create temporary tables and truncate Lakecursor tables. Repacking holds an exclusive lock on the affected tables while copying back retained data. Use a dedicated SQLite file with full auto-vacuum, which Lakecursor enables at startup.
+The PostgreSQL role must be able to create the five tables, create temporary tables and truncate Lakecursor tables. Repacking holds an exclusive lock on the affected tables while copying back retained data. Use a dedicated SQLite file with full auto-vacuum, which Lakecursor enables at startup.
 
 ## Restart and recovery
 

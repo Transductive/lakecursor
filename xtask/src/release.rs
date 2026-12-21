@@ -71,7 +71,17 @@ pub fn images(publish: bool) -> Result<()> {
             );
             let tag = format!("{revision}-{arch}");
             docker(&["tag", &local, &tag]).run()?;
-            docker(&["push", "--platform", &format!("linux/{arch}"), &tag]).run()?;
+            // GHCR can briefly reject the manifest after accepting its layers.
+            // Reuse the smoke-tested local image and the same architecture tag.
+            for attempt in 1..=3 {
+                let result = docker(&["push", "--platform", &format!("linux/{arch}"), &tag]).run();
+                if result.is_ok() || attempt == 3 {
+                    result?;
+                    break;
+                }
+                eprintln!("Retrying upload of {tag} after attempt {attempt}");
+                std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
+            }
         }
     }
     Ok(())

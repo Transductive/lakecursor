@@ -73,16 +73,7 @@ struct DatasetRow {
     reference: String,
     head: String,
     consumers: usize,
-    producers: usize,
     updated_ms: Option<i64>,
-}
-#[derive(Serialize)]
-struct WriterRow {
-    name: String,
-    dataset: String,
-    reference: String,
-    last_seen_ms: i64,
-    status: &'static str,
 }
 #[derive(Serialize)]
 struct Bucket {
@@ -95,10 +86,8 @@ struct Bucket {
 pub struct Overview {
     as_of_ms: i64,
     dataset_count: usize,
-    producer_count: usize,
     consumer_count: usize,
     datasets: Vec<DatasetRow>,
-    producers: Vec<WriterRow>,
     consumers: Vec<ReaderRow>,
     activity: Vec<Bucket>,
     bucket_minutes: i64,
@@ -114,9 +103,7 @@ fn range(options: &Options) -> i64 {
 fn snapshot(model: &Model, minutes: i64) -> Overview {
     let now = Utc::now().timestamp_millis();
     let mut datasets = vec![];
-    let mut producers = vec![];
     let mut consumers = vec![];
-    let mut writers = BTreeSet::new();
     let mut readers = BTreeSet::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
@@ -131,23 +118,8 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     .values()
                     .filter(|r| !r.position().is_empty() || !r.current.is_empty())
                     .count(),
-                producers: b.writers.len(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
             });
-            for (name, &seen) in &b.writers {
-                writers.insert(name);
-                producers.push(WriterRow {
-                    name: name.clone(),
-                    dataset: dataset.clone(),
-                    reference: reference.clone(),
-                    last_seen_ms: seen,
-                    status: if now - seen > STALE_MS {
-                        "Stale"
-                    } else {
-                        "Active"
-                    },
-                });
-            }
             for ((name, instance), r) in &b.readers {
                 if r.current.is_empty() && r.position().is_empty() {
                     continue;
@@ -204,7 +176,6 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
         }
     }
     consumers.sort_by(|a, b| a.name.cmp(&b.name));
-    producers.sort_by(|a, b| a.name.cmp(&b.name));
     let bucket_minutes = (minutes / 60).max(1);
     let end = now / MINUTE + 1;
     let activity = (end - minutes..end)
@@ -230,10 +201,8 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
     Overview {
         as_of_ms: now,
         dataset_count: model.datasets.len(),
-        producer_count: writers.len(),
         consumer_count: readers.len(),
         datasets,
-        producers,
         consumers,
         activity,
         bucket_minutes,

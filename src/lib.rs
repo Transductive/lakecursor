@@ -1,5 +1,5 @@
 pub mod protocol {
-    tonic::include_proto!("lakewatch.v1");
+    tonic::include_proto!("lakecursor.v1");
 }
 mod archive;
 pub mod auth;

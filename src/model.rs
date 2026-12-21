@@ -2,14 +2,12 @@ use crate::protocol::Event;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-pub const COMMIT: &str = "revision.committed";
 pub const OBSERVE: &str = "revision.observed";
 pub const EXPIRE: &str = "revision.expired";
 pub const UPDATE: &str = "reference.updated";
 pub const PROGRESS: &str = "consumer.progress";
 pub const PROCESSED: &str = "consumer.processed";
 pub const CHECKPOINT: &str = "consumer.checkpoint";
-pub const HEARTBEAT: &str = "heartbeat";
 pub const STALE_MS: i64 = 120_000;
 pub const MINUTE: i64 = 60_000;
 
@@ -33,7 +31,6 @@ impl Event {
             &self.dataset,
             &self.reference,
             &self.format,
-            &self.producer,
             &self.consumer,
             &self.instance,
             &self.engine,
@@ -63,7 +60,7 @@ impl Event {
         {
             return Err("reference_type must be branch or tag on reference.updated");
         }
-        if !self.revision_type.is_empty() && !matches!(self.kind.as_str(), COMMIT | OBSERVE) {
+        if !self.revision_type.is_empty() && self.kind != OBSERVE {
             return Err("revision_type belongs to a revision event");
         }
         if self.observed_head && self.kind != OBSERVE {
@@ -76,7 +73,7 @@ impl Event {
             return Err("invalid observation commit time");
         }
         if !self.operation.is_empty()
-            && (!matches!(self.kind.as_str(), OBSERVE | COMMIT)
+            && (self.kind != OBSERVE
                 || !matches!(
                     self.operation.as_str(),
                     "append" | "replace" | "delete" | "overwrite"
@@ -97,7 +94,6 @@ impl Event {
                 "measured work must be nonnegative and belongs to a processing completion or checkpoint",
             );
         }
-        let producer = !self.producer.is_empty();
         let consumer = !self.consumer.is_empty();
         if self.run_started_ms.is_some_and(|start| {
             !consumer
@@ -110,10 +106,10 @@ impl Event {
         }) {
             return Err("run_started_ms requires a reader report at or after the run start");
         }
-        if producer && consumer || (!consumer && !self.instance.is_empty()) {
-            return Err("provide one reporter, instance belongs to a consumer");
+        if !consumer && !self.instance.is_empty() {
+            return Err("instance requires a consumer");
         }
-        if !matches!(self.kind.as_str(), COMMIT | OBSERVE)
+        if self.kind != OBSERVE
             && (self.root
                 || !self.parent.is_empty()
                 || self.records.is_some()
@@ -196,9 +192,9 @@ impl Event {
             return Err("counts cannot be negative");
         }
         match self.kind.as_str() {
-            COMMIT | OBSERVE => {
-                if self.revision.is_empty() || (self.kind == COMMIT && !producer) {
-                    return Err("revision required, commits also require producer");
+            OBSERVE => {
+                if self.revision.is_empty() {
+                    return Err("revision required");
                 }
                 if self.parent == self.revision || (self.root && !self.parent.is_empty()) {
                     return Err("invalid revision parent");
@@ -207,7 +203,6 @@ impl Event {
             UPDATE | EXPIRE if !self.revision.is_empty() => (),
             PROCESSED | CHECKPOINT if consumer && !self.revision.is_empty() => (),
             PROGRESS if consumer && !self.current.is_empty() && self.revision.is_empty() => (),
-            HEARTBEAT if (producer || consumer) && self.revision.is_empty() => (),
             _ => return Err("unsupported event type or missing/invalid reporter or position"),
         }
         Ok(())
@@ -247,7 +242,6 @@ pub struct Branch {
     pub updated: i64,
     #[serde(with = "crate::retention::readers")]
     pub readers: BTreeMap<(String, String), Reader>,
-    pub writers: BTreeMap<String, i64>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
@@ -322,7 +316,6 @@ pub struct Revision {
     pub(crate) counts: [Option<i64>; 3],
     pub(crate) observed: Option<i64>,
     pub(crate) ordinal: usize,
-    pub(crate) producer: String,
     pub(crate) kind: String,
     pub(crate) children: usize,
     pub operation: String,
@@ -438,7 +431,7 @@ impl Dataset {
         if let Some(reference) = self.refs.get(&e.reference)
             && reference.updated > 0
         {
-            if (e.kind == COMMIT || e.observed_head) && reference.tag {
+            if e.observed_head && reference.tag {
                 return Err("commits cannot advance a tag");
             }
             if e.kind == UPDATE
@@ -448,7 +441,7 @@ impl Dataset {
                 return Err("reference type conflicts with previous reports");
             }
         }
-        if !matches!(e.kind.as_str(), COMMIT | OBSERVE) {
+        if e.kind != OBSERVE {
             return Ok(());
         }
         if let Some(old) = self.revisions.get(&e.revision) {
@@ -531,7 +524,7 @@ impl Model {
             rev.last_seq = seq;
         }
         let mut discovered = false;
-        if matches!(e.kind.as_str(), COMMIT | OBSERVE) {
+        if e.kind == OBSERVE {
             if !e.parent.is_empty()
                 && d.revisions
                     .get(&e.revision)
@@ -562,9 +555,6 @@ impl Model {
             if !e.revision_type.is_empty() {
                 rev.kind.clone_from(&e.revision_type);
             }
-            if !e.producer.is_empty() && (rev.producer.is_empty() || e.kind == COMMIT) {
-                rev.producer.clone_from(&e.producer);
-            }
             if !e.parent.is_empty() {
                 rev.parent.clone_from(&e.parent);
             }
@@ -574,9 +564,6 @@ impl Model {
             }
             if let Some(time) = e.committed_at_ms {
                 rev.timestamp = Some(time);
-            }
-            if e.kind == COMMIT {
-                rev.timestamp = Some(rev.timestamp.map_or(t, |old| old.min(t)));
             }
             d.timeline.insert((
                 order(rev.timestamp.or(rev.observed).unwrap_or(t)),
@@ -589,10 +576,7 @@ impl Model {
         }
         let b = d.refs.entry(e.reference.clone()).or_default();
         // Delayed observations can fill metadata gaps without moving the head.
-        let reader_event = matches!(
-            e.kind.as_str(),
-            PROGRESS | PROCESSED | CHECKPOINT | HEARTBEAT
-        );
+        let reader_event = matches!(e.kind.as_str(), PROGRESS | PROCESSED | CHECKPOINT);
         let key = (e.consumer.clone(), e.instance.clone());
         let active = e.consumer.is_empty()
             || (!reader_event && e.run_started_ms.is_none())
@@ -600,10 +584,7 @@ impl Model {
                 .entry(key.clone())
                 .or_default()
                 .accept_run(e.run_started_ms, t);
-        if active
-            && (matches!(e.kind.as_str(), COMMIT | UPDATE) || e.observed_head)
-            && t >= b.updated
-        {
+        if active && (e.kind == UPDATE || e.observed_head) && t >= b.updated {
             for reader in b.readers.values_mut() {
                 if reader.position() == e.revision {
                     reader.behind_since = 0;
@@ -616,10 +597,6 @@ impl Model {
             }
             b.head.clone_from(&e.revision);
             b.updated = t;
-        }
-        if !e.producer.is_empty() {
-            let w = b.writers.entry(e.producer.clone()).or_default();
-            *w = (*w).max(t);
         }
         let mut processing = false;
         if active && reader_event && !e.consumer.is_empty() {
@@ -639,7 +616,7 @@ impl Model {
             if processing {
                 r.work.record(&e, received);
             }
-            // A checkpoint is a conservative completion only for legacy readers.
+            // Checkpoint-only readers use their durable position for processing lag.
             // After the first explicit completion the two clocks are independent.
             let previous_time = if e.kind == PROCESSED {
                 r.processed_at

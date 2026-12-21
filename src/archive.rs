@@ -7,8 +7,7 @@ use sqlx::{AnyConnection, Row, any::AnyRow};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const BATCH: usize = 100;
-// Bound decompression independently of today's ingress setting. This also
-// accommodates frames written before reports could exceed 16 KiB.
+// Bound decompression independently of the current ingress setting.
 const MAX_FRAME: usize = 2 * 1024 * 1024;
 
 #[derive(Message)]
@@ -305,26 +304,6 @@ pub async fn remove(db: &mut AnyConnection, deleted: &BTreeSet<i64>) -> anyhow::
         ))
         .execute(&mut *db)
         .await?;
-    }
-    Ok(())
-}
-
-pub async fn migrate_page(
-    db: &mut AnyConnection,
-    items: Vec<(i64, Vec<u8>)>,
-    cold: bool,
-) -> anyhow::Result<()> {
-    if cold {
-        Frame {
-            items: items
-                .into_iter()
-                .map(|(seq, body)| Entry { seq, body })
-                .collect(),
-        }
-        .insert(db)
-        .await?;
-    } else {
-        insert_hot(db, items).await?;
     }
     Ok(())
 }
