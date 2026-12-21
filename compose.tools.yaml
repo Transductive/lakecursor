@@ -1,6 +1,6 @@
 # Contributor-only simulator, individual connector tests and SDK packaging.
 include:
-  - path: compose.build.yaml
+  - path: [compose.yaml, compose.build.yaml]
 
 services:
   demo:

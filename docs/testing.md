@@ -18,7 +18,7 @@ mise run stop
 
 ## Five readers on one Iceberg table
 
-The standalone demo still runs the published Lakewatch images. Run these commands in an empty directory with Docker Compose.
+In an empty directory, run these commands to pull the Lakecursor images from GHCR and start both pipelines.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
@@ -27,22 +27,22 @@ docker compose --profile smoke up
 
 Compose downloads the images automatically. You can also run `docker compose --profile smoke pull` first. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` dataset and choose **Go live**.
 
-| Container | Role |
+| Image | Role |
 | --- | --- |
-| `lakewatch` | Rust service and UI. Only receives metadata over the Compose network. |
-| `lakewatch-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
-| `lakewatch-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
-| RustFS | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
+| `ghcr.io/transductive/lakecursor` | Rust service and UI. Only receives metadata over the Compose network. |
+| `ghcr.io/transductive/lakecursor-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `ghcr.io/transductive/lakecursor-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
+| `rustfs/rustfs` | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 
 Both pipeline images include Java 17 and their own connector dependencies. Maven runs only during the build. The pipelines share temporary scratch space for the SQLite JDBC catalog, coordination files, checkpoints and output. The server has no warehouse mount or S3 credentials. The fixed test keys are only for this private, disposable store.
 
-Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. The server and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakewatch`.
+Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. The server and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakecursor`.
 
-From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakecursor running. The Docker-only source build is `docker compose -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
+From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakecursor running. The Docker-only source build is `docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.
-- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. Use `LAKECURSOR_MIXED_SNAPSHOTS` for source builds or `LAKEWATCH_MIXED_SNAPSHOTS` for the published demo. The setting accepts 7 to 40, default 10. The dashboard retains the last reports after the jobs stop.
+- The run checks at least three distinct simultaneous positions, checks the final head and checkpoint pointers, and verifies both Spark outputs contain every distinct row. Six files and twelve rows are added per snapshot. Set `LAKECURSOR_MIXED_SNAPSHOTS` to a value from 7 to 40. The default is 10. The dashboard retains the last reports after the jobs stop.
 
 Use `docker compose -f compose.tools.yaml run --rm spark-smoke` for the listener removal and maintenance tests. A second disposable Iceberg table gets a real [data file rewrite](https://iceberg.apache.org/docs/1.10.2/spark-procedures/), a [branch append](https://iceberg.apache.org/docs/1.10.2/spark-writes/), a tag and an expired root snapshot. The test explicitly submits the observed catalog facts and test reader positions. The production Spark listener follows one incremental main-branch query. It does not manage tables or poll for expiration. The server test in [lineage_stress.rs](../tests/lineage_stress.rs) covers 32 branches, 2,048 synthetic revisions, 512 rewrites, 512 expirations, duplicate retries and pointer rollbacks.
 

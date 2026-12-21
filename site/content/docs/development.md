@@ -1,8 +1,36 @@
 # Development
 
-Install [mise](https://mise.jdx.dev/), Docker Compose and a current stable Rust toolchain with a linker. On Windows, the default MSVC toolchain needs the Visual Studio C++ build tools and Windows SDK. The Docker builds provide Java 17 and Maven 3.9.
+## Run the published images
+
+With Docker Compose installed, run the following in an empty directory. The [standalone file](../../../compose.yaml) pins all three Lakecursor images to the same commit. Use `docker compose --profile smoke config --images` to see the exact tags.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
+docker compose --profile smoke pull
+docker compose --profile smoke up --no-build
+```
+
+| Service | Public image |
+| --- | --- |
+| `lakecursor` | `ghcr.io/transductive/lakecursor` |
+| `flink` | `ghcr.io/transductive/lakecursor-flink-1.20.6` |
+| `spark` | `ghcr.io/transductive/lakecursor-spark-3.5.7` |
+
+Open [Datasets](http://127.0.0.1:7878/?page=datasets) and choose the `smoke.mixed_*` table. Press Ctrl+C and run `docker compose --profile smoke down` before switching to a local build.
+
+## Build from source
+
+From the repository root, build and run the same five readers with Docker Compose. The [build override](../../../compose.build.yaml) selects the three local images tagged `:local`.
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build
+```
+
+If you use mise, `mise run smoke:mixed` builds the same images, checks both pipeline exit codes and leaves the dashboard running. Use `mise run stop` when you finish.
 
 ## Run project tasks
+
+Install [mise](https://mise.jdx.dev/), Docker Compose and a current stable Rust toolchain with a linker. On Windows, the default MSVC toolchain needs the Visual Studio C++ build tools and Windows SDK. The Docker builds provide Java 17 and Maven 3.9.
 
 Review `mise.toml` before trusting the checkout. Use the same commands on Windows, macOS and Linux.
 
@@ -65,7 +93,7 @@ When adding a new line, keep private field access and offset assumptions in the 
 
 Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes `latest` and `sha-<full commit SHA>` for each image on GHCR.
 
-For the first Lakecursor publication, switch the service name, environment variables and volume configuration to match the source build, then remove the legacy image name mapping in `xtask/src/release.rs`. Update all three package names and commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+Update all three commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Update the simulator tag in the README and getting-started guide to match. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
 
 ## Check the website
 

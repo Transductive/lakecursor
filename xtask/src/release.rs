@@ -124,9 +124,7 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
             .join("..")
             .as_path(),
     )? {
-        // The standalone file targets the last public images until the first Lakecursor publication.
-        let published = name.replacen("lakecursor", "lakewatch", 1);
-        let image = format!("image: ghcr.io/transductive/{published}:sha-");
+        let image = format!("image: ghcr.io/transductive/{name}:sha-");
         let sha = public
             .lines()
             .find_map(|line| line.trim().strip_prefix(&image))
@@ -143,6 +141,22 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
         ensure!(
             local.lines().any(|line| line.trim() == image),
             "Missing {image}"
+        );
+    }
+    let simulator = format!(
+        "ghcr.io/transductive/lakecursor:sha-{} --demo",
+        revision.context("Missing service revision")?
+    );
+    for (file, guide) in [
+        ("README.md", include_str!("../../README.md")),
+        (
+            "docs/getting-started.md",
+            include_str!("../../docs/getting-started.md"),
+        ),
+    ] {
+        ensure!(
+            guide.contains(&simulator),
+            "Update the simulator image in {file} to match compose.yaml"
         );
     }
     for line in public.lines().map(str::trim) {

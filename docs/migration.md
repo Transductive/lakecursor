@@ -6,7 +6,7 @@ Existing v1 readers can keep reporting while you upgrade the server. Keep their 
 
 1. Stop the old writer and back up the entire SQLite file or PostgreSQL database. In-memory history ends when the process stops.
 2. Rename the server environment prefix from `LAKEWATCH_` to `LAKECURSOR_`. Keep the values, including your database URL, retention settings, Basic Auth secrets and HTTP base path. The new binary rejects legacy settings in its environment. The OTLP exporter settings are unchanged.
-3. Use the `lakecursor` executable or run `mise run up` from a checkout. For Docker without mise, run `docker compose -f compose.build.yaml up -d --build lakecursor`. Before routing traffic, check the dataset list and confirm an unauthenticated request to the protected health endpoint returns 401.
+3. Replace the old [Compose file](../compose.yaml) with the Lakecursor version and run `docker compose up -d lakecursor`. For a source checkout, use `mise run up`. Before routing traffic, check the dataset list and confirm an unauthenticated request to the protected health endpoint returns 401.
 4. Update OpenTelemetry queries from `lakewatch.reader.*` to `lakecursor.reader.*` and the service name from `lakewatch` to `lakecursor`. Retain the old series in historical queries.
 
 For Compose SQLite, use `docker volume ls` to identify the existing volume. Set `LAKECURSOR_DATA_VOLUME` to its exact name and keep the original database filename. For example, if the old project name was `lakewatch` and the database file was `lakewatch.db`, use these settings. Opening in `rw` mode prevents SQLite from creating an empty file if the mount is wrong.
@@ -34,4 +34,4 @@ The [v1 protocol](protocol.md) keeps the same event fields, HTTP routes and gRPC
 
 ## Published images
 
-The standalone [Compose download](../compose.yaml) runs the last public Lakewatch images with their original `LAKEWATCH_*` settings and service name. Use it in a separate directory for the no-build demo. Use the [source build](../compose.build.yaml) and [Lakecursor settings](../.env.example) for the new deployment.
+The [standalone Compose file](../compose.yaml) pins the server and both pipelines to the same Lakecursor commit. Use the [Lakecursor settings](../.env.example) for all three. To try the [five-reader demo](testing.md), run `docker compose --profile smoke up` in a fresh directory with only the new Compose file.

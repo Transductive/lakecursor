@@ -2,7 +2,7 @@
 
 ## Run with Docker Compose
 
-The standalone demo uses the published Lakewatch images and `LAKEWATCH_*` settings. Build from a checkout below to run Lakecursor. In an empty directory, download [compose.yaml](../compose.yaml) and start the smoke profile.
+In an empty directory, download [compose.yaml](../compose.yaml) and start the smoke profile.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
@@ -11,10 +11,10 @@ docker compose --profile smoke up
 
 Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select `smoke.mixed_*` and choose **Go live**. The two pipelines finish automatically. The server keeps their positions in memory while it runs. Press Ctrl+C, then run `docker compose --profile smoke down` to remove the containers.
 
-For an empty service, run `docker compose up -d lakewatch`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
+For an empty service, run `docker compose up -d lakecursor`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:sha-5dc0d622d444cabbad147da939872dd988157c7e --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:sha-820c6fc51d85ae96df7fd255f47540646decea19 --demo
 ```
 
 ## Build from a checkout

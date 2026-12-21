@@ -39,7 +39,7 @@ positions has been evicted, Lakecursor keeps the pointer and marks the distance 
 
 ### Five readers on one Iceberg table
 
-The no-build demo uses the last published **Lakewatch** images and their original settings. For Lakecursor, [build from source](#build-from-source). In an empty directory with Docker Compose, run
+In an empty directory with Docker Compose, run
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
@@ -51,14 +51,14 @@ Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke
 Three Flink jobs and two Spark queries read Iceberg from RustFS. Watch one Flink job restore an earlier savepoint and catch up.
 
 The jobs exit after both engines verify the result. The dashboard stays open until you press Ctrl+C.
-Run `docker compose --profile smoke down` to remove the stack. For the service alone, run `docker compose up -d lakewatch`.
+Run `docker compose --profile smoke down` to remove the stack. For the service alone, run `docker compose up -d lakecursor`.
 
 ### Quick simulator
 
-To explore the last published UI with synthetic reports and a single container, run
+To explore Lakecursor with synthetic reports in a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakewatch:sha-5dc0d622d444cabbad147da939872dd988157c7e --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:sha-820c6fc51d85ae96df7fd255f47540646decea19 --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
