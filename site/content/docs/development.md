@@ -65,7 +65,7 @@ When adding a new line, keep private field access and offset assumptions in the 
 
 Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes `latest` and `sha-<full commit SHA>` for each image on GHCR.
 
-For the first Lakecursor publication, switch the service name, environment variables and volume configuration to match the source build, then remove the legacy image name mapping in `xtask/src/release.rs`. Update all three package names and commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+Update all three commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Update the simulator tag in the README and getting-started guide to match. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
 
 ## Check the website
 

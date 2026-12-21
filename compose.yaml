@@ -1,59 +1,62 @@
-# Pinned Lakewatch distribution. Use its LAKEWATCH_* settings in a separate directory.
-# For Lakecursor use mise run up or docker compose -f compose.build.yaml up --build.
-# Standalone distribution. Use "docker compose --profile smoke up" for live readers.
+# Standalone Lakecursor distribution. Run docker compose --profile smoke up for live readers.
 x-pipeline: &pipeline
   profiles: [smoke]
   depends_on:
-    lakewatch: {condition: service_started}
+    lakecursor: {condition: service_started}
     rustfs: {condition: service_healthy}
   networks: [default, warehouse]
   volumes:
     - scratch:/shared
   environment:
-    LAKEWATCH_BASIC_USER:
-    LAKEWATCH_BASIC_PASSWORD:
-    LAKEWATCH_BASIC_PASSWORD_FILE:
-    LAKEWATCH_PROXY_URL:
-    LAKEWATCH_URL: ${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}
-    LAKEWATCH_MAX_REPORT_BYTES:
-    LAKEWATCH_REPORT_ENDPOINT: ${LAKEWATCH_REPORT_ENDPOINT:-${LAKEWATCH_URL:-http://lakewatch:7878${LAKEWATCH_BASE_PATH:-/}}}
-    LAKEWATCH_MIXED_SNAPSHOTS: ${LAKEWATCH_MIXED_SNAPSHOTS:-10}
+    LAKECURSOR_BASIC_USER:
+    LAKECURSOR_BASIC_PASSWORD:
+    LAKECURSOR_BASIC_PASSWORD_FILE:
+    LAKECURSOR_PROXY_URL:
+    LAKECURSOR_URL: ${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}
+    LAKECURSOR_MAX_REPORT_BYTES:
+    LAKECURSOR_REPORT_ENDPOINT: ${LAKECURSOR_REPORT_ENDPOINT:-${LAKECURSOR_URL:-http://lakecursor:7878${LAKECURSOR_BASE_PATH:-/}}}
+    LAKECURSOR_MIXED_SNAPSHOTS: ${LAKECURSOR_MIXED_SNAPSHOTS:-10}
     SPARK_LOCAL_IP: 127.0.0.1
     AWS_REGION: us-east-1
     AWS_EC2_METADATA_DISABLED: "true"
-    AWS_ACCESS_KEY_ID: &local_key lakewatch-smoke
+    AWS_ACCESS_KEY_ID: &local_key lakecursor-smoke
     AWS_SECRET_ACCESS_KEY: &local_secret local-disposable-warehouse
 
 services:
-  lakewatch:
-    image: ghcr.io/transductive/lakewatch:sha-5dc0d622d444cabbad147da939872dd988157c7e
+  lakecursor:
+    image: ghcr.io/transductive/lakecursor:sha-820c6fc51d85ae96df7fd255f47540646decea19
     ports:
-      - "127.0.0.1:${LAKEWATCH_HTTP_PORT:-7878}:7878"
-      - "127.0.0.1:${LAKEWATCH_GRPC_PORT:-50051}:50051"
+      - "127.0.0.1:${LAKECURSOR_HTTP_PORT:-7878}:7878"
+      - "127.0.0.1:${LAKECURSOR_GRPC_PORT:-50051}:50051"
     volumes:
-      - lakewatch-data:/data
+      - lakecursor-data:/data
     environment:
-      - LAKEWATCH_BASE_PATH
+      # Forward legacy deployment settings so the server can reject an incomplete upgrade.
       - LAKEWATCH_BASIC_USER
       - LAKEWATCH_BASIC_PASSWORD
       - LAKEWATCH_BASIC_PASSWORD_FILE
+      - LAKEWATCH_DATABASE_URL
+      - LAKECURSOR_BASE_PATH
+      - LAKECURSOR_BASIC_USER
+      - LAKECURSOR_BASIC_PASSWORD
+      - LAKECURSOR_BASIC_PASSWORD_FILE
       - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
       - OTEL_METRIC_EXPORT_INTERVAL
-      - LAKEWATCH_OTEL_CHECKPOINT_LAG
-      - LAKEWATCH_RETENTION_DAYS
-      - LAKEWATCH_RETENTION_RULES
-      - LAKEWATCH_EVICTION_POLICY
-      - LAKEWATCH_STORAGE_BUDGET_MB
-      - LAKEWATCH_MAX_REPORT_BYTES
-      - LAKEWATCH_DATABASE_URL=${LAKEWATCH_DATABASE_URL:-memory}
+      - LAKECURSOR_OTEL_CHECKPOINT_LAG
+      - LAKECURSOR_RETENTION_DAYS
+      - LAKECURSOR_RETENTION_RULES
+      - LAKECURSOR_EVICTION_POLICY
+      - LAKECURSOR_STORAGE_BUDGET_MB
+      - LAKECURSOR_MAX_REPORT_BYTES
+      - LAKECURSOR_DATABASE_URL=${LAKECURSOR_DATABASE_URL:-memory}
 
   flink:
     <<: *pipeline
-    image: ghcr.io/transductive/lakewatch-flink-1.20.6:sha-5dc0d622d444cabbad147da939872dd988157c7e
+    image: ghcr.io/transductive/lakecursor-flink-1.20.6:sha-820c6fc51d85ae96df7fd255f47540646decea19
 
   spark:
     <<: *pipeline
-    image: ghcr.io/transductive/lakewatch-spark-3.5.7:sha-5dc0d622d444cabbad147da939872dd988157c7e
+    image: ghcr.io/transductive/lakecursor-spark-3.5.7:sha-820c6fc51d85ae96df7fd255f47540646decea19
 
   rustfs:
     profiles: [smoke]
@@ -77,7 +80,8 @@ networks:
     internal: true
 
 volumes:
-  lakewatch-data:
+  lakecursor-data:
+    name: ${LAKECURSOR_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_lakecursor-data}
   # Only the readers share the JDBC pointer, job signals, checkpoints and output.
   # The tmpfs disappears when the last job exits, including on interrupted runs.
   scratch:
