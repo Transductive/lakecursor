@@ -49,6 +49,13 @@ pub(crate) fn reader(slug: &str) -> Option<Reader> {
     READERS.into_iter().find(|r| r.slug == slug)
 }
 
+pub(crate) fn ci_matrix() -> Result<()> {
+    let mut engines = READERS.iter().map(|reader| reader.slug).collect::<Vec<_>>();
+    engines.push("mixed");
+    println!("{}", serde_json::to_string(&engines)?);
+    Ok(())
+}
+
 fn maven(module: &str, cache: Option<&Path>) -> Command {
     let mut cmd = Command::new("mvn");
     cmd.args(["-B", "-ntp", "-f", &format!("{module}/pom.xml")]);

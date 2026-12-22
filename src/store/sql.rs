@@ -95,6 +95,79 @@ impl Sql {
         ))
     }
 }
+/// Encoded report headers and body are always inserted inside the caller's
+/// transaction. PostgreSQL can return allocation in the same statement; SQLite
+/// measures its page count after both writes.
+struct ReportInsert<'a> {
+    sequence: i64,
+    received: i64,
+    dataset_id: i32,
+    event_id: &'a str,
+    body: &'a [u8],
+}
+
+enum Insertion {
+    Duplicate,
+    Written { allocation: Option<i64> },
+}
+
+impl ReportInsert<'_> {
+    async fn write(&self, db: &mut AnyConnection, sqlite: bool) -> anyhow::Result<Insertion> {
+        let Self {
+            sequence,
+            received,
+            dataset_id,
+            event_id,
+            body,
+        } = *self;
+        if sqlite {
+            let added = sqlx::query(
+                "INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
+                 VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
+            )
+            .bind(sequence)
+            .bind(received)
+            .bind(dataset_id)
+            .bind(body.len() as i32)
+            .bind(event_id)
+            .execute(&mut *db)
+            .await?;
+            if added.rows_affected() == 0 {
+                return Ok(Insertion::Duplicate);
+            }
+            sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES($1,$2)")
+                .bind(sequence)
+                .bind(body)
+                .execute(db)
+                .await?;
+            Ok(Insertion::Written { allocation: None })
+        } else {
+            let allocation = sqlx::query_scalar::<_, i64>(&format!(
+                "WITH added AS (
+                   INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
+                   VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING RETURNING seq)
+                 INSERT INTO lakecursor_hot(seq,payload)
+                 SELECT seq,$6 FROM added RETURNING {}",
+                disk::PG_SIZE
+            ))
+            .bind(sequence)
+            .bind(received)
+            .bind(dataset_id)
+            .bind(body.len() as i32)
+            .bind(event_id)
+            .bind(body)
+            .fetch_optional(db)
+            .await?;
+            Ok(match allocation {
+                Some(bytes) => Insertion::Written {
+                    allocation: Some(bytes),
+                },
+                None => Insertion::Duplicate,
+            })
+        }
+    }
+}
+
 #[tonic::async_trait]
 impl Backend for Sql {
     async fn viewed(
@@ -212,23 +285,16 @@ impl Backend for Sql {
                 Some(id) => id,
                 None => disk::dataset_id(&mut tx, &event.dataset).await?,
             };
-            let added = sqlx::query(
-                "INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
-                 VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
-            )
-            .bind(seq)
-            .bind(now)
-            .bind(id)
-            .bind(body.len() as i32)
-            .bind(&event_id)
-            .execute(&mut *tx)
+            let insertion = ReportInsert {
+                sequence: seq,
+                received: now,
+                dataset_id: id,
+                event_id: &event_id,
+                body: &body,
+            }
+            .write(&mut tx, cap.sqlite)
             .await?;
-            if added.rows_affected() == 1 {
-                sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES($1,$2)")
-                    .bind(seq)
-                    .bind(body)
-                    .execute(&mut *tx)
-                    .await?;
+            if let Insertion::Written { allocation } = insertion {
                 if seal {
                     archive::seal(
                         &mut tx,
@@ -236,7 +302,10 @@ impl Backend for Sql {
                     )
                     .await?;
                 }
-                let mut bytes = disk::allocation(&mut tx, cap.sqlite).await?;
+                let mut bytes = match (seal, allocation) {
+                    (false, Some(bytes)) => bytes,
+                    _ => disk::allocation(&mut tx, cap.sqlite).await?,
+                };
                 let mut rolled = None;
                 if bytes > cap.limit {
                     let mut next = view.read().await.clone();

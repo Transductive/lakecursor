@@ -17,6 +17,16 @@ runs:
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
-        java-version: '17'
+        java-version: '17.0.21'
         cache: maven
         cache-dependency-path: '**/pom.xml'
+    - if: inputs.java == 'true'
+      name: Select pinned Maven
+      shell: bash
+      run: |
+        mise install maven@3.9.16
+        echo "$(mise where maven@3.9.16)/bin" >> "$GITHUB_PATH"
+    - if: inputs.java == 'true'
+      name: Verify Java build tools
+      shell: bash
+      run: mvn --version

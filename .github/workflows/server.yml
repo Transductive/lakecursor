@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   rust:
+    outputs:
+      engines: ${{ steps.readers.outputs.engines }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
@@ -39,6 +41,9 @@ jobs:
             ~/.cargo/registry
             target/debug
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - id: readers
+        name: Resolve supported reader matrix
+        run: echo "engines=$(cargo xtask ci:matrix)" >> "$GITHUB_OUTPUT"
       - run: mise run ci:rust
         env:
           LAKECURSOR_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -56,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [flink, spark, mixed, hudi-spark, hudi-flink]
+        engine: ${{ fromJSON(needs.rust.outputs.engines) }}
     env:
       LAKECURSOR_SMOKE_ENGINE: ${{ matrix.engine }}
     steps:

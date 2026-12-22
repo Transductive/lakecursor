@@ -118,6 +118,7 @@ fn main() -> Result<()> {
         "service-test" => smoke::service_test(),
         "server-notices" => notices::server(),
         "ci:rust" => smoke::ci_rust(),
+        "ci:matrix" => java::ci_matrix(),
         "ci:smoke" => java::ci(),
         "example" | "example:catchup" => smoke::example(task == "example:catchup"),
         "bench" | "bench-client" => smoke::bench(&extra, task == "bench-client"),
