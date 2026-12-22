@@ -6,19 +6,18 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.UUID;
 
 /** Ordered delivery from the driver's reporting thread. */
 final class HudiSparkReports {
     static final ObjectMapper JSON = new ObjectMapper();
     private final LakecursorHudiSpark.Config config;
-    private final long started;
+    private final ReaderReport.Identity identity;
     private final ReportTransport transport;
 
     HudiSparkReports(LakecursorHudiSpark.Config config, long started, ReportTransport transport) {
         this.transport = transport;
         this.config = config;
-        this.started = started;
+        this.identity = new ReaderReport.Identity(config.dataset(), config.queryName(), "main", null, "Spark", "Hudi", started);
     }
 
     private final LinkedHashSet<String> seen = new LinkedHashSet<>();
@@ -41,8 +40,8 @@ final class HudiSparkReports {
         }
         if (through.equals(processed)) return true;
         metrics.put("revision", through);
-        send("consumer.processed", time, Map.of("revision", through, "spark_batch", metrics));
-        if (config.reportCheckpoints()) send("consumer.checkpoint", time, Map.of("revision", through));
+        send(ReaderReport.Kind.PROCESSED, time, Map.of("revision", through, "spark_batch", metrics));
+        if (config.reportCheckpoints()) send(ReaderReport.Kind.CHECKPOINT, time, Map.of("revision", through));
         processed = through;
         return true;
     }
@@ -54,24 +53,13 @@ final class HudiSparkReports {
         String parent = timeline.revisions().lower(revision);
         if (parent != null) fields.put("parent", parent);
         fields.put("observed_head", newest);
-        send("revision.observed", time, fields);
+        send(ReaderReport.Kind.OBSERVED, time, fields);
         if (newest) head = revision;
         seen.add(revision);
         if (seen.size() > 100) seen.remove(seen.iterator().next());
     }
 
-    private void send(String type, long time, Map<String, Object> fields) throws IOException {
-        var msg = new LinkedHashMap<String, Object>();
-        msg.put("event_id", UUID.randomUUID().toString());
-        msg.put("type", type);
-        msg.put("timestamp_ms", time);
-        msg.put("run_started_ms", started);
-        msg.put("dataset", config.dataset());
-        msg.put("consumer", config.queryName());
-        msg.put("reference", "main");
-        msg.put("format", "Hudi");
-        msg.put("engine", "Spark");
-        msg.putAll(fields);
-        transport.send(msg);
+    private void send(ReaderReport.Kind kind, long time, Map<String, Object> fields) throws IOException {
+        transport.send(identity.event(kind, time).putAll(fields).build());
     }
 }

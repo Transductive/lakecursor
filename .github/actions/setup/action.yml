@@ -1,0 +1,39 @@
+name: Lakecursor build tools
+description: Install pinned mise tools and restore the Java dependency cache when requested
+inputs:
+  java:
+    description: Install Java and enable the Maven cache
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      with:
+        version: 2026.11.6
+    - name: Install pinned Rust toolchain
+      shell: bash
+      run: rustup show active-toolchain
+    - if: inputs.java == 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17.0.21'
+        cache: maven
+        cache-dependency-path: |
+          **/pom.xml
+          .github/actions/setup/action.yml
+    - if: inputs.java == 'true'
+      name: Select pinned Maven
+      shell: bash
+      run: |
+        mise install maven@3.9.16
+        maven=$(find "$(mise where maven@3.9.16)" -type f -path '*/bin/mvn' -print -quit)
+        test -x "$maven"
+        echo "LAKECURSOR_MAVEN=$maven" >> "$GITHUB_ENV"
+        dirname "$maven" >> "$GITHUB_PATH"
+    - if: inputs.java == 'true'
+      name: Verify Java build tools
+      shell: bash
+      run: |
+        "$LAKECURSOR_MAVEN" --version
+        "$LAKECURSOR_MAVEN" --version | grep -F "Apache Maven 3.9.16"

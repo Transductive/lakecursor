@@ -95,10 +95,12 @@ fn main() -> Result<()> {
     }
     match task.as_str() {
         "release:check" => release::version().map(|_| ()),
-        "release:bundle" => release::bundle(),
+        "release:bundle" => release::bundle(false),
+        "release:bundle-published" => release::bundle(true),
         "release:publish" => release::publish(),
         "images:stage" => release::images(false),
         "images:publish" => release::images(true),
+        "images:promote" => release::promote(),
         "sdk" => {
             let version = release::version()?;
             fs::create_dir_all("dist")?;
@@ -106,13 +108,17 @@ fn main() -> Result<()> {
             release::sdk(&version).map(|_| ())
         }
         "sdk:verify" => release::sdk(&release::version()?).map(|_| ()),
-        "sdk-jars" => java::package(),
-        "smoke:mixed" => smoke::mixed(),
+        "sdk-jars" => java::package(false),
+        "sdk-native" => java::package(true),
+        "smoke:mixed" => smoke::mixed(false),
+        "smoke:published" => smoke::mixed(true),
         "site:build" | "site:serve" => site::build(task == "site:serve"),
+        "site:release" => site::from_release(),
         "test:postgres" => smoke::postgres(),
         "service-test" => smoke::service_test(),
         "server-notices" => notices::server(),
         "ci:rust" => smoke::ci_rust(),
+        "ci:matrix" => java::ci_matrix(),
         "ci:smoke" => java::ci(),
         "example" | "example:catchup" => smoke::example(task == "example:catchup"),
         "bench" | "bench-client" => smoke::bench(&extra, task == "bench-client"),

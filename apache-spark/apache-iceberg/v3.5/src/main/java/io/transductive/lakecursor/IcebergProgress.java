@@ -77,14 +77,14 @@ final class IcebergProgress {
         Snapshot through = finished ? snapshot : crossedAppend(start, snapshot);
         if (through != null && !Long.toString(through.snapshotId()).equals(processed)) {
             String revision = Long.toString(through.snapshotId());
-            reports.send("consumer.processed", time, finished
+            reports.send(ReaderReport.Kind.PROCESSED, time, finished
                     ? Map.of("revision", revision, "spark_batch", batch)
                     : Map.of("revision", revision));
-            if (checkpoints) reports.send("consumer.checkpoint", time, Map.of("revision", revision));
+            if (checkpoints) reports.send(ReaderReport.Kind.CHECKPOINT, time, Map.of("revision", revision));
             processed = revision;
         }
         if (!finished) {
-            reports.send("consumer.progress", time, Map.of(
+            reports.send(ReaderReport.Kind.PROGRESS, time, Map.of(
                     "current", Long.toString(end.snapshot()), "spark_batch", batch));
         }
         lastEnd = end;
@@ -129,7 +129,7 @@ final class IcebergProgress {
         count(fields, "files", summary.get("added-data-files"));
         count(fields, "records", summary.get("added-records"));
         count(fields, "bytes", summary.get("added-files-size"));
-        reports.send("revision.observed", time, fields);
+        reports.send(ReaderReport.Kind.OBSERVED, time, fields);
         observed.add(snapshot.snapshotId());
         if (observed.size() > HISTORY) observed.remove(observed.iterator().next());
     }

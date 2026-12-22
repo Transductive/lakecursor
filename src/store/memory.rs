@@ -1,11 +1,11 @@
 //! Volatile report storage. Only the last batch is mutable. SQL snapshots
 //! share the sealed Arrow buffers and copy at most one small write buffer.
-use super::{Backend, Error, History, Pending, Usage};
+use super::{AppendOutcome, Backend, Error, History, Usage, UsageQuery};
 use crate::{
     disk,
-    model::Model,
-    protocol::{Event, Receipt},
-    retention::{DAY, Evicted, Filter, Plan, Policy},
+    model::{Model, ReaderAddress},
+    protocol::Event,
+    retention::{Evicted, Filter, Plan, Policy},
 };
 use anyhow::Context;
 use chrono::Utc;
@@ -129,6 +129,7 @@ pub(super) struct Memory {
     retries: HashMap<String, i64>,
     seq: i64,
     last_received: i64,
+    protected_bytes: usize,
 }
 impl Memory {
     fn allocated(&self) -> i64 {
@@ -172,8 +173,7 @@ impl Memory {
 
     fn scan(&self, policy: &Policy, now: i64, filter: Option<&Filter>) -> anyhow::Result<Plan> {
         let mut plan = Plan::default();
-        let cutoff = now
-            - DAY * i64::from(filter.map_or_else(|| policy.minimum_days(), |f| f.older_than_days));
+        let cutoff = policy.cutoff(now, filter);
         for row in self
             .snapshot()?
             .iter()
@@ -181,14 +181,7 @@ impl Memory {
             .take_while(|r| r.received < cutoff)
         {
             let event = row.decode()?;
-            let eligible = match filter {
-                Some(f) => f.matches(&event),
-                None => {
-                    row.received
-                        < now - DAY * i64::from(policy.days_for(row.dataset, &event.consumer))
-                }
-            };
-            if eligible {
+            if policy.eligible(&event, row.received, now, filter) {
                 plan.ids.push(row.seq);
                 plan.bytes += row.byte_len();
             }
@@ -298,15 +291,11 @@ impl Backend for Memory {
         view: &RwLock<Model>,
         mut event: Event,
         policy: &Policy,
-        pending: &mut Pending,
-    ) -> anyhow::Result<Result<Receipt, Error>> {
+    ) -> anyhow::Result<Result<AppendOutcome, Error>> {
         let event_id = event.event_id.clone();
         if let Some(&seq) = self.retries.get(&event_id) {
             return Ok(if self.original(seq)? == event {
-                Ok(Receipt {
-                    event_id,
-                    duplicate: true,
-                })
+                Ok(AppendOutcome::duplicate(event_id))
             } else {
                 Err(Error::Conflict(
                     "event_id already used for different content",
@@ -319,8 +308,26 @@ impl Backend for Memory {
         }
         // Keep receipt order monotone across small wall-clock adjustments.
         let now = Utc::now().timestamp_millis().max(self.last_received);
+        let seq = self.seq + 1;
+        let address = ReaderAddress::from(&event);
+        let previous = model.protected_bytes_for(&address);
+        // Small reports normally change one reader. Near the protected-state
+        // budget, validate the actual candidate before modifying either store.
+        let growth_bound = 8192usize.saturating_add(event.encoded_len().saturating_mul(8));
+        let candidate =
+            if self.protected_bytes.saturating_add(growth_bound) > policy.limit() as usize {
+                let mut next = model.clone();
+                next.apply_at(event.clone(), now, seq);
+                let retained = self.protected_bytes - previous + next.protected_bytes_for(&address);
+                if retained > policy.limit() as usize {
+                    return Ok(Err(Error::Full));
+                }
+                Some(next)
+            } else {
+                None
+            };
         self.last_received = now;
-        self.seq += 1;
+        self.seq = seq;
         self.tail.seq.append_value(self.seq);
         self.tail.received.append_value(now);
         self.tail.ids.append_value(&event_id);
@@ -330,15 +337,19 @@ impl Backend for Memory {
         if self.tail.seq.len() >= BATCH_ROWS || self.tail.bytes() >= BATCH_BYTES {
             self.seal()?;
         }
-        model.apply_at(event, now, self.seq);
-        if self.allocated() > policy.limit() {
-            *pending = None;
+        if let Some(next) = candidate {
+            *model = next;
+        } else {
+            model.apply_at(event, now, self.seq);
+        }
+        self.protected_bytes =
+            self.protected_bytes - previous + model.protected_bytes_for(&address);
+        debug_assert!(self.protected_bytes <= policy.limit() as usize);
+        let history_reconciled = self.allocated() > policy.limit();
+        if history_reconciled {
             self.evict(&mut model, policy, now)?;
         }
-        Ok(Ok(Receipt {
-            event_id,
-            duplicate: false,
-        }))
+        Ok(Ok(AppendOutcome::written(event_id, history_reconciled)))
     }
 
     async fn history_page(&mut self, oldest: bool, start: Option<i64>) -> anyhow::Result<History> {
@@ -369,23 +380,26 @@ impl Backend for Memory {
         Ok(page)
     }
 
-    async fn usage(&mut self) -> anyhow::Result<Usage> {
+    async fn prepare_usage(&mut self) -> anyhow::Result<UsageQuery> {
         let batches = self.snapshot()?;
         let mut usage = Usage {
             engine: "DataFusion",
             allocated: self.allocated(),
+            protected_state_bytes: Some(self.protected_bytes),
             arrow_batches: batches.len(),
             ..Default::default()
         };
         if batches.is_empty() {
-            return Ok(usage);
+            return Ok(UsageQuery::Ready(usage));
         }
-        // Scope the catalog to this snapshot: a session must never pin an
-        // evicted batch. Only fixed internal SQL is accepted.
-        let ctx = SessionContext::new_with_config(SessionConfig::new().with_target_partitions(1));
-        let table = MemTable::try_new(batches[0].schema(), vec![batches])?;
-        ctx.register_table("reports", Arc::new(table))?;
-        let result = ctx
+        Ok(UsageQuery::Snapshot(Box::pin(async move {
+            // Scope the catalog to this snapshot: a session must never pin an
+            // evicted batch. Only fixed internal SQL is accepted.
+            let ctx =
+                SessionContext::new_with_config(SessionConfig::new().with_target_partitions(1));
+            let table = MemTable::try_new(batches[0].schema(), vec![batches])?;
+            ctx.register_table("reports", Arc::new(table))?;
+            let result = ctx
             .sql(
                 "SELECT dataset, count(*), sum(octet_length(event_id)+28+octet_length(dataset)+octet_length(payload)),
           sum(octet_length(payload)), min(received), max(received) FROM reports GROUP BY dataset",
@@ -393,15 +407,16 @@ impl Backend for Memory {
             .await?
             .collect()
             .await?;
-        for batch in result {
-            let names = batch.column(0).as_string::<i32>();
-            for i in 0..batch.num_rows() {
-                let n = |col| batch.column(col).as_primitive::<Int64Type>().value(i);
-                usage.add(names.value(i).into(), n(1), n(2), n(3), n(4), n(5));
+            for batch in result {
+                let names = batch.column(0).as_string::<i32>();
+                for i in 0..batch.num_rows() {
+                    let n = |col| batch.column(col).as_primitive::<Int64Type>().value(i);
+                    usage.add(names.value(i).into(), n(1), n(2), n(3), n(4), n(5));
+                }
             }
-        }
-        usage.stored = usage.body;
-        Ok(usage)
+            usage.stored = usage.body;
+            Ok(usage)
+        })))
     }
 
     async fn sweep(
@@ -437,12 +452,12 @@ impl Backend for Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retention::DAY;
     #[tokio::test]
     async fn expiry_respects_consumer_rules_and_keeps_positions() {
         let policy = Policy::new(7, r#"{"orders":{"days":4,"consumers":{"audit":10}}}"#).unwrap();
         let mut memory = Memory::default();
         let view = RwLock::new(Model::default());
-        let mut pending = None;
         for reader in ["fast", "audit"] {
             let e = Event {
                 event_id: reader.into(),
@@ -453,15 +468,17 @@ mod tests {
                 reference: "main".into(),
                 ..Default::default()
             };
-            memory
-                .append(&view, e, &policy, &mut pending)
-                .await
-                .unwrap()
-                .unwrap();
+            memory.append(&view, e, &policy).await.unwrap().unwrap();
         }
         let now = memory.last_received;
         memory.sweep(&view, &policy, now + 8 * DAY).await.unwrap();
-        let stats = memory.usage().await.unwrap();
+        let stats = memory
+            .prepare_usage()
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
         assert_eq!(stats.count, 1);
         assert_eq!(stats.allocated, stats.raw + 12);
         assert_eq!(view.read().await.recent[0].consumer, "audit");

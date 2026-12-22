@@ -9,10 +9,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 
 /** A single ordered reporting queue per registration. Each query run owns its offsets. */
@@ -31,7 +27,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
     private final String sourcePrefix;
     private final ReportTransport transport;
     private final BiFunction<Long, ReportTransport, BatchAdapter> factory;
-    private final ThreadPoolExecutor worker;
+    private final OrderedReporter worker;
     private volatile Run run;
 
     SparkObserver(String queryName, boolean singleRun, String sourcePrefix,
@@ -41,13 +37,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
         this.sourcePrefix = sourcePrefix;
         this.transport = transport;
         this.factory = factory;
-        worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
-            var t = new Thread(task, "lakecursor-spark");
-            t.setDaemon(true);
-            return t;
-        }) {
-            @Override protected void terminated() { transport.close(); }
-        };
+        worker = new OrderedReporter("lakecursor-spark", transport);
     }
 
     final void register(SparkSession spark) {
@@ -89,9 +79,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
             if (progress.batchDuration() >= 0) metrics.put("duration_ms", progress.batchDuration());
             addRate(metrics, "input_rows_per_second", source.inputRowsPerSecond());
             addRate(metrics, "processed_rows_per_second", source.processedRowsPerSecond());
-            worker.execute(() -> current.report(batch, start, end, time, metrics));
-        } catch (RejectedExecutionException dropped) {
-            if (!worker.isShutdown()) LOG.warn("Lakecursor queue full, skipped Spark batch");
+            worker.submit(() -> current.report(batch, start, end, time, metrics));
         } catch (RuntimeException | LinkageError failure) {
             LOG.warn("Lakecursor skipped Spark progress ({})", failure.getClass().getSimpleName());
         }
@@ -146,11 +134,6 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
     /** Detaches the listener and allows pending reports up to three seconds to drain. */
     @Override public void close() {
         detach();
-        try {
-            if (!worker.awaitTermination(3, TimeUnit.SECONDS)) worker.shutdownNow();
-        } catch (InterruptedException interrupted) {
-            worker.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
+        worker.close();
     }
 }

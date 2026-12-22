@@ -58,7 +58,7 @@ Run `docker compose --profile smoke down` to remove the stack. For the service a
 To explore Lakecursor with synthetic reports in a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:sha-13094088c1f34ecc1b3a1801aae16ae56bb3b7d7 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.2 --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
@@ -204,8 +204,7 @@ cargo test --locked -- --include-ignored
 ```
 
 The [Actions workflows](.github/workflows) verify the server, all four connectors
-and the static documentation. The main branch publishes the field guide to GitHub Pages.
-Version tags publish the server image, SDK, field guide and checksums as GitHub Releases.
+and the static documentation. Version tags publish the tested multi-platform images, SDK, field guide and checksums as GitHub Releases, then deploy the guide to GitHub Pages.
 
 ## Project information
 

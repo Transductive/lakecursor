@@ -4,11 +4,11 @@
   <parent>
     <groupId>io.transductive</groupId>
     <artifactId>lakecursor-java</artifactId>
-    <version>0.0.1</version>
+    <version>0.0.2</version>
     <relativePath>../../../java/pom.xml</relativePath>
   </parent>
   <artifactId>lakecursor-spark-hudi-3.5_2.12</artifactId>
-  <version>0.0.1</version>
+  <version>0.0.2</version>
   <properties>
     <spark.version>3.5.7</spark.version>
     <hudi.version>1.2.1</hudi.version>
@@ -36,7 +36,6 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
-      <version>5.12.2</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -61,40 +60,14 @@
       </plugin>
       <plugin>
         <artifactId>maven-javadoc-plugin</artifactId>
-        <version>3.12.0</version>
         <configuration>
           <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../common/src/main/java${path.separator}${project.basedir}/../../../java/core/src/main/java${path.separator}${project.basedir}/../../../java/hudi/src/main/java${path.separator}${project.basedir}/../../common/src/main/java</sourcepath>
-          <subpackages>io.transductive.lakecursor</subpackages>
-          <doclint>all</doclint>
-          <failOnWarnings>true</failOnWarnings>
-          <notimestamp>true</notimestamp>
-          <nohelp>true</nohelp>
-          <detectJavaApiLink>false</detectJavaApiLink>
           <windowtitle>Lakecursor · Hudi Spark API</windowtitle>
         </configuration>
-        <executions>
-          <execution>
-            <id>api-reference</id>
-            <goals><goal>jar</goal></goals>
-          </execution>
-        </executions>
       </plugin>
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.5.3</version>
-        <configuration><argLine>${jvm.args}</argLine></configuration>
       </plugin>
     </plugins>
   </build>
-  <profiles>
-    <profile>
-      <id>smoke</id>
-      <build><plugins><plugin>
-        <artifactId>maven-failsafe-plugin</artifactId>
-        <version>3.5.3</version>
-        <configuration><argLine>${jvm.args}</argLine></configuration>
-        <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
-      </plugin></plugins></build>
-    </profile>
-  </profiles>
 </project>

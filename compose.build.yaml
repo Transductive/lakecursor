@@ -6,8 +6,8 @@ services:
     build:
       context: .
       labels: &image_labels
-        org.opencontainers.image.revision: ${GITHUB_SHA:-local}
-        org.opencontainers.image.version: ${GITHUB_SHA:-local}
+        org.opencontainers.image.revision: ${LAKECURSOR_BUILD_REVISION:-local}
+        org.opencontainers.image.version: ${LAKECURSOR_BUILD_REVISION:-local}
 
   flink:
     image: lakecursor-flink-1.20.6:local

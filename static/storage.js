@@ -67,7 +67,8 @@ async function load() {
   const memory = data.engine === "DataFusion";
   $("db-engine").textContent = memory ? "Arrow · DataFusion" : data.engine;
   $("reuse-note").hidden = memory;
-  $("saved-label").textContent = memory ? "Arrow batches" : "Saved state";
+  const protectedState = memory && data.protected_state_bytes != null;
+  $("saved-label").textContent = protectedState ? "Protected state" : memory ? "Arrow batches" : "Saved state";
   $("allocated").textContent = bytes(data.allocated_bytes);
   $("budget").textContent = "of " + bytes(data.cap_bytes) + " cap";
   $("percentage").textContent = (ratio * 100).toFixed(1) + "%";
@@ -78,12 +79,13 @@ async function load() {
   if (memory) {
     $("report-size").textContent = "Report data";
     $("report-size").title = "Arrow rows excluding shared batch offsets";
-    $("saved").textContent = count(data.arrow_batches);
+    $("saved").textContent = protectedState ? bytes(data.protected_state_bytes) : count(data.arrow_batches);
     $("compression-summary").textContent = demo
       ? "In-memory demo · resets on restart"
       : "In memory · reports and positions reset on restart";
-    $("batch-summary").textContent =
-      "The cap covers Arrow report data. Reader state, retry lookups and SQL queries use additional RAM.";
+    $("batch-summary").textContent = protectedState
+      ? "Protected state has a separate " + bytes(data.cap_bytes) + " logical budget. " + count(data.arrow_batches) + " Arrow batches. Actual RAM includes retry lookups and query overhead."
+      : "The cap covers Arrow report data. Reader state, retry lookups and SQL queries use additional RAM.";
     $("allocation-note").textContent =
       "At capacity, the oldest batches roll off first. Current reader positions are preserved.";
   } else {

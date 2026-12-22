@@ -49,9 +49,16 @@ pub(crate) fn reader(slug: &str) -> Option<Reader> {
     READERS.into_iter().find(|r| r.slug == slug)
 }
 
+pub(crate) fn ci_matrix() -> Result<()> {
+    let mut engines = READERS.iter().map(|reader| reader.slug).collect::<Vec<_>>();
+    engines.push("mixed");
+    println!("{}", serde_json::to_string(&engines)?);
+    Ok(())
+}
+
 fn maven(module: &str, cache: Option<&Path>) -> Command {
-    let mut cmd = Command::new("mvn");
-    cmd.args(["-B", "-ntp", "-f", &format!("{module}/pom.xml")]);
+    let mut cmd = Command::new(env::var_os("LAKECURSOR_MAVEN").unwrap_or_else(|| "mvn".into()));
+    cmd.args(["-B", "-ntp", "-e", "-f", &format!("{module}/pom.xml")]);
     if let Some(cache) = cache {
         cmd.arg(format!(
             "-Dmaven.repo.local={}",
@@ -60,16 +67,67 @@ fn maven(module: &str, cache: Option<&Path>) -> Command {
     }
     cmd
 }
+// Maven Central occasionally responds with 429 or 5xx while resolving artifacts.
+// Retry only resolution failures; compilation/test failures are returned immediately.
+fn run_maven(cmd: &mut Command) -> Result<()> {
+    let log = tempfile::NamedTempFile::new()?;
+    cmd.arg("-l").arg(log.path());
+    for attempt in 1..=3 {
+        fs::write(log.path(), [])?;
+        let status = cmd.status()?;
+        let output = fs::read_to_string(log.path())?;
+        print!("{output}");
+        if status.success() {
+            return Ok(());
+        }
+        let resolution = output.contains("Could not resolve dependencies")
+            || output.contains("Could not collect dependencies")
+            || output.contains("could not be resolved")
+            || output.contains("Could not transfer artifact");
+        let transient = [
+            "429",
+            "503",
+            "502",
+            "504",
+            "Connection reset",
+            "Read timed out",
+        ]
+        .iter()
+        .any(|error| output.contains(error));
+        if attempt == 3 || !resolution || !transient {
+            anyhow::bail!("Maven exited with {status}");
+        }
+        if attempt == 1 {
+            cmd.arg("-U");
+        }
+        eprintln!("Transient Maven dependency resolution failure, retrying ({attempt}/3)");
+        std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
+    }
+    unreachable!()
+}
+
 fn jar(module: &str, artifact: &str, docs: bool) -> Result<PathBuf> {
-    let prefix = format!("{artifact}-");
+    let version = if Path::new("Cargo.toml").exists() {
+        crate::release::version()?
+    } else {
+        let pom = fs::read_to_string(format!("{module}/pom.xml"))?;
+        let doc = roxmltree::Document::parse(&pom)?;
+        doc.root_element()
+            .children()
+            .find(|node| node.has_tag_name("version"))
+            .and_then(|node| node.text())
+            .context("Missing module version")?
+            .to_owned()
+    };
+    let expected = format!(
+        "{artifact}-{version}{}.jar",
+        if docs { "-javadoc" } else { "" }
+    );
     let mut jars = Vec::new();
     for file in fs::read_dir(format!("{module}/target"))? {
         let path = file?.path();
         let name = path.file_name().unwrap().to_string_lossy();
-        if name.starts_with(&prefix)
-            && name.ends_with(".jar")
-            && name.ends_with("-javadoc.jar") == docs
-        {
+        if name == expected {
             jars.push(path);
         }
     }
@@ -91,8 +149,8 @@ fn thin(name: &str) -> bool {
     .any(|prefix| name.starts_with(prefix) || name.contains(&format!("/{prefix}")))
 }
 
-// Runs in the Maven container. Each engine has its own cache and classpath.
-pub fn package() -> Result<()> {
+// CI uses the shared Maven cache; the local container retains per-engine caches.
+pub fn package(native: bool) -> Result<()> {
     let mut files = Files::new();
     for Reader {
         slug: engine,
@@ -100,9 +158,15 @@ pub fn package() -> Result<()> {
         artifact,
     } in READERS
     {
-        maven(dir, Some(&Path::new("/cache").join(engine)))
-            .arg("package")
-            .run()?;
+        run_maven(
+            maven(
+                dir,
+                (!native)
+                    .then(|| Path::new("/cache").join(engine))
+                    .as_deref(),
+            )
+            .arg("package"),
+        )?;
         let runtime = jar(dir, artifact, false)?;
         let archive = zip::ZipArchive::new(File::open(&runtime)?)?;
         ensure!(
@@ -120,9 +184,7 @@ pub fn package() -> Result<()> {
             fs::read(format!("{dir}/README.md"))?,
         );
     }
-    maven("java/grpc", Some(Path::new("/cache/flink")))
-        .arg("package")
-        .run()?;
+    run_maven(maven("java/grpc", (!native).then_some(Path::new("/cache/flink"))).arg("package"))?;
     let plugin = jar("java/grpc", "lakecursor-grpc", false)?;
     let classes = tempfile::tempdir()?;
     let hudi = reader("hudi-flink").context("Missing Hudi Flink reader")?;
@@ -166,7 +228,13 @@ pub fn package() -> Result<()> {
         }
     }
     files.insert("SHA256SUMS".into(), checksums(&files).into_bytes());
-    let output = File::create("/dist/lakecursor-sdk-v1.tar.gz")?;
+    let destination = if native {
+        Path::new("dist")
+    } else {
+        Path::new("/dist")
+    };
+    fs::create_dir_all(destination)?;
+    let output = File::create(destination.join("lakecursor-sdk-v1.tar.gz"))?;
     let mut tar = tar::Builder::new(GzEncoder::new(output, Compression::fast()));
     for (name, data) in files {
         let mut header = tar::Header::new_gnu();
@@ -194,14 +262,14 @@ fn ci_env(cmd: &mut Command, password: &Path) {
 // CI also exercises native Maven builds with the optional transport on a local table.
 fn mixed(password: &Path) -> Result<()> {
     let dir = tempfile::Builder::new().prefix("mixed_").tempdir()?;
-    let mut build = maven("java/grpc", None);
-    ci_env(&mut build, password);
-    build.arg("package").run()?;
-    let plugin = env::current_dir()?.join(jar("java/grpc", "lakecursor-grpc", false)?);
     let cache = env::var_os("RUNNER_TEMP")
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir)
         .join("mixed");
+    let mut build = maven("java/grpc", Some(&cache.join("grpc")));
+    ci_env(&mut build, password);
+    run_maven(build.arg("package"))?;
+    let plugin = env::current_dir()?.join(jar("java/grpc", "lakecursor-grpc", false)?);
     let snapshots = env::var("LAKECURSOR_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
     let pipeline = |engine: &str| -> Result<Command> {
         let mut cmd = maven(
@@ -218,17 +286,19 @@ fn mixed(password: &Path) -> Result<()> {
             .arg("verify");
         Ok(cmd)
     };
-    let mut spark = pipeline("spark")?.spawn()?;
-    let flink = pipeline("flink")?.run();
+    let mut spark_command = pipeline("spark")?;
+    let spark = std::thread::spawn(move || run_maven(&mut spark_command));
+    let flink = run_maven(&mut pipeline("flink")?);
     if flink.is_err() {
         for signal in ["stop", "ready"] {
             let _ = File::create(dir.path().join(signal));
         }
     }
-    let status = spark.wait()?;
+    let spark_result = spark
+        .join()
+        .map_err(|_| anyhow::anyhow!("Spark reporting test worker panicked"))?;
     flink?;
-    ensure!(status.success(), "Spark failed with {status}");
-    Ok(())
+    spark_result
 }
 
 struct Server(Child);
@@ -272,7 +342,7 @@ pub fn ci() -> Result<()> {
     }
     let mut cmd = maven(reader(&engine).context("Unknown reader")?.dir, None);
     ci_env(&mut cmd, secret.path());
-    cmd.args(["-Psmoke", "verify"]).run()
+    run_maven(cmd.args(["-Psmoke", "verify"]))
 }
 
 #[test]

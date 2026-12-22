@@ -290,7 +290,10 @@ pub fn start_with_options(
         let mut ticker = tokio::time::interval(Duration::from_millis(interval_ms));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         while store.available() {
-            ticker.tick().await;
+            tokio::select! {
+                _ = store.closed() => break,
+                _ = ticker.tick() => {},
+            }
             let batch = {
                 let model = store.view.read().await;
                 collect(

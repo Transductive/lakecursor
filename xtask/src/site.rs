@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use scraper::{Html, Selector};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -47,6 +48,60 @@ const GUIDES:&[Guide]=&[
     ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),
     ("Reference", "development", "Development", "Build the components and verify changes locally.", "site/content/docs/development.md"),
 ];
+
+/// Deploy exactly the site archived by the release workflow, on the main
+/// branch authorized by the GitHub Pages environment.
+pub fn from_release() -> Result<()> {
+    ensure!(
+        env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
+            && env::var("GITHUB_REF").as_deref() == Ok("refs/heads/main"),
+        "Release guide deployment requires the trusted main branch"
+    );
+    let tag = env::var("LAKECURSOR_GUIDE_TAG")?;
+    let version = tag.strip_prefix('v').context("Expected a release tag")?;
+    ensure!(
+        version.split('.').count() == 3
+            && version
+                .split('.')
+                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        "Invalid release tag"
+    );
+    let download = tempfile::tempdir()?;
+    let asset = "lakecursor-site.zip";
+    Command::new("gh")
+        .args([
+            "release",
+            "download",
+            &tag,
+            "--repo",
+            "Transductive/lakecursor",
+            "--pattern",
+            asset,
+            "--pattern",
+            "SHA256SUMS",
+            "--dir",
+        ])
+        .arg(download.path())
+        .run()?;
+    let checksum = format!(
+        "{:x}  {asset}",
+        Sha256::digest(fs::read(download.path().join(asset))?)
+    );
+    ensure!(
+        fs::read_to_string(download.path().join("SHA256SUMS"))?
+            .lines()
+            .any(|line| line == checksum),
+        "Release guide checksum mismatch"
+    );
+    let mut zip = ZipArchive::new(File::open(download.path().join(asset))?)?;
+    zip.by_name("index.html")?;
+    ensure!(
+        !Path::new(OUT).exists(),
+        "Expected an empty Pages deployment workspace"
+    );
+    zip.extract(OUT)?;
+    Ok(())
+}
 
 fn resolve(parent: &Path, url: &str) -> Result<PathBuf> {
     let mut result = parent.to_path_buf();

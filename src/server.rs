@@ -31,6 +31,10 @@ impl IntoResponse for Error {
                 "storage cap cannot fit protected reader state",
             ),
             Error::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "event log unavailable"),
+            Error::Busy => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "report queue busy; retry later",
+            ),
         };
         (code, Json(serde_json::json!({"error":message}))).into_response()
     }
@@ -55,12 +59,13 @@ async fn project_mark(axum::extract::Path(name): axum::extract::Path<String>) ->
 }
 
 // Both encodings feed the same generated Event and the same store projection.
-struct ReportBody(Event);
+struct ReportBody(Event, tokio::sync::OwnedSemaphorePermit);
 
 impl FromRequest<App> for ReportBody {
     type Rejection = Response;
 
     async fn from_request(request: HttpRequest, state: &App) -> Result<Self, Response> {
+        let permit = state.store.admit().map_err(IntoResponse::into_response)?;
         let binary = request
             .headers()
             .get("content-type")
@@ -70,7 +75,7 @@ impl FromRequest<App> for ReportBody {
         if !binary {
             return Json::<Event>::from_request(request, state)
                 .await
-                .map(|Json(event)| Self(event))
+                .map(|Json(event)| Self(event, permit))
                 .map_err(IntoResponse::into_response);
         }
         let bytes = Bytes::from_request(request, state)
@@ -79,13 +84,13 @@ impl FromRequest<App> for ReportBody {
         let mut event = Event::decode(bytes)
             .map_err(|_| Error::Invalid("malformed Protobuf event").into_response())?;
         event.restore_proto_defaults();
-        Ok(Self(event))
+        Ok(Self(event, permit))
     }
 }
 
 async fn report(
     State(app): State<App>,
-    ReportBody(event): ReportBody,
+    ReportBody(event, _permit): ReportBody,
 ) -> Result<impl IntoResponse, Error> {
     let receipt = app.store.report(event).await?;
     Ok((
@@ -97,6 +102,9 @@ async fn report(
 #[tonic::async_trait]
 impl Ingestion for Store {
     async fn report(&self, req: Request<Event>) -> Result<tonic::Response<Receipt>, Status> {
+        let _permit = self
+            .admit()
+            .map_err(|_| Status::unavailable("report queue busy; retry later"))?;
         let mut event = req.into_inner();
         event.restore_proto_defaults();
         self.report(event)
@@ -109,6 +117,7 @@ impl Ingestion for Store {
                     Status::resource_exhausted("storage cap cannot fit protected reader state")
                 }
                 Error::Unavailable => Status::unavailable("event log unavailable"),
+                Error::Busy => Status::unavailable("report queue busy; retry later"),
             })
     }
 }
@@ -185,6 +194,15 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
         )
         .route("/api/v1/overview", get(web::overview))
         .route("/api/v1/lineage", get(crate::lineage::get))
+        .route(
+            "/lineage-layout.mjs",
+            get(async || {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../static/lineage-layout.mjs"),
+                )
+            }),
+        )
         .route(
             "/lineage.js",
             get(async || {

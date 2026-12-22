@@ -14,7 +14,11 @@ final class SplitTracker {
     record Worker(int subtask, String current, int split, String last_finished, int last_split,
                   long completed) {}
     record Progress(String revision, int total, int finished, List<Worker> workers)
-            implements ReportTransport.Splits {
+            implements ReaderReport.SplitDetail {
+        Progress {
+            workers = List.copyOf(workers);
+        }
+
         @Override public Map<String, Object> fields(boolean includeWorkers) {
             var positions = includeWorkers ? workers.stream().map(w -> Map.of(
                     "subtask", w.subtask(), "current", w.current(), "split", w.split(),

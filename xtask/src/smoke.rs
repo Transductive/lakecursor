@@ -3,10 +3,11 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{env, fs, process::Command, time::Instant};
 
-const DATABASES: [(&str, &str); 3] = [
+const DATABASES: [(&str, &str); 4] = [
     ("LAKECURSOR_TEST_POSTGRES", "lw_test"),
     ("LAKECURSOR_TEST_CAP_POSTGRES", "lw_cap"),
     ("LAKECURSOR_TEST_UI_POSTGRES", "lw_ui"),
+    ("LAKECURSOR_TEST_ATOMIC_POSTGRES", "lw_atomic"),
 ];
 
 fn create_databases(id: &str) -> Result<()> {
@@ -96,37 +97,82 @@ pub fn ci_rust() -> Result<()> {
     Ok(())
 }
 
-pub fn mixed() -> Result<()> {
-    // Keep Lakecursor running so the final reader positions remain inspectable.
-    // Let both jobs finish their assertions, even if one exits a little earlier.
-    source_compose(&["up", "--build", "--wait", "lakecursor", "rustfs"]).run()?;
-    let result = source_compose(&[
-        "up",
-        "--build",
-        "--no-deps",
-        "--abort-on-container-failure",
-        "flink",
-        "spark",
-    ])
-    .run();
-    let cleanup = source_compose(&["stop", "rustfs"]).run();
+/// Source builds keep the dashboard running for local development. CI tests
+/// the pull-only Compose file in an isolated project and removes its volumes.
+pub fn mixed(published: bool) -> Result<()> {
+    let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
+    let project = format!("lakecursor-release-{}", &revision[..12]);
+    let compose = |args: &[&str]| {
+        if published {
+            let mut cmd = docker(&["compose", "-p", &project, "--profile", "smoke"]);
+            cmd.args(args);
+            cmd.env("LAKECURSOR_IMAGE_TAG", format!("sha-{revision}"));
+            cmd
+        } else {
+            let mut cmd = source_compose(args);
+            cmd.env("LAKECURSOR_BUILD_REVISION", &revision);
+            cmd
+        }
+    };
+    let result = (|| {
+        if published {
+            compose(&["pull"]).run()?;
+            compose(&[
+                "up",
+                "--no-build",
+                "--pull",
+                "never",
+                "--wait",
+                "lakecursor",
+                "rustfs",
+            ])
+            .run()?;
+            compose(&[
+                "up",
+                "--no-build",
+                "--pull",
+                "never",
+                "--no-deps",
+                "--abort-on-container-failure",
+                "flink",
+                "spark",
+            ])
+            .run()?;
+        } else {
+            compose(&["up", "--build", "--wait", "lakecursor", "rustfs"]).run()?;
+            compose(&[
+                "up",
+                "--build",
+                "--no-deps",
+                "--abort-on-container-failure",
+                "flink",
+                "spark",
+            ])
+            .run()?;
+        }
+        for engine in ["flink", "spark"] {
+            let id = compose(&["ps", "-aq", engine]).read()?;
+            let status = docker(&[
+                "inspect",
+                "-f",
+                "{{.State.Status}} {{.State.ExitCode}}",
+                &id,
+            ])
+            .read()?;
+            ensure!(
+                status == "exited 0",
+                "{engine} did not finish successfully: {status}"
+            );
+        }
+        Ok(())
+    })();
+    let cleanup = if published {
+        compose(&["down", "--volumes"]).run()
+    } else {
+        compose(&["stop", "rustfs"]).run()
+    };
     result?;
-    cleanup?;
-    for engine in ["flink", "spark"] {
-        let id = source_compose(&["ps", "-aq", engine]).read()?;
-        let status = docker(&[
-            "inspect",
-            "-f",
-            "{{.State.Status}} {{.State.ExitCode}}",
-            &id,
-        ])
-        .read()?;
-        ensure!(
-            status == "exited 0",
-            "{engine} did not finish successfully: {status}"
-        );
-    }
-    Ok(())
+    cleanup
 }
 
 pub fn flink(mode: &str, args: &[String]) -> Result<()> {
@@ -198,7 +244,7 @@ fn rss() -> Result<u64> {
         .split_whitespace();
     Ok(parts.next().context("Missing RSS")?.parse()?)
 }
-fn sample(client: &ureq::Agent, count: u32) -> Result<()> {
+fn sample(client: &ureq::Agent, count: u32, latency: &mut Vec<f64>) -> Result<()> {
     let before = rss()?;
     let start = Instant::now();
     let view = api(client, "overview", None)?;
@@ -213,12 +259,35 @@ fn sample(client: &ureq::Agent, count: u32) -> Result<()> {
     );
     let after = rss()?;
     let storage = api(client, "storage", None)?;
+    latency.sort_by(f64::total_cmp);
+    let percentile = |p: usize| {
+        if latency.is_empty() {
+            0.0
+        } else {
+            latency[(latency.len() - 1) * p / 100]
+        }
+    };
+    let p50 = percentile(50);
+    let p95 = percentile(95);
     println!(
-        "{count},{},{},{before},{after},{ms:.1}",
+        "{count},{},{},{before},{after},{ms:.1},{p50:.3},{p95:.3}",
         storage["reports"], storage["allocated_bytes"]
     );
+    latency.clear();
     Ok(())
 }
+fn seed_event(client: &ureq::Agent, latency: &mut Vec<f64>, mut body: Value) -> Result<()> {
+    body["dataset"] = json!("bench.orders");
+    body["format"] = json!("Iceberg");
+    let start = Instant::now();
+    ensure!(
+        api(client, "events", Some(body))?["duplicate"] != true,
+        "Duplicate benchmark event"
+    );
+    latency.push(start.elapsed().as_secs_f64() * 1000.);
+    Ok(())
+}
+
 fn seed(count: u32) -> Result<()> {
     ensure!(
         fs::read_to_string("/proc/1/comm")?.trim() == "lakecursor",
@@ -230,19 +299,15 @@ fn seed(count: u32) -> Result<()> {
         api(&client, "storage", None)?["reports"] == 0,
         "Expected a fresh store"
     );
-    let event = |mut body: Value| -> Result<()> {
-        body["dataset"] = json!("bench.orders");
-        body["format"] = json!("Iceberg");
-        ensure!(
-            api(&client, "events", Some(body))?["duplicate"] != true,
-            "Duplicate benchmark event"
-        );
-        Ok(())
-    };
-    println!("readers,reports,allocated_bytes,rss_before_kib,rss_after_kib,overview_ms");
-    sample(&client, 0)?;
+    let mut latency = Vec::new();
+    println!(
+        "readers,reports,allocated_bytes,rss_before_kib,rss_after_kib,overview_ms,ingest_p50_ms,ingest_p95_ms"
+    );
+    sample(&client, 0, &mut latency)?;
     for i in 1..=100 {
-        event(
+        seed_event(
+            &client,
+            &mut latency,
             json!({"event_id":format!("snapshot-{i}"),"type":"revision.observed","revision":i.to_string(),
             "parent":if i>1{(i-1).to_string()}else{String::new()},"root":i==1,"bytes":1000000,"records":5000,"files":10,"operation":"append","observed_head":true}),
         )?;
@@ -260,12 +325,12 @@ fn seed(count: u32) -> Result<()> {
             progress["split_progress"] =
                 json!({"revision":rev,"total":10,"finished":10,"workers":workers});
         }
-        event(progress)?;
+        seed_event(&client, &mut latency, progress)?;
         reader["type"] = json!("consumer.checkpoint");
         reader["event_id"] = json!(format!("ck-{i}"));
-        event(reader)?;
+        seed_event(&client, &mut latency, reader)?;
         if [1000, 5000, count].contains(&i) {
-            sample(&client, i)?;
+            sample(&client, i, &mut latency)?;
         }
     }
     Ok(())
@@ -291,6 +356,7 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
         ".",
     ])
     .run()?;
+    let image = env::var("LAKECURSOR_BENCH_IMAGE").unwrap_or_else(|_| "lakecursor:local".into());
     let db;
     let server = if args.len() == 2 {
         db = database()?;
@@ -299,10 +365,10 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
             &format!("container:{}", db.0),
             "-e",
             "LAKECURSOR_DATABASE_URL=postgres://postgres@127.0.0.1/postgres",
-            "lakecursor:local",
+            &image,
         ])?
     } else {
-        Container::start(&["--network", "none", "lakecursor:local"])?
+        Container::start(&["--network", "none", &image])?
     };
     let namespace = format!("container:{}", server.0);
     docker(&[

@@ -135,6 +135,7 @@ async fn proxy_prefix_has_one_canonical_root() {
         ("/tools/watch?page=storage", 308),
         ("/tools/watch/", 200),
         ("/tools/watch/style.css", 200),
+        ("/tools/watch/lineage-layout.mjs", 200),
         ("/tools/watch/marks/flink.png", 200),
         ("/tools/watch/marks/spark.ico", 200),
         ("/tools/watch/marks/iceberg.png", 200),
