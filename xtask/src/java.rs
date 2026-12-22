@@ -58,7 +58,7 @@ pub(crate) fn ci_matrix() -> Result<()> {
 
 fn maven(module: &str, cache: Option<&Path>) -> Command {
     let mut cmd = Command::new(env::var_os("LAKECURSOR_MAVEN").unwrap_or_else(|| "mvn".into()));
-    cmd.args(["-B", "-ntp", "-f", &format!("{module}/pom.xml")]);
+    cmd.args(["-B", "-ntp", "-e", "-f", &format!("{module}/pom.xml")]);
     if let Some(cache) = cache {
         cmd.arg(format!(
             "-Dmaven.repo.local={}",
@@ -73,6 +73,7 @@ fn run_maven(cmd: &mut Command) -> Result<()> {
     let log = tempfile::NamedTempFile::new()?;
     cmd.arg("-l").arg(log.path());
     for attempt in 1..=3 {
+        fs::write(log.path(), [])?;
         let status = cmd.status()?;
         let output = fs::read_to_string(log.path())?;
         print!("{output}");
@@ -95,6 +96,9 @@ fn run_maven(cmd: &mut Command) -> Result<()> {
         .any(|error| output.contains(error));
         if attempt == 3 || !resolution || !transient {
             anyhow::bail!("Maven exited with {status}");
+        }
+        if attempt == 1 {
+            cmd.arg("-U");
         }
         eprintln!("Transient Maven dependency resolution failure, retrying ({attempt}/3)");
         std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
@@ -258,14 +262,14 @@ fn ci_env(cmd: &mut Command, password: &Path) {
 // CI also exercises native Maven builds with the optional transport on a local table.
 fn mixed(password: &Path) -> Result<()> {
     let dir = tempfile::Builder::new().prefix("mixed_").tempdir()?;
-    let mut build = maven("java/grpc", None);
-    ci_env(&mut build, password);
-    run_maven(build.arg("package"))?;
-    let plugin = env::current_dir()?.join(jar("java/grpc", "lakecursor-grpc", false)?);
     let cache = env::var_os("RUNNER_TEMP")
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir)
         .join("mixed");
+    let mut build = maven("java/grpc", Some(&cache.join("grpc")));
+    ci_env(&mut build, password);
+    run_maven(build.arg("package"))?;
+    let plugin = env::current_dir()?.join(jar("java/grpc", "lakecursor-grpc", false)?);
     let snapshots = env::var("LAKECURSOR_MIXED_SNAPSHOTS").unwrap_or_else(|_| "8".into());
     let pipeline = |engine: &str| -> Result<Command> {
         let mut cmd = maven(
@@ -282,17 +286,19 @@ fn mixed(password: &Path) -> Result<()> {
             .arg("verify");
         Ok(cmd)
     };
-    let mut spark = pipeline("spark")?.spawn()?;
-    let flink = pipeline("flink")?.run();
+    let mut spark_command = pipeline("spark")?;
+    let spark = std::thread::spawn(move || run_maven(&mut spark_command));
+    let flink = run_maven(&mut pipeline("flink")?);
     if flink.is_err() {
         for signal in ["stop", "ready"] {
             let _ = File::create(dir.path().join(signal));
         }
     }
-    let status = spark.wait()?;
+    let spark_result = spark
+        .join()
+        .map_err(|_| anyhow::anyhow!("Spark reporting test worker panicked"))?;
     flink?;
-    ensure!(status.success(), "Spark failed with {status}");
-    Ok(())
+    spark_result
 }
 
 struct Server(Child);

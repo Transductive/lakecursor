@@ -19,7 +19,9 @@ runs:
         distribution: temurin
         java-version: '17.0.21'
         cache: maven
-        cache-dependency-path: '**/pom.xml'
+        cache-dependency-path: |
+          **/pom.xml
+          .github/actions/setup/action.yml
     - if: inputs.java == 'true'
       name: Select pinned Maven
       shell: bash
