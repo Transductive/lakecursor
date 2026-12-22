@@ -57,7 +57,7 @@ pub(crate) fn ci_matrix() -> Result<()> {
 }
 
 fn maven(module: &str, cache: Option<&Path>) -> Command {
-    let mut cmd = Command::new("mvn");
+    let mut cmd = Command::new(env::var_os("LAKECURSOR_MAVEN").unwrap_or_else(|| "mvn".into()));
     cmd.args(["-B", "-ntp", "-f", &format!("{module}/pom.xml")]);
     if let Some(cache) = cache {
         cmd.arg(format!(

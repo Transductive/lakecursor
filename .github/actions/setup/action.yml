@@ -25,8 +25,13 @@ runs:
       shell: bash
       run: |
         mise install maven@3.9.16
-        echo "$(mise where maven@3.9.16)/bin" >> "$GITHUB_PATH"
+        maven=$(find "$(mise where maven@3.9.16)" -type f -path '*/bin/mvn' -print -quit)
+        test -x "$maven"
+        echo "LAKECURSOR_MAVEN=$maven" >> "$GITHUB_ENV"
+        dirname "$maven" >> "$GITHUB_PATH"
     - if: inputs.java == 'true'
       name: Verify Java build tools
       shell: bash
-      run: mvn --version
+      run: |
+        "$LAKECURSOR_MAVEN" --version
+        "$LAKECURSOR_MAVEN" --version | grep -F "Apache Maven 3.9.16"
