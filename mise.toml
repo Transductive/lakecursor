@@ -162,3 +162,7 @@ run = "cargo xtask release:bundle-published"
 [tasks."images:promote"]
 description = "CI only, promote verified release candidate manifests to version and latest"
 run = "cargo xtask images:promote"
+
+[tasks."site:release"]
+description = "CI only, verify and extract the published release guide for Pages"
+run = "cargo xtask site:release"

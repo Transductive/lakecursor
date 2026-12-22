@@ -148,6 +148,25 @@ mod tests {
         let mut restored = unpack(&bytes).unwrap();
         assert_eq!(restored.rolled_reports, 3);
         assert_eq!(restored.last_sequence, 0);
+        let event = Event {
+            dataset: "orders".into(),
+            reference: "main".into(),
+            consumer: "audit".into(),
+            kind: crate::model::CHECKPOINT.into(),
+            revision: "snapshot-1".into(),
+            ..Default::default()
+        };
+        restored.apply(event, 120_000);
+        let mut legacy = serde_json::to_value(&restored).unwrap();
+        legacy.as_object_mut().unwrap().remove("last_sequence");
+        let legacy = zstd::encode_all(serde_json::to_vec(&legacy).unwrap().as_slice(), 1).unwrap();
+        let mut restored = unpack(&legacy).unwrap();
+        assert_eq!(
+            restored.datasets["orders"].refs["main"].readers[&("audit".into(), "".into())]
+                .checkpoint,
+            "snapshot-1"
+        );
+        assert!(!restored.minutes.is_empty());
         restored.last_sequence = 42;
         let current = unpack(&pack(&restored).unwrap()).unwrap();
         assert_eq!(current.last_sequence, 42);

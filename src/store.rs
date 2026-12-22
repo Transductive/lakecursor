@@ -176,6 +176,10 @@ impl Store {
         rx.await.map_err(|_| Error::Unavailable)
     }
 
+    pub(crate) async fn closed(&self) {
+        self.tx.closed().await;
+    }
+
     pub fn available(&self) -> bool {
         !self.tx.is_closed()
     }

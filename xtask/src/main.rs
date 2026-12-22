@@ -113,6 +113,7 @@ fn main() -> Result<()> {
         "smoke:mixed" => smoke::mixed(false),
         "smoke:published" => smoke::mixed(true),
         "site:build" | "site:serve" => site::build(task == "site:serve"),
+        "site:release" => site::from_release(),
         "test:postgres" => smoke::postgres(),
         "service-test" => smoke::service_test(),
         "server-notices" => notices::server(),

@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lakecursor-release
+  cancel-in-progress: false
+
 jobs:
   verify:
     uses: ./.github/workflows/server.yml
@@ -56,19 +60,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise run release:publish
-  pages:
+  deploy-guide:
     needs: release
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      contents: read
+      actions: write
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Deploy the verified release guide from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --repo Transductive/lakecursor --ref main -f release_tag="$GITHUB_REF_NAME"

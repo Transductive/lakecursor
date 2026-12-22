@@ -410,7 +410,9 @@ pub fn bundle(published: bool) -> Result<()> {
     }
     let tmp = tempfile::NamedTempFile::new_in("dist")?;
     let mut gzip = GzEncoder::new(tmp, Compression::fast());
-    let mut save = docker(&["save", &image]).stdout(Stdio::piped()).spawn()?;
+    let mut save = docker(&["save", "--platform", "linux/amd64", &image])
+        .stdout(Stdio::piped())
+        .spawn()?;
     let copy = io::copy(&mut save.stdout.take().unwrap(), &mut gzip);
     ensure!(save.wait()?.success(), "Docker image export failed");
     copy?;
