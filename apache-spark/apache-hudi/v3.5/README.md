@@ -6,7 +6,7 @@ Observe one incremental Hudi source from a Spark driver. Lakecursor reports the 
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix. For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
-Build with `mvn package` in `apache-spark/apache-hudi/v3.5/` and pass `target/lakecursor-spark-hudi-3.5_2.12-0.0.1.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
+Build with `mvn package` in `apache-spark/apache-hudi/v3.5/` and pass `target/lakecursor-spark-hudi-3.5_2.12-0.0.2.jar` to Spark with `--jars`. The application supplies Java 17, Spark 3.5.7 for Scala 2.12 and Hudi 1.2.1 (`hudi-spark3.5-bundle_2.12`). The listener expects a single `HoodieStreamSourceV2` source using completion-time offsets on Hudi table version 8 or later.
 
 Configure Spark's native `DataStreamReader` as usual. Wrap it before `load` and use the same unique name on the writer. Lakecursor calls Spark's `load` once, gets the session from the returned DataFrame and returns that exact DataFrame. Apply filters or projections normally. Spark starts the query and owns the checkpoint.
 

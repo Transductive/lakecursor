@@ -6,7 +6,7 @@ Use this add-on when you already build a streaming `HoodieSource<T>` with the Fl
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix. For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With that JAR an HTTP(S) endpoint can also negotiate Protobuf bodies.
 
-Run `mvn -f apache-flink/apache-hudi/v1.20/pom.xml package` from the Lakecursor checkout. Include `apache-flink/apache-hudi/v1.20/target/lakecursor-flink-hudi-1.20-0.0.1.jar` in the job. Keep the existing source UID, type information and watermark strategy.
+Run `mvn -f apache-flink/apache-hudi/v1.20/pom.xml package` from the Lakecursor checkout. Include `apache-flink/apache-hudi/v1.20/target/lakecursor-flink-hudi-1.20-0.0.2.jar` in the job. Keep the existing source UID, type information and watermark strategy.
 
 Pass the existing unbounded `HoodieSource<RowData>`, the Lakecursor endpoint and a stable reader name. The wrapper reuses Hudi's metadata client, native enumerator, readers and serializers.
 

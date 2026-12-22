@@ -31,6 +31,14 @@ pub struct Pace {
 }
 
 impl Work {
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.samples.capacity() * std::mem::size_of::<Sample>()
+            + self
+                .samples
+                .iter()
+                .map(|sample| sample.position.capacity() + sample.head.capacity())
+                .sum::<usize>()
+    }
     // Count measured work exactly once per accepted event, even on replay or late arrival.
     pub fn record(&mut self, e: &Event, received: i64) {
         if e.processed_bytes.is_some() || e.processed_records.is_some() {

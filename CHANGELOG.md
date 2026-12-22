@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.2
+
+Internal architecture and build reliability release. The reader v1 protocol and existing Flink and Spark integration entry points remain compatible.
+
+- Make persistent report insertion, capacity cleanup and recovery checkpoint updates transactional. Keep sequence numbers monotone after cleanup.
+- Bound ingestion admission and protected in-memory reader detail. Preserve reader positions when report history is evicted.
+- Separate projection, lineage, validation, storage policy and administration. Share Java delivery lifecycle and report envelopes across engines.
+- Extract the graph layout from its UI controller and verify branch layout and rolling history behavior.
+- Build release images from the tagged commit on native AMD64 and ARM64 runners, then distribute the tested images and SDK with release-versioned Compose references.
+
 ## 0.0.1
 
 Lakecursor shows where Flink and Spark streaming readers are on Apache Iceberg and Apache Hudi tables. It compares each reader’s last processed position with the latest observed write. If the job checkpoints, Lakecursor also shows where it could resume.

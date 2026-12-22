@@ -18,12 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      - uses: ./.github/actions/setup
         with:
-          version: 2026.11.6
+          java: 'true'
       - run: mise run ci:lint
       - name: Test and package the reader clients, render guides and check links
-        run: mise run site:check
+        run: mise run ci:sdk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-and-field-guide
@@ -33,14 +33,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Prepare the verified field guide for Pages
-        if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false && (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/site
 
   pages:
     needs: package
-    if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

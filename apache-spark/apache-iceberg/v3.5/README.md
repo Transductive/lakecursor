@@ -4,7 +4,7 @@ This driver listener targets Java 17, Spark 3.5.7, Scala 2.12 and Iceberg 1.10.2
 
 ## Attach to an existing stream
 
-Build with `mvn package` in this directory and include `target/lakecursor-spark-iceberg-3.5_2.12-0.0.1.jar` with `--jars`. The application supplies Spark and `iceberg-spark-runtime-3.5_2.12`. Upgrade the Lakecursor server before deploying clients that send `spark_batch`.
+Build with `mvn package` in this directory and include `target/lakecursor-spark-iceberg-3.5_2.12-0.0.2.jar` with `--jars`. The application supplies Spark and `iceberg-spark-runtime-3.5_2.12`. Upgrade the Lakecursor server before deploying clients that send `spark_batch`.
 
 Configure Spark's native `DataStreamReader` as usual. Wrap it before `load` and use the same unique name on the writer. Lakecursor calls Spark's `load` once, gets the session from the returned DataFrame and returns that exact DataFrame. Apply filters or projections normally. Spark starts the query and owns the checkpoint.
 

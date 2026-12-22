@@ -1,18 +1,8 @@
 package io.transductive.lakecursor;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.io.Serializable;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Ordered, best-effort reporter for a single reader execution.
@@ -24,7 +14,6 @@ import java.util.concurrent.TimeUnit;
  * snapshot, a completed snapshot and a durable checkpoint are separate observations.
  */
 public final class LakecursorClient implements AutoCloseable {
-    private static final Logger LOG = LoggerFactory.getLogger(LakecursorClient.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /**
@@ -68,16 +57,9 @@ public final class LakecursorClient implements AutoCloseable {
     public record Snapshot(String id, String parent, long committedAtMs, String operation,
                            Long bytes, Long records, Long files) implements Serializable {}
 
-    private final Config config;
     private final ReportTransport transport;
-    private final String instance;
-    private final long runStartedMs = System.currentTimeMillis();
-    private final ThreadPoolExecutor sender = new ThreadPoolExecutor(
-            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
-                Thread thread = new Thread(task, "lakecursor-reports");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ReaderReport.Identity identity;
+    private final OrderedReporter sender;
 
     /**
      * Starts a new reporting execution with a fresh start time.
@@ -85,9 +67,9 @@ public final class LakecursorClient implements AutoCloseable {
      * @param instance stable independent reader instance or an empty string for a group
      */
     public LakecursorClient(Config config, String instance) {
-        this.config = config;
         this.transport = new ReportTransport(config.endpoint(), JSON::writeValueAsBytes);
-        this.instance = instance;
+        this.identity = new ReaderReport.Identity(config.dataset(), config.consumer(), config.reference(), instance, "Flink", "Iceberg", System.currentTimeMillis());
+        this.sender = new OrderedReporter("lakecursor-reports", transport);
     }
 
     /**
@@ -96,7 +78,7 @@ public final class LakecursorClient implements AutoCloseable {
      * @param head true only for the observed branch head, false for historical nodes
      */
     public void observed(Snapshot snapshot, boolean head) {
-        var event = event("revision.observed");
+        var event = identity.event(ReaderReport.Kind.OBSERVED);
         event.put("revision", snapshot.id());
         if (snapshot.parent() != null) event.put("parent", snapshot.parent());
         else event.put("root", true);
@@ -107,19 +89,19 @@ public final class LakecursorClient implements AutoCloseable {
         event.put("records", snapshot.records());
         event.put("files", snapshot.files());
         if (head) {
-            latestHead = new HeadDelivery(event);
-            enqueue(event, latestHead);
+            latestHead = new HeadDelivery(event.build());
+            enqueue(latestHead.event, latestHead);
         } else {
-            enqueue(event);
+            enqueue(event.build());
         }
     }
 
     // Only the coordinator schedules a retry. The sender marks the exact attempt
     // that failed, so a delayed failure cannot revive a superseded head.
     private static final class HeadDelivery {
-        final Map<String, Object> event;
+        final ReaderReport event;
         volatile boolean failed;
-        HeadDelivery(Map<String, Object> event) { this.event = event; }
+        HeadDelivery(ReaderReport event) { this.event = event; }
     }
     private HeadDelivery latestHead;
 
@@ -141,11 +123,11 @@ public final class LakecursorClient implements AutoCloseable {
     }
 
     void progress(String current, String next, SplitTracker.Progress splits) {
-        var event = event("consumer.progress");
+        var event = identity.event(ReaderReport.Kind.PROGRESS);
         event.put("current", current);
         if (next != null) event.put("next", next);
         if (splits != null) event.put("split_progress", splits);
-        enqueue(event);
+        enqueue(event.build());
     }
 
     /**
@@ -160,13 +142,13 @@ public final class LakecursorClient implements AutoCloseable {
     }
 
     void processed(String revision, Long bytes, Long records, Long durationMs, SplitTracker.Progress splits) {
-        var event = event("consumer.processed");
+        var event = identity.event(ReaderReport.Kind.PROCESSED);
         event.put("revision", revision);
         event.put("processed_bytes", bytes);
         event.put("processed_records", records);
         event.put("duration_ms", durationMs);
         if (splits != null) event.put("split_progress", splits);
-        enqueue(event);
+        enqueue(event.build());
     }
 
     /**
@@ -174,57 +156,21 @@ public final class LakecursorClient implements AutoCloseable {
      * @param revision completed snapshot captured at the acknowledged barrier
      */
     public void checkpoint(String revision) {
-        var event = event("consumer.checkpoint");
+        var event = identity.event(ReaderReport.Kind.CHECKPOINT);
         event.put("revision", revision);
-        enqueue(event);
+        enqueue(event.build());
     }
 
-    private Map<String, Object> event(String type) {
-        Map<String, Object> event = new LinkedHashMap<>();
-        event.put("type", type);
-        event.put("event_id", UUID.randomUUID().toString());
-        event.put("timestamp_ms", System.currentTimeMillis());
-        event.put("run_started_ms", runStartedMs);
-        event.put("dataset", config.dataset());
-        event.put("reference", config.reference());
-        event.put("consumer", config.consumer());
-        event.put("instance", instance);
-        event.put("engine", "Flink");
-        event.put("format", "Iceberg");
-        return event;
-    }
-
-    private void enqueue(Map<String, Object> event) {
+    private void enqueue(ReaderReport event) {
         enqueue(event, null);
     }
 
-    private void enqueue(Map<String, Object> event, HeadDelivery head) {
-        try {
-            sender.execute(() -> {
-                try {
-                    transport.send(event);
-                } catch (IOException | RuntimeException | LinkageError e) {
-                    if (head != null) head.failed = true;
-                    LOG.warn("Lakecursor report delivery failed: {}", e.getClass().getSimpleName());
-                }
-            });
-        } catch (RejectedExecutionException e) {
+    private void enqueue(ReaderReport event, HeadDelivery head) {
+        sender.submit(() -> transport.send(event), () -> {
             if (head != null) head.failed = true;
-            LOG.warn("Lakecursor queue full or closed for {}", event.get("type"));
-        }
+        });
     }
 
     /** Stops accepting reports and waits up to three seconds for pending delivery. */
-    @Override
-    public void close() {
-        sender.shutdown();
-        try {
-            if (!sender.awaitTermination(3, TimeUnit.SECONDS)) sender.shutdownNow();
-        } catch (InterruptedException e) {
-            sender.shutdownNow();
-            Thread.currentThread().interrupt();
-        } finally {
-            transport.close();
-        }
-    }
+    @Override public void close() { sender.close(); }
 }

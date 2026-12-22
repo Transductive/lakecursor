@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM rust:1-bookworm AS toolchain
+FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS toolchain
 WORKDIR /work
 # The same task runner runs on the host, in the Java builder and in benchmark sidecars.
 FROM toolchain AS tasks
@@ -12,7 +12,7 @@ FROM debian:bookworm-slim AS task-runner
 COPY --from=tasks /xtask /usr/local/bin/xtask
 ENTRYPOINT ["xtask"]
 
-FROM maven:3.9-eclipse-temurin-17 AS java-tasks
+FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS java-tasks
 COPY --from=tasks /xtask /usr/local/bin/xtask
 
 FROM toolchain AS lint

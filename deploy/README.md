@@ -64,7 +64,7 @@ For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `
 Compose smoke jobs read the dashboard through `LAKECURSOR_URL`. Override `LAKECURSOR_REPORT_ENDPOINT` to send reports to a separate listener. The smoke images use the thin readers. To test the optional transport, extract the SDK and mount its gRPC JAR into the container. Set `LAKECURSOR_GRPC_JAR` to the mounted path for Maven's integration test classpath. For example, with the SDK extracted in the current directory, run
 
 ```sh
-docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.1.jar:/opt/lakecursor-grpc.jar:ro -e LAKECURSOR_GRPC_JAR=/opt/lakecursor-grpc.jar -e LAKECURSOR_REPORT_ENDPOINT=grpc://lakecursor:50051 flink-smoke
+docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.2.jar:/opt/lakecursor-grpc.jar:ro -e LAKECURSOR_GRPC_JAR=/opt/lakecursor-grpc.jar -e LAKECURSOR_REPORT_ENDPOINT=grpc://lakecursor:50051 flink-smoke
 ```
 
 To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. This does not change Iceberg catalog or data connections. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.

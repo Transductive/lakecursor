@@ -27,22 +27,18 @@ jobs:
       LAKECURSOR_TEST_POSTGRES: postgres://postgres:ci@localhost/lw_test
       LAKECURSOR_TEST_CAP_POSTGRES: postgres://postgres:ci@localhost/lw_cap
       LAKECURSOR_TEST_UI_POSTGRES: postgres://postgres:ci@localhost/lw_ui
+      LAKECURSOR_TEST_ATOMIC_POSTGRES: postgres://postgres:ci@localhost/lw_atomic
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
-        with:
-          version: 2026.11.6
-      - run: rustup update stable --no-self-update
-      - run: rustup default stable
-      - run: rustup component add clippy rustfmt
+      - uses: ./.github/actions/setup
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             target/debug
-          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - run: mise run ci:rust
         env:
           LAKECURSOR_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -67,14 +63,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      - uses: ./.github/actions/setup
         with:
-          version: 2026.11.6
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          java: 'true'
+      - if: matrix.engine == 'mixed'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
+          path: ${{ runner.temp }}/mixed
+          key: mixed-maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: smoke-server

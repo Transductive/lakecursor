@@ -4,11 +4,11 @@
   <parent>
     <groupId>io.transductive</groupId>
     <artifactId>lakecursor-java</artifactId>
-    <version>0.0.1</version>
+    <version>0.0.2</version>
     <relativePath>../../../java/pom.xml</relativePath>
   </parent>
   <artifactId>lakecursor-flink-hudi-1.20</artifactId>
-  <version>0.0.1</version>
+  <version>0.0.2</version>
   <properties>
     <flink.version>1.20.6</flink.version>
     <hudi.version>1.2.1</hudi.version>
@@ -60,19 +60,16 @@
     <dependency>
       <groupId>org.apache.hadoop</groupId>
       <artifactId>hadoop-client-api</artifactId>
-      <version>3.4.2</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.apache.hadoop</groupId>
       <artifactId>hadoop-client-runtime</artifactId>
-      <version>3.4.2</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
-      <version>5.12.2</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -103,28 +100,13 @@
       </plugin>
       <plugin>
         <artifactId>maven-javadoc-plugin</artifactId>
-        <version>3.12.0</version>
         <configuration>
           <sourcepath>${project.basedir}/src/main/java${path.separator}${project.basedir}/../common/src/main/java${path.separator}${project.basedir}/../../../java/core/src/main/java${path.separator}${project.basedir}/../../common/src/main/java${path.separator}${project.basedir}/../../../java/hudi/src/main/java</sourcepath>
-          <subpackages>io.transductive.lakecursor</subpackages>
-          <doclint>all</doclint>
-          <failOnWarnings>true</failOnWarnings>
-          <notimestamp>true</notimestamp>
-          <nohelp>true</nohelp>
-          <detectJavaApiLink>false</detectJavaApiLink>
           <windowtitle>Lakecursor · Hudi Flink API</windowtitle>
         </configuration>
-        <executions>
-          <execution>
-            <id>api-reference</id>
-            <goals><goal>jar</goal></goals>
-          </execution>
-        </executions>
       </plugin>
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.5.3</version>
-        <configuration><argLine>${jvm.args}</argLine></configuration>
       </plugin>
     </plugins>
   </build>
@@ -135,16 +117,11 @@
         <plugins>
           <plugin>
             <artifactId>maven-failsafe-plugin</artifactId>
-            <version>3.5.3</version>
             <configuration>
-              <argLine>${jvm.args}</argLine>
               <systemPropertyVariables>
                 <org.slf4j.simpleLogger.defaultLogLevel>warn</org.slf4j.simpleLogger.defaultLogLevel>
               </systemPropertyVariables>
             </configuration>
-            <executions>
-              <execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution>
-            </executions>
           </plugin>
         </plugins>
       </build>

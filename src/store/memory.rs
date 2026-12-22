@@ -5,7 +5,7 @@ use crate::{
     disk,
     model::Model,
     protocol::{Event, Receipt},
-    retention::{DAY, Evicted, Filter, Plan, Policy},
+    retention::{Evicted, Filter, Plan, Policy},
 };
 use anyhow::Context;
 use chrono::Utc;
@@ -129,6 +129,7 @@ pub(super) struct Memory {
     retries: HashMap<String, i64>,
     seq: i64,
     last_received: i64,
+    protected_bytes: usize,
 }
 impl Memory {
     fn allocated(&self) -> i64 {
@@ -172,8 +173,7 @@ impl Memory {
 
     fn scan(&self, policy: &Policy, now: i64, filter: Option<&Filter>) -> anyhow::Result<Plan> {
         let mut plan = Plan::default();
-        let cutoff = now
-            - DAY * i64::from(filter.map_or_else(|| policy.minimum_days(), |f| f.older_than_days));
+        let cutoff = policy.cutoff(now, filter);
         for row in self
             .snapshot()?
             .iter()
@@ -181,14 +181,7 @@ impl Memory {
             .take_while(|r| r.received < cutoff)
         {
             let event = row.decode()?;
-            let eligible = match filter {
-                Some(f) => f.matches(&event),
-                None => {
-                    row.received
-                        < now - DAY * i64::from(policy.days_for(row.dataset, &event.consumer))
-                }
-            };
-            if eligible {
+            if policy.eligible(&event, row.received, now, filter) {
                 plan.ids.push(row.seq);
                 plan.bytes += row.byte_len();
             }
@@ -319,8 +312,25 @@ impl Backend for Memory {
         }
         // Keep receipt order monotone across small wall-clock adjustments.
         let now = Utc::now().timestamp_millis().max(self.last_received);
+        let seq = self.seq + 1;
+        let previous = model.protected_bytes_for(&event);
+        // Small reports normally change one reader. Near the protected-state
+        // budget, validate the actual candidate before modifying either store.
+        let growth_bound = 8192usize.saturating_add(event.encoded_len().saturating_mul(8));
+        let candidate =
+            if self.protected_bytes.saturating_add(growth_bound) > policy.limit() as usize {
+                let mut next = model.clone();
+                next.apply_at(event.clone(), now, seq);
+                let retained = self.protected_bytes - previous + next.protected_bytes_for(&event);
+                if retained > policy.limit() as usize {
+                    return Ok(Err(Error::Full));
+                }
+                Some(next)
+            } else {
+                None
+            };
         self.last_received = now;
-        self.seq += 1;
+        self.seq = seq;
         self.tail.seq.append_value(self.seq);
         self.tail.received.append_value(now);
         self.tail.ids.append_value(&event_id);
@@ -330,7 +340,13 @@ impl Backend for Memory {
         if self.tail.seq.len() >= BATCH_ROWS || self.tail.bytes() >= BATCH_BYTES {
             self.seal()?;
         }
-        model.apply_at(event, now, self.seq);
+        if let Some(next) = candidate {
+            *model = next;
+        } else {
+            model.apply_at(event.clone(), now, self.seq);
+        }
+        self.protected_bytes = self.protected_bytes - previous + model.protected_bytes_for(&event);
+        debug_assert!(self.protected_bytes <= policy.limit() as usize);
         if self.allocated() > policy.limit() {
             *pending = None;
             self.evict(&mut model, policy, now)?;
@@ -374,6 +390,7 @@ impl Backend for Memory {
         let mut usage = Usage {
             engine: "DataFusion",
             allocated: self.allocated(),
+            protected_state_bytes: Some(self.protected_bytes),
             arrow_batches: batches.len(),
             ..Default::default()
         };
@@ -437,6 +454,7 @@ impl Backend for Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retention::DAY;
     #[tokio::test]
     async fn expiry_respects_consumer_rules_and_keeps_positions() {
         let policy = Policy::new(7, r#"{"orders":{"days":4,"consumers":{"audit":10}}}"#).unwrap();

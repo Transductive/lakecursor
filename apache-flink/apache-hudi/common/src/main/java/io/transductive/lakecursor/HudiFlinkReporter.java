@@ -2,45 +2,31 @@ package io.transductive.lakecursor;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.hudi.common.table.HoodieTableMetaClient;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /** One ordered queue per coordinator. No table reads or network calls on the Flink coordinator thread. */
 final class HudiFlinkReporter implements AutoCloseable {
-    private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(HudiFlinkReporter.class);
     private static final ObjectMapper JSON = new ObjectMapper();
-    private final LakecursorHudiFlink.Config config;
     private final HoodieTableMetaClient table;
-    private final long started = System.currentTimeMillis();
-    private final ThreadPoolExecutor sender = new ThreadPoolExecutor(
-            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128), task -> {
-                var thread = new Thread(task, "lakecursor-hudi-flink");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ReaderReport.Identity identity;
+    private final OrderedReporter sender;
     private HoodieTableMetaClient reader;
     private final ReportTransport transport;
     private String previousHead;
     private final LinkedHashSet<String> confirmed = new LinkedHashSet<>();
 
     HudiFlinkReporter(LakecursorHudiFlink.Config config, HoodieTableMetaClient table) {
-        this.config = config;
         this.transport = new ReportTransport(config.endpoint(), JSON::writeValueAsBytes);
+        this.identity = new ReaderReport.Identity(config.dataset(), config.consumer(), "main", null, "Flink", "Hudi", System.currentTimeMillis());
+        this.sender = new OrderedReporter("lakecursor-hudi-flink", transport);
         this.table = table;
     }
 
     void discovered(String requested, String offset) {
-        enqueue(() -> {
+        sender.submit(() -> {
             if (reader == null) reader = HoodieTableMetaClient.reload(table);
             var timeline = HudiTimeline.read(reader);
             // For all-archived ranges Hudi can substitute an active file-slice
@@ -61,95 +47,52 @@ final class HudiFlinkReporter implements AutoCloseable {
             }
             long observedAt = System.currentTimeMillis();
             for (String id : nodes) {
-                var node = event("revision.observed");
-                node.put("timestamp_ms", observedAt);
+                var node = identity.event(ReaderReport.Kind.OBSERVED, observedAt);
                 node.put("revision", id);
                 node.put("revision_type", "instant");
                 node.put("observed_head", id.equals(head));
                 String parent = timeline.revisions().lower(id);
                 if (parent != null) node.put("parent", parent);
-                send(node);
+                transport.send(node.build());
             }
             previousHead = head;
         });
     }
 
     void progress(SplitTracker.Progress splits) {
-        var report = event("consumer.progress");
+        var report = identity.event(ReaderReport.Kind.PROGRESS);
         report.put("current", splits.revision());
         report.put("split_progress", splits);
-        enqueue(() -> sendConfirmed(report, splits));
+        var event = report.build();
+        sender.submit(() -> sendConfirmed(event, splits));
     }
 
     void processed(SplitTracker.Progress splits) {
-        var report = event("consumer.processed");
+        var report = identity.event(ReaderReport.Kind.PROCESSED);
         report.put("revision", splits.revision());
         report.put("split_progress", splits);
-        enqueue(() -> sendConfirmed(report, splits));
+        var event = report.build();
+        sender.submit(() -> sendConfirmed(event, splits));
     }
 
     void checkpoint(String offset) {
-        var report = event("consumer.checkpoint");
+        var report = identity.event(ReaderReport.Kind.CHECKPOINT);
         report.put("revision", offset);
-        enqueue(() -> {
-            if (confirmed.contains(offset)) send(report);
+        var event = report.build();
+        sender.submit(() -> {
+            if (confirmed.contains(offset)) transport.send(event);
         });
     }
 
-    private void sendConfirmed(Map<String, Object> report, SplitTracker.Progress splits) throws IOException {
+    private void sendConfirmed(ReaderReport report, SplitTracker.Progress splits) throws IOException {
         if (!confirmed.contains(splits.revision())) return;
         if (splits.workers().stream().anyMatch(worker ->
                 (!worker.current().isEmpty() && !confirmed.contains(worker.current())) ||
                 (!worker.last_finished().isEmpty() && !confirmed.contains(worker.last_finished())))) {
-            report.remove("split_progress");
+            report = report.without("split_progress");
         }
-        send(report);
-    }
-
-    private Map<String, Object> event(String type) {
-        Map<String, Object> report = new LinkedHashMap<>();
-        report.put("type", type);
-        report.put("event_id", UUID.randomUUID().toString());
-        report.put("timestamp_ms", System.currentTimeMillis());
-        report.put("run_started_ms", started);
-        report.put("dataset", config.dataset());
-        report.put("reference", "main");
-        report.put("consumer", config.consumer());
-        report.put("format", "Hudi");
-        report.put("engine", "Flink");
-        return report;
-    }
-
-    private void send(Map<String, Object> report) throws IOException {
         transport.send(report);
     }
 
-    @FunctionalInterface
-    private interface Delivery { void run() throws IOException; }
-
-    private void enqueue(Delivery delivery) {
-        try {
-            sender.execute(() -> {
-                try {
-                    delivery.run();
-                } catch (IOException | RuntimeException | LinkageError error) {
-                    LOG.warn("Dropped Lakecursor report ({})", error.getClass().getSimpleName());
-                }
-            });
-        } catch (RejectedExecutionException error) {
-            LOG.warn("Lakecursor delivery queue full or closed");
-        }
-    }
-
-    @Override public void close() {
-        sender.shutdown();
-        try {
-            if (!sender.awaitTermination(3, TimeUnit.SECONDS)) sender.shutdownNow();
-        } catch (InterruptedException error) {
-            sender.shutdownNow();
-            Thread.currentThread().interrupt();
-        } finally {
-            transport.close();
-        }
-    }
+    @Override public void close() { sender.close(); }
 }

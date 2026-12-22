@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.transductive</groupId>
   <artifactId>lakecursor-java</artifactId>
-  <version>0.0.1</version>
+  <version>0.0.2</version>
   <packaging>pom</packaging>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -12,7 +12,43 @@
   <licenses>
     <license><name>MIT License</name><url>https://opensource.org/license/mit</url></license>
   </licenses>
+  <dependencyManagement>
+    <dependencies>
+      <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version></dependency>
+      <dependency><groupId>org.apache.hadoop</groupId><artifactId>hadoop-client-api</artifactId><version>3.4.2</version></dependency>
+      <dependency><groupId>org.apache.hadoop</groupId><artifactId>hadoop-client-runtime</artifactId><version>3.4.2</version></dependency>
+    </dependencies>
+  </dependencyManagement>
   <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <artifactId>maven-javadoc-plugin</artifactId>
+          <version>3.12.0</version>
+          <configuration>
+            <subpackages>io.transductive.lakecursor</subpackages>
+            <doclint>all</doclint>
+            <failOnWarnings>true</failOnWarnings>
+            <notimestamp>true</notimestamp>
+            <nohelp>true</nohelp>
+            <detectJavaApiLink>false</detectJavaApiLink>
+          </configuration>
+          <executions>
+            <execution><id>api-reference</id><goals><goal>jar</goal></goals></execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.3</version>
+          <configuration><argLine>${jvm.args}</argLine></configuration>
+        </plugin>
+        <plugin>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <version>3.5.3</version>
+          <configuration><argLine>${jvm.args}</argLine></configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource>
@@ -41,6 +77,15 @@
   </build>
   <!-- Optional transport for integration tests. The deployed reader JAR stays thin. -->
   <profiles>
+    <profile>
+      <id>smoke</id>
+      <build><plugins><plugin>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <executions>
+          <execution><id>streaming-smoke</id><goals><goal>integration-test</goal><goal>verify</goal></goals></execution>
+        </executions>
+      </plugin></plugins></build>
+    </profile>
     <!-- Only the standalone Iceberg pipeline images need object storage and a catalog. -->
     <profile>
       <id>pipeline</id>

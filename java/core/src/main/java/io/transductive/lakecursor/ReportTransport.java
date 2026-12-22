@@ -65,6 +65,10 @@ final class ReportTransport implements AutoCloseable {
         connected = true;
     }
 
+    void send(ReaderReport report) throws IOException {
+        send(report.fields());
+    }
+
     void send(Map<String, Object> fields) throws IOException {
         open();
         if (fields.get("split_progress") instanceof Splits splits) {
@@ -96,12 +100,17 @@ final class ReportTransport implements AutoCloseable {
 
     private int post(byte[] body, boolean binary) throws IOException {
         if (body.length > maxReportBytes) return 413;
+        int status;
         try {
-            return http.post(body, binary);
+            status = http.post(body, binary);
         } catch (IOException failure) {
             if (Thread.currentThread().isInterrupted()) throw failure;
             return http.post(body, binary);
         }
+        if ((status == 503 || status == 429) && !Thread.currentThread().isInterrupted()) {
+            return http.post(body, binary);
+        }
+        return status;
     }
 
     @Override public synchronized void close() {

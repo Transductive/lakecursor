@@ -3,10 +3,11 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{env, fs, process::Command, time::Instant};
 
-const DATABASES: [(&str, &str); 3] = [
+const DATABASES: [(&str, &str); 4] = [
     ("LAKECURSOR_TEST_POSTGRES", "lw_test"),
     ("LAKECURSOR_TEST_CAP_POSTGRES", "lw_cap"),
     ("LAKECURSOR_TEST_UI_POSTGRES", "lw_ui"),
+    ("LAKECURSOR_TEST_ATOMIC_POSTGRES", "lw_atomic"),
 ];
 
 fn create_databases(id: &str) -> Result<()> {
@@ -96,37 +97,82 @@ pub fn ci_rust() -> Result<()> {
     Ok(())
 }
 
-pub fn mixed() -> Result<()> {
-    // Keep Lakecursor running so the final reader positions remain inspectable.
-    // Let both jobs finish their assertions, even if one exits a little earlier.
-    source_compose(&["up", "--build", "--wait", "lakecursor", "rustfs"]).run()?;
-    let result = source_compose(&[
-        "up",
-        "--build",
-        "--no-deps",
-        "--abort-on-container-failure",
-        "flink",
-        "spark",
-    ])
-    .run();
-    let cleanup = source_compose(&["stop", "rustfs"]).run();
+/// Source builds keep the dashboard running for local development. CI tests
+/// the pull-only Compose file in an isolated project and removes its volumes.
+pub fn mixed(published: bool) -> Result<()> {
+    let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
+    let project = format!("lakecursor-release-{}", &revision[..12]);
+    let compose = |args: &[&str]| {
+        if published {
+            let mut cmd = docker(&["compose", "-p", &project, "--profile", "smoke"]);
+            cmd.args(args);
+            cmd.env("LAKECURSOR_IMAGE_TAG", format!("sha-{revision}"));
+            cmd
+        } else {
+            let mut cmd = source_compose(args);
+            cmd.env("LAKECURSOR_BUILD_REVISION", &revision);
+            cmd
+        }
+    };
+    let result = (|| {
+        if published {
+            compose(&["pull"]).run()?;
+            compose(&[
+                "up",
+                "--no-build",
+                "--pull",
+                "never",
+                "--wait",
+                "lakecursor",
+                "rustfs",
+            ])
+            .run()?;
+            compose(&[
+                "up",
+                "--no-build",
+                "--pull",
+                "never",
+                "--no-deps",
+                "--abort-on-container-failure",
+                "flink",
+                "spark",
+            ])
+            .run()?;
+        } else {
+            compose(&["up", "--build", "--wait", "lakecursor", "rustfs"]).run()?;
+            compose(&[
+                "up",
+                "--build",
+                "--no-deps",
+                "--abort-on-container-failure",
+                "flink",
+                "spark",
+            ])
+            .run()?;
+        }
+        for engine in ["flink", "spark"] {
+            let id = compose(&["ps", "-aq", engine]).read()?;
+            let status = docker(&[
+                "inspect",
+                "-f",
+                "{{.State.Status}} {{.State.ExitCode}}",
+                &id,
+            ])
+            .read()?;
+            ensure!(
+                status == "exited 0",
+                "{engine} did not finish successfully: {status}"
+            );
+        }
+        Ok(())
+    })();
+    let cleanup = if published {
+        compose(&["down", "--volumes"]).run()
+    } else {
+        compose(&["stop", "rustfs"]).run()
+    };
     result?;
-    cleanup?;
-    for engine in ["flink", "spark"] {
-        let id = source_compose(&["ps", "-aq", engine]).read()?;
-        let status = docker(&[
-            "inspect",
-            "-f",
-            "{{.State.Status}} {{.State.ExitCode}}",
-            &id,
-        ])
-        .read()?;
-        ensure!(
-            status == "exited 0",
-            "{engine} did not finish successfully: {status}"
-        );
-    }
-    Ok(())
+    cleanup
 }
 
 pub fn flink(mode: &str, args: &[String]) -> Result<()> {

@@ -119,10 +119,10 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "docker compose --profile smoke config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
+run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
 
 [tasks."ci:rust"]
-description = "Native Rust checks for CI with three disposable PostgreSQL databases"
+description = "Native Rust checks for CI with four disposable PostgreSQL databases"
 run = "cargo xtask ci:rust"
 
 [tasks."ci:smoke"]
@@ -145,3 +145,20 @@ run = "cargo xtask release:publish"
 description = "Create all release artifacts locally without publishing"
 depends = ["site:check"]
 run = "cargo xtask release:bundle"
+
+
+[tasks."ci:sdk"]
+description = "Package the readers with native Maven and render the guide"
+run = ["cargo xtask sdk-native", "cargo xtask site:build"]
+
+[tasks."smoke:published"]
+description = "Pull and verify release Compose images in a disposable project"
+run = "cargo xtask smoke:published"
+
+[tasks."release:bundle-published"]
+description = "Archive the tested public AMD64 image and release checksums"
+run = "cargo xtask release:bundle-published"
+
+[tasks."images:promote"]
+description = "CI only, promote verified release candidate manifests to version and latest"
+run = "cargo xtask images:promote"

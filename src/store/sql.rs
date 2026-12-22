@@ -1,9 +1,12 @@
-use super::{Backend, Error, History, Pending, Usage};
+use super::{
+    Backend, Error, History, Pending, Usage,
+    sql_retention::{self, Capacity},
+};
 use crate::{
     archive, disk,
     model::Model,
     protocol::{Event, Receipt},
-    retention::{self, Capacity, Filter, Plan, Policy},
+    retention::{Filter, Plan, Policy},
 };
 use anyhow::Context;
 use chrono::Utc;
@@ -52,6 +55,7 @@ impl Sql {
         } else {
             (Model::default(), 0i64)
         };
+        model.last_sequence = model.last_sequence.max(seq);
         loop {
             let rows = sqlx::query(&format!(
                 "{} WHERE seq > $1 ORDER BY seq LIMIT 1024",
@@ -80,12 +84,12 @@ impl Sql {
                 }
             }
         }
-        retention::recent(&mut db, &mut model).await?;
+        sql_retention::recent(&mut db, &mut model).await?;
 
         Ok((
             Self {
                 db,
-                cap: Capacity::new(sqlite, policy),
+                cap: Capacity::from_projection(sqlite, policy, &model),
             },
             model,
         ))
@@ -117,17 +121,19 @@ impl Backend for Sql {
             *pending = None;
             let mut next = view.read().await.clone();
             bytes = self.cap.roll(&mut tx, &mut next, policy, now).await?;
-            retention::recent(&mut tx, &mut next).await?;
+            sql_retention::recent(&mut tx, &mut next).await?;
             candidate = Some(next);
         }
-        tx.commit().await?;
+        let mut refreshed = self.cap.clone();
         if new || candidate.is_some() {
-            self.cap.refresh(&mut self.db).await?;
+            refreshed.refresh(&mut tx).await?;
         }
+        refreshed.allocated = bytes;
+        tx.commit().await?;
+        self.cap = refreshed;
         if let Some(next) = candidate {
             *view.write().await = next;
         }
-        self.cap.allocated = bytes;
         Ok(())
     }
     async fn sweep(
@@ -144,7 +150,7 @@ impl Backend for Sql {
         now: i64,
         filter: &Filter,
     ) -> anyhow::Result<Plan> {
-        retention::scan(&mut self.db, policy, now, Some(filter)).await
+        sql_retention::scan(&mut self.db, policy, now, Some(filter)).await
     }
     async fn clear(
         &mut self,
@@ -183,8 +189,8 @@ impl Backend for Sql {
         Ok(page)
     }
 
-    // Most PostgreSQL reports need one round trip. The server returns allocation
-    // with the insert. Near the cap, keep the insert and any eviction atomic.
+    // A write, its capacity reconciliation, and any recovery checkpoint
+    // share a transaction. Publish the projection only after commit succeeds.
     async fn append(
         &mut self,
         view: &RwLock<Model>,
@@ -199,104 +205,68 @@ impl Backend for Sql {
             let body = disk::encode(&mut event);
             let now = Utc::now().timestamp_millis();
             let seq = cap.next;
-            let seal = seq % (archive::BATCH as i64) == 0;
+            let seal = seq % archive::BATCH as i64 == 0;
+            let mut tx = db.begin().await?;
             let known = cap.names.get(&event.dataset).copied();
-            let guarded =
-                cap.sqlite || known.is_none() || seal || cap.allocated + 262144 >= cap.limit;
-            let mut transaction;
-            let mut candidate = None;
-            let mut registered = None;
-            let inserted = if guarded {
-                let mut tx = db.begin().await?;
-                let id = if let Some(id) = known {
-                    id
-                } else {
-                    let id = disk::dataset_id(&mut tx, &event.dataset).await?;
-                    registered = Some(id);
-                    id
-                };
-                let added = sqlx::query(
-                    "INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
-                VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
-                )
-                .bind(seq)
-                .bind(now)
-                .bind(id)
-                .bind(body.len() as i32)
-                .bind(&event_id)
-                .execute(&mut *tx)
-                .await?;
-                let result = if added.rows_affected() == 1 {
-                    sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES($1,$2)")
-                        .bind(seq)
-                        .bind(body)
-                        .execute(&mut *tx)
-                        .await?;
-                    if seal {
-                        archive::seal(
-                            &mut tx,
-                            !cap.sqlite && seq % (5 * archive::BATCH as i64) == 0,
-                        )
-                        .await?;
-                    }
-                    Some(disk::allocation(&mut tx, cap.sqlite).await?)
-                } else {
-                    None
-                };
-                transaction = Some(tx);
-                result
-            } else {
-                // The PostgreSQL fast path writes both rows or neither in one statement.
-                let result = sqlx::query_scalar::<_, i64>(&format!(
-                    "WITH added AS (
-                INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
-                VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING RETURNING seq)
-                INSERT INTO lakecursor_hot(seq,payload)
-                SELECT seq,$6 FROM added RETURNING {}",
-                    disk::PG_SIZE
-                ))
-                .bind(seq)
-                .bind(now)
-                .bind(known)
-                .bind(body.len() as i32)
-                .bind(&event_id)
-                .bind(body)
-                .fetch_optional(&mut *db)
-                .await?;
-                transaction = if result.is_some_and(|bytes| bytes > cap.limit) {
-                    Some(db.begin().await?)
-                } else {
-                    None
-                };
-                result
+            let id = match known {
+                Some(id) => id,
+                None => disk::dataset_id(&mut tx, &event.dataset).await?,
             };
-            if let Some(mut bytes) = inserted {
+            let added = sqlx::query(
+                "INSERT INTO lakecursor_events(seq,received,dataset_id,body_bytes,event_id)
+                 VALUES ($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING",
+            )
+            .bind(seq)
+            .bind(now)
+            .bind(id)
+            .bind(body.len() as i32)
+            .bind(&event_id)
+            .execute(&mut *tx)
+            .await?;
+            if added.rows_affected() == 1 {
+                sqlx::query("INSERT INTO lakecursor_hot(seq,payload) VALUES($1,$2)")
+                    .bind(seq)
+                    .bind(body)
+                    .execute(&mut *tx)
+                    .await?;
+                if seal {
+                    archive::seal(
+                        &mut tx,
+                        !cap.sqlite && seq % (5 * archive::BATCH as i64) == 0,
+                    )
+                    .await?;
+                }
+                let mut bytes = disk::allocation(&mut tx, cap.sqlite).await?;
+                let mut rolled = None;
                 if bytes > cap.limit {
-                    *pending = None;
                     let mut next = view.read().await.clone();
                     next.apply_at(event.clone(), now, seq);
-                    let conn = transaction
-                        .as_deref_mut()
-                        .context("rollover requires a transaction")?;
-                    bytes = cap.roll(conn, &mut next, policy, now).await?;
-                    retention::recent(conn, &mut next).await?;
-                    cap.refresh(conn).await?;
-                    candidate = Some(next);
+                    bytes = match cap.roll(&mut tx, &mut next, policy, now).await {
+                        Ok(bytes) => bytes,
+                        Err(err) => {
+                            tx.rollback().await?;
+                            return Err(err);
+                        }
+                    };
+                    sql_retention::recent(&mut tx, &mut next).await?;
+                    let mut refreshed = cap.clone();
+                    refreshed.next = seq + 1;
+                    refreshed.refresh(&mut tx).await?;
+                    refreshed.allocated = bytes;
+                    rolled = Some((next, refreshed));
                 }
-                if let Some(tx) = transaction {
-                    tx.commit().await?;
-                }
-                cap.allocated = bytes;
-                if candidate.is_none() {
-                    cap.next += 1;
-                    if let Some(id) = registered {
-                        cap.names.insert(event.dataset.clone(), id);
-                    }
-                }
+                tx.commit().await?;
                 let mut model = view.write().await;
-                if let Some(next) = candidate {
+                if let Some((next, refreshed)) = rolled {
+                    *pending = None;
+                    *cap = refreshed;
                     *model = next;
                 } else {
+                    cap.allocated = bytes;
+                    cap.next = seq + 1;
+                    if known.is_none() {
+                        cap.names.insert(event.dataset.clone(), id);
+                    }
                     model.apply_at(event, now, seq);
                 }
                 return Ok(Ok(Receipt {
@@ -304,6 +274,8 @@ impl Backend for Sql {
                     duplicate: false,
                 }));
             }
+            // A duplicate may have registered a dataset; discard that insert.
+            tx.rollback().await?;
         }
         // Preserve idempotence even if a previously valid event would now conflict.
         let rows = sqlx::query(&format!("{} WHERE event_id=$1", archive::SELECT))

@@ -123,13 +123,19 @@ async fn main() -> anyhow::Result<()> {
         &opts.base_path,
     )?);
     let service = tonic::service::interceptor::InterceptedService::new(
-        IngestionServer::new(store).max_decoding_message_size(max_bytes),
+        IngestionServer::new(store.clone()).max_decoding_message_size(max_bytes),
         auth,
     );
     tokio::select! {
         result=axum::serve(http,routes)=>result?,
         result=Server::builder().add_service(service).serve_with_incoming(TcpListenerStream::new(grpc))=>result?,
         _=tokio::signal::ctrl_c()=>{},
+    }
+    if store.available() {
+        store
+            .shutdown()
+            .await
+            .map_err(|error| anyhow::anyhow!("storage shutdown failed: {error:?}"))?;
     }
     Ok(())
 }

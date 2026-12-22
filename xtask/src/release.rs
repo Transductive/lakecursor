@@ -35,16 +35,23 @@ fn image_names(root: &std::path::Path) -> Result<Vec<String>> {
 
 // The workflow publishes manifest lists only after both native smoke jobs succeed.
 pub fn images(publish: bool) -> Result<()> {
+    let release = env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag");
+    let version_tag = format!("v{}", version()?);
+    let reference = env::var("GITHUB_REF")?;
     ensure!(
         env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
-            && env::var("GITHUB_REF").as_deref() == Ok("refs/heads/main"),
-        "Run the image workflow on Transductive/lakecursor main"
+            && (reference == "refs/heads/main"
+                || (release && reference == format!("refs/tags/{version_tag}"))),
+        "Run the image workflow on Transductive/lakecursor main or a version tag"
     );
-    let sha = env::var("GITHUB_SHA")?;
-    ensure!(
-        Command::new("git").args(["rev-parse", "HEAD"]).read()? == sha,
-        "Unexpected checkout"
-    );
+    let sha = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
+    let expected = Command::new("git")
+        .args([
+            "rev-parse",
+            &format!("{}^{{commit}}", env::var("GITHUB_SHA")?),
+        ])
+        .read()?;
+    ensure!(sha == expected, "Unexpected checkout");
     for name in image_names(&env::current_dir()?)? {
         let repo = format!("ghcr.io/transductive/{name}");
         let revision = format!("{repo}:sha-{sha}");
@@ -55,14 +62,24 @@ pub fn images(publish: bool) -> Result<()> {
                 "create",
                 "--tag",
                 &revision,
-                "--tag",
-                &format!("{repo}:latest"),
                 &format!("{revision}-amd64"),
                 &format!("{revision}-arm64"),
             ])
             .run()?;
         } else {
             let local = format!("{name}:local");
+            ensure!(
+                docker(&[
+                    "image",
+                    "inspect",
+                    "--format",
+                    "{{index .Config.Labels \"org.opencontainers.image.revision\"}}",
+                    &local
+                ])
+                .read()?
+                    == sha,
+                "Image was not built from the tested commit"
+            );
             let arch =
                 docker(&["image", "inspect", "--format", "{{.Architecture}}", &local]).read()?;
             ensure!(
@@ -83,6 +100,32 @@ pub fn images(publish: bool) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
             }
         }
+    }
+    Ok(())
+}
+
+/// Only a tagged release promotes the candidate tested through public Compose.
+pub fn promote() -> Result<()> {
+    let version = format!("v{}", version()?);
+    ensure!(
+        env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
+            && env::var("GITHUB_REF").as_deref() == Ok(&format!("refs/tags/{version}")),
+        "Promotion requires a Lakecursor release tag"
+    );
+    let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
+    for name in image_names(&env::current_dir()?)? {
+        let repo = format!("ghcr.io/transductive/{name}");
+        docker(&[
+            "buildx",
+            "imagetools",
+            "create",
+            "--tag",
+            &format!("{repo}:{version}"),
+            "--tag",
+            &format!("{repo}:latest"),
+            &format!("{repo}:sha-{revision}"),
+        ])
+        .run()?;
     }
     Ok(())
 }
@@ -128,24 +171,17 @@ fn reader_artifacts_match_engine_lines() -> Result<()> {
 fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
     let public = include_str!("../../compose.yaml");
     let local = include_str!("../../compose.build.yaml");
-    let mut revision = None;
-    for name in image_names(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .as_path(),
-    )? {
-        let image = format!("image: ghcr.io/transductive/{name}:sha-");
-        let sha = public
-            .lines()
-            .find_map(|line| line.trim().strip_prefix(&image))
-            .with_context(|| format!("Missing {image}"))?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let manifest = fs::read_to_string(root.join("Cargo.toml"))?.parse::<toml::Table>()?;
+    let version = manifest["package"]["version"]
+        .as_str()
+        .context("Missing version")?;
+    for name in image_names(&root)? {
+        let image =
+            format!("image: ghcr.io/transductive/{name}:${{LAKECURSOR_IMAGE_TAG:-v{version}}}");
         ensure!(
-            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "Pin {name} to the full commit SHA"
-        );
-        ensure!(
-            *revision.get_or_insert(sha) == sha,
-            "All three images must come from the same commit"
+            public.lines().any(|line| line.trim() == image),
+            "Missing release image {image}"
         );
         let image = format!("image: {name}:local");
         ensure!(
@@ -153,10 +189,7 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
             "Missing {image}"
         );
     }
-    let simulator = format!(
-        "ghcr.io/transductive/lakecursor:sha-{} --demo",
-        revision.context("Missing service revision")?
-    );
+    let simulator = format!("ghcr.io/transductive/lakecursor:v{version} --demo");
     for (file, guide) in [
         ("README.md", include_str!("../../README.md")),
         (
@@ -323,7 +356,7 @@ fn archive_sums() -> Result<String> {
     Ok(sums)
 }
 
-pub fn bundle() -> Result<()> {
+pub fn bundle(published: bool) -> Result<()> {
     let v = version()?;
     sdk(&v)?;
     let mut site = zip::ZipArchive::new(File::open(SITE)?)?;
@@ -333,17 +366,35 @@ pub fn bundle() -> Result<()> {
     }
     let image = format!("lakecursor:v{v}");
     let revision = Command::new("git").args(["rev-parse", "HEAD"]).read()?;
-    docker(&[
-        "build",
-        "--platform",
-        "linux/amd64",
-        "--label",
-        &format!("org.opencontainers.image.revision={revision}"),
-        "-t",
-        &image,
-        ".",
-    ])
-    .run()?;
+    if published {
+        let source = format!("ghcr.io/transductive/lakecursor:sha-{revision}");
+        docker(&["pull", "--platform", "linux/amd64", &source]).run()?;
+        docker(&["tag", &source, &image]).run()?;
+        ensure!(
+            docker(&[
+                "image",
+                "inspect",
+                "--format",
+                "{{index .Config.Labels \"org.opencontainers.image.revision\"}}",
+                &image
+            ])
+            .read()?
+                == revision,
+            "Published image provenance mismatch"
+        );
+    } else {
+        docker(&[
+            "build",
+            "--platform",
+            "linux/amd64",
+            "--label",
+            &format!("org.opencontainers.image.revision={revision}"),
+            "-t",
+            &image,
+            ".",
+        ])
+        .run()?;
+    }
     ensure!(
         docker(&["run", "--rm", &image, "--version"]).read()? == format!("lakecursor {v}"),
         "Wrong image version"
