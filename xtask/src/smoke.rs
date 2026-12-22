@@ -244,7 +244,7 @@ fn rss() -> Result<u64> {
         .split_whitespace();
     Ok(parts.next().context("Missing RSS")?.parse()?)
 }
-fn sample(client: &ureq::Agent, count: u32) -> Result<()> {
+fn sample(client: &ureq::Agent, count: u32, latency: &mut Vec<f64>) -> Result<()> {
     let before = rss()?;
     let start = Instant::now();
     let view = api(client, "overview", None)?;
@@ -259,12 +259,35 @@ fn sample(client: &ureq::Agent, count: u32) -> Result<()> {
     );
     let after = rss()?;
     let storage = api(client, "storage", None)?;
+    latency.sort_by(f64::total_cmp);
+    let percentile = |p: usize| {
+        if latency.is_empty() {
+            0.0
+        } else {
+            latency[(latency.len() - 1) * p / 100]
+        }
+    };
+    let p50 = percentile(50);
+    let p95 = percentile(95);
     println!(
-        "{count},{},{},{before},{after},{ms:.1}",
+        "{count},{},{},{before},{after},{ms:.1},{p50:.3},{p95:.3}",
         storage["reports"], storage["allocated_bytes"]
     );
+    latency.clear();
     Ok(())
 }
+fn seed_event(client: &ureq::Agent, latency: &mut Vec<f64>, mut body: Value) -> Result<()> {
+    body["dataset"] = json!("bench.orders");
+    body["format"] = json!("Iceberg");
+    let start = Instant::now();
+    ensure!(
+        api(client, "events", Some(body))?["duplicate"] != true,
+        "Duplicate benchmark event"
+    );
+    latency.push(start.elapsed().as_secs_f64() * 1000.);
+    Ok(())
+}
+
 fn seed(count: u32) -> Result<()> {
     ensure!(
         fs::read_to_string("/proc/1/comm")?.trim() == "lakecursor",
@@ -276,19 +299,15 @@ fn seed(count: u32) -> Result<()> {
         api(&client, "storage", None)?["reports"] == 0,
         "Expected a fresh store"
     );
-    let event = |mut body: Value| -> Result<()> {
-        body["dataset"] = json!("bench.orders");
-        body["format"] = json!("Iceberg");
-        ensure!(
-            api(&client, "events", Some(body))?["duplicate"] != true,
-            "Duplicate benchmark event"
-        );
-        Ok(())
-    };
-    println!("readers,reports,allocated_bytes,rss_before_kib,rss_after_kib,overview_ms");
-    sample(&client, 0)?;
+    let mut latency = Vec::new();
+    println!(
+        "readers,reports,allocated_bytes,rss_before_kib,rss_after_kib,overview_ms,ingest_p50_ms,ingest_p95_ms"
+    );
+    sample(&client, 0, &mut latency)?;
     for i in 1..=100 {
-        event(
+        seed_event(
+            &client,
+            &mut latency,
             json!({"event_id":format!("snapshot-{i}"),"type":"revision.observed","revision":i.to_string(),
             "parent":if i>1{(i-1).to_string()}else{String::new()},"root":i==1,"bytes":1000000,"records":5000,"files":10,"operation":"append","observed_head":true}),
         )?;
@@ -306,12 +325,12 @@ fn seed(count: u32) -> Result<()> {
             progress["split_progress"] =
                 json!({"revision":rev,"total":10,"finished":10,"workers":workers});
         }
-        event(progress)?;
+        seed_event(&client, &mut latency, progress)?;
         reader["type"] = json!("consumer.checkpoint");
         reader["event_id"] = json!(format!("ck-{i}"));
-        event(reader)?;
+        seed_event(&client, &mut latency, reader)?;
         if [1000, 5000, count].contains(&i) {
-            sample(&client, i)?;
+            sample(&client, i, &mut latency)?;
         }
     }
     Ok(())
@@ -337,6 +356,7 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
         ".",
     ])
     .run()?;
+    let image = env::var("LAKECURSOR_BENCH_IMAGE").unwrap_or_else(|_| "lakecursor:local".into());
     let db;
     let server = if args.len() == 2 {
         db = database()?;
@@ -345,10 +365,10 @@ pub fn bench(args: &[String], client: bool) -> Result<()> {
             &format!("container:{}", db.0),
             "-e",
             "LAKECURSOR_DATABASE_URL=postgres://postgres@127.0.0.1/postgres",
-            "lakecursor:local",
+            &image,
         ])?
     } else {
-        Container::start(&["--network", "none", "lakecursor:local"])?
+        Container::start(&["--network", "none", &image])?
     };
     let namespace = format!("container:{}", server.0);
     docker(&[

@@ -1,6 +1,6 @@
 //! Volatile report storage. Only the last batch is mutable. SQL snapshots
 //! share the sealed Arrow buffers and copy at most one small write buffer.
-use super::{Backend, Error, History, Pending, Usage};
+use super::{Backend, Error, History, Pending, Usage, UsageQuery};
 use crate::{
     disk,
     model::Model,
@@ -385,7 +385,7 @@ impl Backend for Memory {
         Ok(page)
     }
 
-    async fn usage(&mut self) -> anyhow::Result<Usage> {
+    async fn prepare_usage(&mut self) -> anyhow::Result<UsageQuery> {
         let batches = self.snapshot()?;
         let mut usage = Usage {
             engine: "DataFusion",
@@ -395,14 +395,16 @@ impl Backend for Memory {
             ..Default::default()
         };
         if batches.is_empty() {
-            return Ok(usage);
+            return Ok(UsageQuery::Ready(usage));
         }
-        // Scope the catalog to this snapshot: a session must never pin an
-        // evicted batch. Only fixed internal SQL is accepted.
-        let ctx = SessionContext::new_with_config(SessionConfig::new().with_target_partitions(1));
-        let table = MemTable::try_new(batches[0].schema(), vec![batches])?;
-        ctx.register_table("reports", Arc::new(table))?;
-        let result = ctx
+        Ok(UsageQuery::Snapshot(Box::pin(async move {
+            // Scope the catalog to this snapshot: a session must never pin an
+            // evicted batch. Only fixed internal SQL is accepted.
+            let ctx =
+                SessionContext::new_with_config(SessionConfig::new().with_target_partitions(1));
+            let table = MemTable::try_new(batches[0].schema(), vec![batches])?;
+            ctx.register_table("reports", Arc::new(table))?;
+            let result = ctx
             .sql(
                 "SELECT dataset, count(*), sum(octet_length(event_id)+28+octet_length(dataset)+octet_length(payload)),
           sum(octet_length(payload)), min(received), max(received) FROM reports GROUP BY dataset",
@@ -410,15 +412,16 @@ impl Backend for Memory {
             .await?
             .collect()
             .await?;
-        for batch in result {
-            let names = batch.column(0).as_string::<i32>();
-            for i in 0..batch.num_rows() {
-                let n = |col| batch.column(col).as_primitive::<Int64Type>().value(i);
-                usage.add(names.value(i).into(), n(1), n(2), n(3), n(4), n(5));
+            for batch in result {
+                let names = batch.column(0).as_string::<i32>();
+                for i in 0..batch.num_rows() {
+                    let n = |col| batch.column(col).as_primitive::<Int64Type>().value(i);
+                    usage.add(names.value(i).into(), n(1), n(2), n(3), n(4), n(5));
+                }
             }
-        }
-        usage.stored = usage.body;
-        Ok(usage)
+            usage.stored = usage.body;
+            Ok(usage)
+        })))
     }
 
     async fn sweep(
@@ -479,7 +482,13 @@ mod tests {
         }
         let now = memory.last_received;
         memory.sweep(&view, &policy, now + 8 * DAY).await.unwrap();
-        let stats = memory.usage().await.unwrap();
+        let stats = memory
+            .prepare_usage()
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
         assert_eq!(stats.count, 1);
         assert_eq!(stats.allocated, stats.raw + 12);
         assert_eq!(view.read().await.recent[0].consumer, "audit");

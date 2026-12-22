@@ -1,4 +1,4 @@
-use super::{CHECKPOINT, EXPIRE, OBSERVE, PROCESSED, PROGRESS, UPDATE};
+use super::{EventKind, EventKind::*, PROGRESS};
 use crate::protocol::Event;
 use std::collections::BTreeSet;
 
@@ -40,6 +40,8 @@ impl Event {
         if self.event_id.is_empty() || self.dataset.is_empty() {
             return Err("event_id and dataset are required");
         }
+        let kind = EventKind::parse(&self.kind)
+            .ok_or("unsupported event type or missing/invalid reporter or position")?;
         if self
             .timestamp_ms
             .is_some_and(|t| t <= 0 || t > now + 30_000)
@@ -47,24 +49,25 @@ impl Event {
             return Err("invalid timestamp_ms or clock more than 30s ahead");
         }
         if !self.reference_type.is_empty()
-            && (self.kind != UPDATE || !matches!(self.reference_type.as_str(), "branch" | "tag"))
+            && (kind != ReferenceUpdated
+                || !matches!(self.reference_type.as_str(), "branch" | "tag"))
         {
             return Err("reference_type must be branch or tag on reference.updated");
         }
-        if !self.revision_type.is_empty() && self.kind != OBSERVE {
+        if !self.revision_type.is_empty() && kind != RevisionObserved {
             return Err("revision_type belongs to a revision event");
         }
-        if self.observed_head && self.kind != OBSERVE {
+        if self.observed_head && kind != RevisionObserved {
             return Err("observed_head belongs to revision.observed");
         }
         if self
             .committed_at_ms
-            .is_some_and(|ms| self.kind != OBSERVE || ms <= 0 || ms > now + 30_000)
+            .is_some_and(|ms| kind != RevisionObserved || ms <= 0 || ms > now + 30_000)
         {
             return Err("invalid observation commit time");
         }
         if !self.operation.is_empty()
-            && (self.kind != OBSERVE
+            && (kind != RevisionObserved
                 || !matches!(
                     self.operation.as_str(),
                     "append" | "replace" | "delete" | "overwrite"
@@ -79,7 +82,7 @@ impl Event {
         ]
         .into_iter()
         .flatten()
-        .any(|n| !matches!(self.kind.as_str(), PROCESSED | CHECKPOINT) || n < 0)
+        .any(|n| !matches!(kind, ReaderProcessed | ReaderCheckpoint) || n < 0)
         {
             return Err(
                 "measured work must be nonnegative and belongs to a processing completion or checkpoint",
@@ -89,8 +92,8 @@ impl Event {
         if self.run_started_ms.is_some_and(|start| {
             !consumer
                 || !matches!(
-                    self.kind.as_str(),
-                    OBSERVE | PROGRESS | PROCESSED | CHECKPOINT
+                    kind,
+                    RevisionObserved | ReaderProgress | ReaderProcessed | ReaderCheckpoint
                 )
                 || start <= 0
                 || start > self.timestamp_ms.unwrap_or(now)
@@ -100,7 +103,7 @@ impl Event {
         if !consumer && !self.instance.is_empty() {
             return Err("instance requires a consumer");
         }
-        if self.kind != OBSERVE
+        if kind != RevisionObserved
             && (self.root
                 || !self.parent.is_empty()
                 || self.records.is_some()
@@ -109,30 +112,28 @@ impl Event {
         {
             return Err("lineage and counts belong to revision events");
         }
-        if self.kind != PROGRESS && (!self.current.is_empty() || !self.next.is_empty()) {
+        if kind != ReaderProgress && (!self.current.is_empty() || !self.next.is_empty()) {
             return Err("current and next belong to consumer.progress");
         }
         if let Some(p) = &self.spark_batch {
-            let matches_position =
-                match (self.format.eq_ignore_ascii_case("hudi"), self.kind.as_str()) {
-                    (true, PROCESSED) => {
-                        p.revision == self.revision
-                            && p.file_position.is_none()
-                            && p.added_files.is_none()
-                    }
-                    (false, PROGRESS) => {
-                        p.revision == self.current
-                            && p.file_position.is_some_and(|pos| {
-                                pos >= 0 && p.added_files.is_none_or(|n| pos < n)
-                            })
-                    }
-                    (false, PROCESSED) => {
-                        p.revision == self.revision
-                            && p.added_files == p.file_position
-                            && p.file_position.is_some_and(|pos| pos > 0)
-                    }
-                    _ => false,
-                };
+            let matches_position = match (self.format.eq_ignore_ascii_case("hudi"), kind) {
+                (true, ReaderProcessed) => {
+                    p.revision == self.revision
+                        && p.file_position.is_none()
+                        && p.added_files.is_none()
+                }
+                (false, ReaderProgress) => {
+                    p.revision == self.current
+                        && p.file_position
+                            .is_some_and(|pos| pos >= 0 && p.added_files.is_none_or(|n| pos < n))
+                }
+                (false, ReaderProcessed) => {
+                    p.revision == self.revision
+                        && p.added_files == p.file_position
+                        && p.file_position.is_some_and(|pos| pos > 0)
+                }
+                _ => false,
+            };
             if self.engine != "Spark"
                 || self.split_progress.is_some()
                 || !matches_position
@@ -150,9 +151,9 @@ impl Event {
             }
         }
         if let Some(p) = &self.split_progress {
-            let valid = match self.kind.as_str() {
-                PROCESSED => p.revision == self.revision && p.finished == p.total,
-                PROGRESS => p.revision == self.current && p.finished < p.total,
+            let valid = match kind {
+                ReaderProcessed => p.revision == self.revision && p.finished == p.total,
+                ReaderProgress => p.revision == self.current && p.finished < p.total,
                 _ => false,
             };
             let mut ids = BTreeSet::new();
@@ -182,8 +183,8 @@ impl Event {
         {
             return Err("counts cannot be negative");
         }
-        match self.kind.as_str() {
-            OBSERVE => {
+        match kind {
+            RevisionObserved => {
                 if self.revision.is_empty() {
                     return Err("revision required");
                 }
@@ -191,9 +192,9 @@ impl Event {
                     return Err("invalid revision parent");
                 }
             }
-            UPDATE | EXPIRE if !self.revision.is_empty() => (),
-            PROCESSED | CHECKPOINT if consumer && !self.revision.is_empty() => (),
-            PROGRESS if consumer && !self.current.is_empty() && self.revision.is_empty() => (),
+            ReferenceUpdated | RevisionExpired if !self.revision.is_empty() => {}
+            ReaderProcessed | ReaderCheckpoint if consumer && !self.revision.is_empty() => {}
+            ReaderProgress if consumer && !self.current.is_empty() && self.revision.is_empty() => {}
             _ => return Err("unsupported event type or missing/invalid reporter or position"),
         }
         Ok(())

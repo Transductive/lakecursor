@@ -11,6 +11,7 @@ pub(super) async fn run(
     mut rx: mpsc::Receiver<Command>,
 ) {
     let mut pending: Pending = None;
+    let mut usage_task: Option<tokio::task::JoinHandle<()>> = None;
     let mut shutdown: Option<tokio::sync::oneshot::Sender<()>> = None;
     let period = std::time::Duration::from_secs(3600);
     let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
@@ -32,10 +33,14 @@ pub(super) async fn run(
         };
         let (event, reply) = match cmd {
             None => {
+                drop(backend);
+                if let Some(task) = usage_task {
+                    let _ = task.await;
+                }
                 if let Some(reply) = shutdown {
                     let _ = reply.send(());
                 }
-                break;
+                return;
             }
             Some(Command::Report(event, reply)) => (*event, reply),
             Some(Command::Shutdown(reply)) => {
@@ -50,6 +55,39 @@ pub(super) async fn run(
                         .await
                         .map_err(|_| Error::Unavailable),
                 );
+                continue;
+            }
+            Some(Command::Admin(Action::Usage, reply)) => {
+                if usage_task.as_ref().is_some_and(|task| !task.is_finished()) {
+                    let _ = reply.send(Err(Error::Busy));
+                    continue;
+                }
+                match backend.prepare_usage().await {
+                    Ok(query) => {
+                        let context = admin::UsageContext::capture(
+                            &*projection.read().await,
+                            &rules,
+                            Utc::now().timestamp_millis(),
+                        );
+                        let policy = rules.clone();
+                        // At most one outstanding usage snapshot per store. It
+                        // releases all Arrow buffers when the query finishes.
+                        usage_task = Some(tokio::spawn(async move {
+                            let result = match query.collect().await {
+                                Ok(usage) => usage.render(context, &policy),
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(result.map_err(|error| {
+                                eprintln!("storage query failed: {error}");
+                                Error::Unavailable
+                            }));
+                        }));
+                    }
+                    Err(error) => {
+                        eprintln!("storage query preparation failed: {error}");
+                        let _ = reply.send(Err(Error::Unavailable));
+                    }
+                }
                 continue;
             }
             Some(Command::Admin(action, reply)) => {

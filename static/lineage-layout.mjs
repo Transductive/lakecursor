@@ -75,4 +75,3 @@ export function layoutGraph(data, previous, offsets, DX, DY) {
   }
   return { positions: result, latest };
 }
-

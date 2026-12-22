@@ -8,7 +8,7 @@ use crate::{
     protocol::{Event, Receipt},
     retention::{CapacityExceeded, Filter, Plan, Policy},
 };
-use admin::{Pending, Usage};
+use admin::{Pending, Usage, UsageQuery};
 use chrono::Utc;
 use serde_json::Value;
 use std::sync::Arc;
@@ -56,7 +56,7 @@ trait Backend: Send {
         pending: &mut Pending,
     ) -> anyhow::Result<Result<Receipt, Error>>;
     async fn history_page(&mut self, oldest: bool, start: Option<i64>) -> anyhow::Result<History>;
-    async fn usage(&mut self) -> anyhow::Result<Usage>;
+    async fn prepare_usage(&mut self) -> anyhow::Result<UsageQuery>;
     async fn sweep(
         &mut self,
         view: &RwLock<Model>,

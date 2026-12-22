@@ -1,5 +1,5 @@
 use super::{
-    Backend, Error, History, Pending, Usage,
+    Backend, Error, History, Pending, Usage, UsageQuery,
     sql_retention::{self, Capacity},
 };
 use crate::{
@@ -298,7 +298,7 @@ impl Backend for Sql {
         )))
     }
 
-    async fn usage(&mut self) -> anyhow::Result<Usage> {
+    async fn prepare_usage(&mut self) -> anyhow::Result<UsageQuery> {
         let Self { db, cap } = self;
         let allocated = disk::allocation(db, cap.sqlite).await?;
         let (engine, bytes, id_size) = if cap.sqlite {
@@ -342,6 +342,6 @@ impl Backend for Sql {
         .await?
         .unwrap_or(0);
 
-        Ok(usage)
+        Ok(UsageQuery::Ready(usage))
     }
 }

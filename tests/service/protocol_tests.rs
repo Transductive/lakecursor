@@ -26,7 +26,7 @@ async fn binary_http_rejects_corrupt_and_invalid_events() {
 async fn published_reader_v1_vectors_work_across_transports() {
     use lakecursor::protocol::ingestion_server::Ingestion;
     let s = memory().await;
-    let vectors = include_str!("../proto/reader-v1.jsonl");
+    let vectors = include_str!("../../proto/reader-v1.jsonl");
     for (index, line) in vectors.lines().enumerate() {
         let input: Value = serde_json::from_str(line).unwrap();
         let receipt: Value = serde_json::from_str(&post(&s, &input, 200).await).unwrap();

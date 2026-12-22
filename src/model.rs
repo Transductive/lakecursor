@@ -13,6 +13,37 @@ pub const UPDATE: &str = "reference.updated";
 pub const PROGRESS: &str = "consumer.progress";
 pub const PROCESSED: &str = "consumer.processed";
 pub const CHECKPOINT: &str = "consumer.checkpoint";
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EventKind {
+    RevisionObserved,
+    RevisionExpired,
+    ReferenceUpdated,
+    ReaderProgress,
+    ReaderProcessed,
+    ReaderCheckpoint,
+}
+
+impl EventKind {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            OBSERVE => Self::RevisionObserved,
+            EXPIRE => Self::RevisionExpired,
+            UPDATE => Self::ReferenceUpdated,
+            PROGRESS => Self::ReaderProgress,
+            PROCESSED => Self::ReaderProcessed,
+            CHECKPOINT => Self::ReaderCheckpoint,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn is_reader(self) -> bool {
+        matches!(
+            self,
+            Self::ReaderProgress | Self::ReaderProcessed | Self::ReaderCheckpoint
+        )
+    }
+}
+
 pub const STALE_MS: i64 = 120_000;
 pub const MINUTE: i64 = 60_000;
 

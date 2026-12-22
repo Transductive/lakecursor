@@ -4,8 +4,10 @@ use crate::{
     retention::{Plan, Policy},
 };
 use chrono::Utc;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::{future::Future, pin::Pin};
 use tokio::sync::RwLock;
 
 pub(super) struct CleanupPreview {
@@ -64,35 +66,150 @@ impl Usage {
             },
         );
     }
-    fn render(mut self, model: &Model, policy: &Policy, now: i64) -> Value {
-        let tables: Vec<_> = model
-                .datasets
-                .iter()
-                .map(|(name, d)| {
-                    let consumers: std::collections::BTreeMap<_, _> = d
-                        .refs
-                        .values()
-                        .flat_map(|b| b.readers.keys())
-                        .map(|(c, _)| (c, policy.days_for(name, c)))
-                        .collect();
-                    let TableUsage{reports,raw,first,last}=self.tables.remove(name).unwrap_or_default();
-                    json!({
-                        "name":name,"last_viewed_ms":d.last_viewed_ms,"days":policy.days_for(name,""),"consumers":consumers,
-                        "oldest_ms":first,"newest_ms":last,"revisions":d.timeline.len(),"reports":reports,"report_bytes":raw
-                    })
-                })
-                .collect();
-
-        json!({
-            "engine":self.engine,"allocated_bytes":self.allocated,"cap_bytes":policy.limit(),
-            "last_roll_ms":model.last_roll_ms,"last_roll_count":model.last_roll_count,
-            "rolled_reports":model.rolled_reports,"as_of_ms":now,"newest_ms":self.last,"reports":self.count,
-            "report_bytes":self.raw,"body_bytes":self.body,"stored_body_bytes":self.stored,
-            "archived_reports":self.archived,"batches":self.batches,"arrow_batches":self.arrow_batches,
-            "oldest_ms":self.first,"state_bytes":self.saved,"protected_state_bytes":self.protected_state_bytes,"tables":tables,"policy":policy
-        })
+    pub(super) fn render(
+        mut self,
+        context: UsageContext,
+        policy: &Policy,
+    ) -> anyhow::Result<Value> {
+        let tables = context
+            .tables
+            .into_iter()
+            .map(|table| {
+                let usage = self.tables.remove(&table.name).unwrap_or_default();
+                TableStatus {
+                    name: table.name,
+                    last_viewed_ms: table.last_viewed_ms,
+                    days: table.days,
+                    consumers: table.consumers,
+                    revisions: table.revisions,
+                    oldest_ms: usage.first,
+                    newest_ms: usage.last,
+                    reports: usage.reports,
+                    report_bytes: usage.raw,
+                }
+            })
+            .collect();
+        Ok(serde_json::to_value(StorageStatus {
+            engine: self.engine,
+            allocated_bytes: self.allocated,
+            cap_bytes: policy.limit(),
+            last_roll_ms: context.last_roll_ms,
+            last_roll_count: context.last_roll_count,
+            rolled_reports: context.rolled_reports,
+            as_of_ms: context.now,
+            newest_ms: self.last,
+            reports: self.count,
+            report_bytes: self.raw,
+            body_bytes: self.body,
+            stored_body_bytes: self.stored,
+            archived_reports: self.archived,
+            batches: self.batches,
+            arrow_batches: self.arrow_batches,
+            oldest_ms: self.first,
+            state_bytes: self.saved,
+            protected_state_bytes: self.protected_state_bytes,
+            tables,
+            policy,
+        })?)
     }
 }
+
+pub(super) enum UsageQuery {
+    Ready(Usage),
+    Snapshot(Pin<Box<dyn Future<Output = anyhow::Result<Usage>> + Send>>),
+}
+
+impl UsageQuery {
+    pub(super) async fn collect(self) -> anyhow::Result<Usage> {
+        match self {
+            Self::Ready(usage) => Ok(usage),
+            Self::Snapshot(query) => query.await,
+        }
+    }
+}
+
+struct TableContext {
+    name: String,
+    last_viewed_ms: Option<i64>,
+    days: u32,
+    consumers: BTreeMap<String, u32>,
+    revisions: usize,
+}
+
+/// Copy only the counters and reader identifiers needed to render a storage
+/// query; the Arrow scan can run without pinning the live projection lock.
+pub(super) struct UsageContext {
+    now: i64,
+    last_roll_ms: Option<i64>,
+    last_roll_count: u64,
+    rolled_reports: u64,
+    tables: Vec<TableContext>,
+}
+
+impl UsageContext {
+    pub(super) fn capture(model: &Model, policy: &Policy, now: i64) -> Self {
+        Self {
+            now,
+            last_roll_ms: model.last_roll_ms,
+            last_roll_count: model.last_roll_count,
+            rolled_reports: model.rolled_reports,
+            tables: model
+                .datasets
+                .iter()
+                .map(|(name, dataset)| TableContext {
+                    name: name.clone(),
+                    last_viewed_ms: dataset.last_viewed_ms,
+                    days: policy.days_for(name, ""),
+                    consumers: dataset
+                        .refs
+                        .values()
+                        .flat_map(|reference| reference.readers.keys())
+                        .map(|(consumer, _)| (consumer.clone(), policy.days_for(name, consumer)))
+                        .collect(),
+                    revisions: dataset.timeline.len(),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct TableStatus {
+    name: String,
+    last_viewed_ms: Option<i64>,
+    days: u32,
+    consumers: BTreeMap<String, u32>,
+    oldest_ms: Option<i64>,
+    newest_ms: Option<i64>,
+    revisions: usize,
+    reports: i64,
+    report_bytes: i64,
+}
+
+#[derive(Serialize)]
+struct StorageStatus<'a> {
+    engine: &'static str,
+    allocated_bytes: i64,
+    cap_bytes: i64,
+    last_roll_ms: Option<i64>,
+    last_roll_count: u64,
+    rolled_reports: u64,
+    as_of_ms: i64,
+    newest_ms: Option<i64>,
+    reports: i64,
+    report_bytes: i64,
+    body_bytes: i64,
+    stored_body_bytes: i64,
+    archived_reports: i64,
+    batches: i64,
+    arrow_batches: usize,
+    oldest_ms: Option<i64>,
+    state_bytes: i64,
+    protected_state_bytes: Option<usize>,
+    tables: Vec<TableStatus>,
+    policy: &'a Policy,
+}
+
 pub(super) async fn execute(
     backend: &mut dyn Backend,
     view: &RwLock<Model>,
@@ -102,10 +219,7 @@ pub(super) async fn execute(
 ) -> anyhow::Result<Result<Value, Error>> {
     let now = Utc::now().timestamp_millis();
     match action {
-        Action::Usage => {
-            let usage = backend.usage().await?;
-            Ok(Ok(usage.render(&*view.read().await, policy, now)))
-        }
+        Action::Usage => unreachable!("usage is handled by the query worker"),
         Action::Viewed(name) => {
             if !policy.ui_behavior() {
                 return Ok(Err(Error::Invalid("UI behavior is disabled")));

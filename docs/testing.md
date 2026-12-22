@@ -77,3 +77,5 @@ mise run bench 10000 postgres
 ```
 
 Compare results using the same client and machine.
+
+For release comparisons, build the new server image and run the same benchmark against each image with the same reader count and backend. Set LAKECURSOR_BENCH_IMAGE to the selected local or published image and invoke the cargo xtask bench command directly. Its CSV includes per-interval ingestion p50/p95, report allocation, process RSS and overview latency. The benchmark runs on disposable containers.
