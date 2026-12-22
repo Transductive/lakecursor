@@ -1,10 +1,10 @@
 //! Volatile report storage. Only the last batch is mutable. SQL snapshots
 //! share the sealed Arrow buffers and copy at most one small write buffer.
-use super::{Backend, Error, History, Pending, Usage, UsageQuery};
+use super::{AppendOutcome, Backend, Error, History, Usage, UsageQuery};
 use crate::{
     disk,
-    model::Model,
-    protocol::{Event, Receipt},
+    model::{Model, ReaderAddress},
+    protocol::Event,
     retention::{Evicted, Filter, Plan, Policy},
 };
 use anyhow::Context;
@@ -291,15 +291,11 @@ impl Backend for Memory {
         view: &RwLock<Model>,
         mut event: Event,
         policy: &Policy,
-        pending: &mut Pending,
-    ) -> anyhow::Result<Result<Receipt, Error>> {
+    ) -> anyhow::Result<Result<AppendOutcome, Error>> {
         let event_id = event.event_id.clone();
         if let Some(&seq) = self.retries.get(&event_id) {
             return Ok(if self.original(seq)? == event {
-                Ok(Receipt {
-                    event_id,
-                    duplicate: true,
-                })
+                Ok(AppendOutcome::duplicate(event_id))
             } else {
                 Err(Error::Conflict(
                     "event_id already used for different content",
@@ -313,7 +309,8 @@ impl Backend for Memory {
         // Keep receipt order monotone across small wall-clock adjustments.
         let now = Utc::now().timestamp_millis().max(self.last_received);
         let seq = self.seq + 1;
-        let previous = model.protected_bytes_for(&event);
+        let address = ReaderAddress::from(&event);
+        let previous = model.protected_bytes_for(&address);
         // Small reports normally change one reader. Near the protected-state
         // budget, validate the actual candidate before modifying either store.
         let growth_bound = 8192usize.saturating_add(event.encoded_len().saturating_mul(8));
@@ -321,7 +318,7 @@ impl Backend for Memory {
             if self.protected_bytes.saturating_add(growth_bound) > policy.limit() as usize {
                 let mut next = model.clone();
                 next.apply_at(event.clone(), now, seq);
-                let retained = self.protected_bytes - previous + next.protected_bytes_for(&event);
+                let retained = self.protected_bytes - previous + next.protected_bytes_for(&address);
                 if retained > policy.limit() as usize {
                     return Ok(Err(Error::Full));
                 }
@@ -343,18 +340,16 @@ impl Backend for Memory {
         if let Some(next) = candidate {
             *model = next;
         } else {
-            model.apply_at(event.clone(), now, self.seq);
+            model.apply_at(event, now, self.seq);
         }
-        self.protected_bytes = self.protected_bytes - previous + model.protected_bytes_for(&event);
+        self.protected_bytes =
+            self.protected_bytes - previous + model.protected_bytes_for(&address);
         debug_assert!(self.protected_bytes <= policy.limit() as usize);
-        if self.allocated() > policy.limit() {
-            *pending = None;
+        let history_reconciled = self.allocated() > policy.limit();
+        if history_reconciled {
             self.evict(&mut model, policy, now)?;
         }
-        Ok(Ok(Receipt {
-            event_id,
-            duplicate: false,
-        }))
+        Ok(Ok(AppendOutcome::written(event_id, history_reconciled)))
     }
 
     async fn history_page(&mut self, oldest: bool, start: Option<i64>) -> anyhow::Result<History> {
@@ -463,7 +458,6 @@ mod tests {
         let policy = Policy::new(7, r#"{"orders":{"days":4,"consumers":{"audit":10}}}"#).unwrap();
         let mut memory = Memory::default();
         let view = RwLock::new(Model::default());
-        let mut pending = None;
         for reader in ["fast", "audit"] {
             let e = Event {
                 event_id: reader.into(),
@@ -474,11 +468,7 @@ mod tests {
                 reference: "main".into(),
                 ..Default::default()
             };
-            memory
-                .append(&view, e, &policy, &mut pending)
-                .await
-                .unwrap()
-                .unwrap();
+            memory.append(&view, e, &policy).await.unwrap().unwrap();
         }
         let now = memory.last_received;
         memory.sweep(&view, &policy, now + 8 * DAY).await.unwrap();

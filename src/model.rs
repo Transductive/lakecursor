@@ -1,4 +1,5 @@
 mod footprint;
+pub(crate) use footprint::ReaderAddress;
 mod lineage;
 mod projection;
 mod validation;

@@ -227,7 +227,9 @@ pub(super) async fn execute(
             if !view.read().await.datasets.contains_key(&name) {
                 return Ok(Err(Error::Invalid("unknown dataset")));
             }
-            backend.viewed(view, policy, &name, now, pending).await?;
+            if backend.viewed(view, policy, &name, now).await? {
+                *pending = None;
+            }
             view.write()
                 .await
                 .datasets

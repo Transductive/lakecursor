@@ -8,7 +8,7 @@ use crate::{
     protocol::{Event, Receipt},
     retention::{CapacityExceeded, Filter, Plan, Policy},
 };
-use admin::{Pending, Usage, UsageQuery};
+use admin::{Usage, UsageQuery};
 use chrono::Utc;
 use serde_json::Value;
 use std::sync::Arc;
@@ -32,29 +32,56 @@ pub(crate) struct History {
     pub oldest: bool,
 }
 
+// Storage reports the effects of a committed write. The actor owns the
+// lifetime of administrative cleanup previews.
+struct AppendOutcome {
+    receipt: Receipt,
+    history_reconciled: bool,
+}
+
+impl AppendOutcome {
+    fn written(event_id: String, history_reconciled: bool) -> Self {
+        Self {
+            receipt: Receipt {
+                event_id,
+                duplicate: false,
+            },
+            history_reconciled,
+        }
+    }
+
+    fn duplicate(event_id: String) -> Self {
+        Self {
+            receipt: Receipt {
+                event_id,
+                duplicate: true,
+            },
+            history_reconciled: false,
+        }
+    }
+}
+
 // A single writer owns the selected backend, including during cleanup.
-// Keep API behavior and preview invalidation identical across storage engines.
 #[tonic::async_trait]
 trait Backend: Send {
     // Memory stores this directly on the dataset. Persistent backends
     // commit it before the shared projection publishes the new timestamp.
+    // Returns whether capacity reconciliation was committed.
     async fn viewed(
         &mut self,
         _view: &RwLock<Model>,
         _policy: &Policy,
         _name: &str,
         _now: i64,
-        _pending: &mut Pending,
-    ) -> anyhow::Result<()> {
-        Ok(())
+    ) -> anyhow::Result<bool> {
+        Ok(false)
     }
     async fn append(
         &mut self,
         view: &RwLock<Model>,
         event: Event,
         policy: &Policy,
-        pending: &mut Pending,
-    ) -> anyhow::Result<Result<Receipt, Error>>;
+    ) -> anyhow::Result<Result<AppendOutcome, Error>>;
     async fn history_page(&mut self, oldest: bool, start: Option<i64>) -> anyhow::Result<History>;
     async fn prepare_usage(&mut self) -> anyhow::Result<UsageQuery>;
     async fn sweep(

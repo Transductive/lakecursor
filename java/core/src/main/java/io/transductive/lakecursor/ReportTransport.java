@@ -13,7 +13,6 @@ import java.util.ServiceLoader;
 /** One ordered sender per registration. Only the reporting thread opens connections. */
 final class ReportTransport implements AutoCloseable {
     interface JsonEncoder { byte[] encode(Object value) throws IOException; }
-    interface Splits { Map<String, Object> fields(boolean workers); }
 
     private final URI uri;
     private final JsonEncoder json;
@@ -71,7 +70,7 @@ final class ReportTransport implements AutoCloseable {
 
     void send(Map<String, Object> fields) throws IOException {
         open();
-        if (fields.get("split_progress") instanceof Splits splits) {
+        if (fields.get("split_progress") instanceof ReaderReport.SplitDetail splits) {
             var report = new LinkedHashMap<>(fields);
             var full = splits.fields(true);
             report.put("split_progress", full);

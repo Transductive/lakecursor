@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,5 +52,19 @@ class OrderedReporterTest {
         var reduced = report.without("processed_bytes");
         assertEquals(report.fields().get("event_id"), reduced.fields().get("event_id"));
         assertFalse(reduced.fields().containsKey("processed_bytes"));
+    }
+
+    @Test
+    void reportMeasurementsCannotChangeIdentityOrMutateQueuedPayload() {
+        var identity = new ReaderReport.Identity("orders", "reader", "main", null, "Spark", "Iceberg", 10);
+        var batch = new LinkedHashMap<String, Object>();
+        batch.put("records", 100L);
+        var builder = identity.event(ReaderReport.Kind.PROGRESS, 12).put("spark_batch", batch);
+        assertThrows(IllegalArgumentException.class, () -> builder.put("event_id", "replacement"));
+        assertThrows(IllegalArgumentException.class, () -> builder.putAll(Map.of("instance", "replacement")));
+        var event = builder.build();
+        assertThrows(IllegalArgumentException.class, () -> event.without("type"));
+        batch.put("records", 200L);
+        assertEquals(Map.of("records", 100L), event.fields().get("spark_batch"));
     }
 }

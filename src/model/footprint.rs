@@ -4,26 +4,40 @@ use super::{Branch, Dataset, Model, Reader, Revision};
 use crate::protocol::{Event, SparkBatch, SplitProgress, WorkerPosition};
 use std::mem::size_of;
 
+/// Owned address used to account for the same reader before and after moving a report.
+pub(crate) struct ReaderAddress {
+    dataset: String,
+    reference: String,
+    reader: (String, String),
+}
+
+impl From<&Event> for ReaderAddress {
+    fn from(event: &Event) -> Self {
+        Self {
+            dataset: event.dataset.clone(),
+            reference: event.reference.clone(),
+            reader: (event.consumer.clone(), event.instance.clone()),
+        }
+    }
+}
+
 impl Model {
-    pub(crate) fn protected_bytes_for(&self, event: &Event) -> usize {
-        let Some(dataset) = self.datasets.get(&event.dataset) else {
+    pub(crate) fn protected_bytes_for(&self, address: &ReaderAddress) -> usize {
+        let Some(dataset) = self.datasets.get(&address.dataset) else {
             return 0;
         };
-        let mut bytes = size_of::<Dataset>() + event.dataset.len() + dataset.format.capacity();
-        let Some(reference) = dataset.refs.get(&event.reference) else {
+        let mut bytes = size_of::<Dataset>() + address.dataset.len() + dataset.format.capacity();
+        let Some(reference) = dataset.refs.get(&address.reference) else {
             return bytes;
         };
         // A retained head also owns one revision record and its identifiers.
         bytes += size_of::<Branch>()
-            + event.reference.len()
+            + address.reference.len()
             + reference.head.capacity()
             + size_of::<Revision>()
             + 4 * 256;
-        if let Some(reader) = reference
-            .readers
-            .get(&(event.consumer.clone(), event.instance.clone()))
-        {
-            bytes += event.consumer.len() + event.instance.len() + reader.protected_bytes();
+        if let Some(reader) = reference.readers.get(&address.reader) {
+            bytes += address.reader.0.len() + address.reader.1.len() + reader.protected_bytes();
         }
         bytes
     }

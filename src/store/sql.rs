@@ -1,11 +1,11 @@
 use super::{
-    Backend, Error, History, Pending, Usage, UsageQuery,
+    AppendOutcome, Backend, Error, History, Usage, UsageQuery,
     sql_retention::{self, Capacity},
 };
 use crate::{
     archive, disk,
     model::Model,
-    protocol::{Event, Receipt},
+    protocol::Event,
     retention::{Filter, Plan, Policy},
 };
 use anyhow::Context;
@@ -176,8 +176,7 @@ impl Backend for Sql {
         policy: &Policy,
         name: &str,
         now: i64,
-        pending: &mut Pending,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let mut tx = self.db.begin().await?;
         let new = !self.cap.names.contains_key(name);
         if new {
@@ -191,7 +190,6 @@ impl Backend for Sql {
         let mut bytes = disk::allocation(&mut tx, self.cap.sqlite).await?;
         let mut candidate = None;
         if bytes > self.cap.limit {
-            *pending = None;
             let mut next = view.read().await.clone();
             bytes = self.cap.roll(&mut tx, &mut next, policy, now).await?;
             sql_retention::recent(&mut tx, &mut next).await?;
@@ -204,10 +202,11 @@ impl Backend for Sql {
         refreshed.allocated = bytes;
         tx.commit().await?;
         self.cap = refreshed;
+        let history_reconciled = candidate.is_some();
         if let Some(next) = candidate {
             *view.write().await = next;
         }
-        Ok(())
+        Ok(history_reconciled)
     }
     async fn sweep(
         &mut self,
@@ -269,8 +268,7 @@ impl Backend for Sql {
         view: &RwLock<Model>,
         mut event: Event,
         policy: &Policy,
-        pending: &mut Pending,
-    ) -> anyhow::Result<Result<Receipt, Error>> {
+    ) -> anyhow::Result<Result<AppendOutcome, Error>> {
         let Self { db, cap } = self;
         let conflict = view.read().await.check(&event).err();
         let event_id = event.event_id.clone();
@@ -326,8 +324,8 @@ impl Backend for Sql {
                 }
                 tx.commit().await?;
                 let mut model = view.write().await;
+                let history_reconciled = rolled.is_some();
                 if let Some((next, refreshed)) = rolled {
-                    *pending = None;
                     *cap = refreshed;
                     *model = next;
                 } else {
@@ -338,10 +336,7 @@ impl Backend for Sql {
                     }
                     model.apply_at(event, now, seq);
                 }
-                return Ok(Ok(Receipt {
-                    event_id,
-                    duplicate: false,
-                }));
+                return Ok(Ok(AppendOutcome::written(event_id, history_reconciled)));
             }
             // A duplicate may have registered a dataset; discard that insert.
             tx.rollback().await?;
@@ -353,10 +348,7 @@ impl Backend for Sql {
             .await?;
         if let Some(report) = archive::read(db, rows).await?.pop() {
             if report.event == event {
-                return Ok(Ok(Receipt {
-                    event_id,
-                    duplicate: true,
-                }));
+                return Ok(Ok(AppendOutcome::duplicate(event_id)));
             }
             return Ok(Err(Error::Conflict(
                 "event_id already used for different content",

@@ -1,4 +1,5 @@
-use super::{Action, Backend, CapacityExceeded, Command, Error, Model, Pending, Policy, admin};
+use super::{Action, Backend, CapacityExceeded, Command, Error, Model, Policy, admin};
+use admin::Pending;
 use chrono::Utc;
 use std::sync::Arc;
 use tokio::sync::{RwLock, mpsc};
@@ -112,12 +113,15 @@ pub(super) async fn run(
                 continue;
             }
         };
-        match backend
-            .append(&projection, event, &rules, &mut pending)
-            .await
-        {
-            Ok(result) => {
-                let _ = reply.send(result);
+        match backend.append(&projection, event, &rules).await {
+            Ok(Ok(outcome)) => {
+                if outcome.history_reconciled {
+                    pending = None;
+                }
+                let _ = reply.send(Ok(outcome.receipt));
+            }
+            Ok(Err(error)) => {
+                let _ = reply.send(Err(error));
             }
             Err(err) if err.is::<CapacityExceeded>() => {
                 let _ = reply.send(Err(Error::Full));
