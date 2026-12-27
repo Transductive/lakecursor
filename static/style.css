@@ -1538,7 +1538,26 @@ dd {
 
 /* Offset positions use the same expandable reader and dataset rows. */
 .kafka-partitions { grid-column: 1 / -1; min-width: 0; }
-.kafka-partition-table { width: 100%; min-width: 560px; }
-.kafka-partition-table td { white-space: normal; overflow-wrap: anywhere; }
+.kafka-partition-table { width: 100%; min-width: 560px; table-layout: auto; }
+.reader-detail .kafka-partition-table th,
+.reader-detail .kafka-partition-table td {
+  width: auto;
+  height: auto;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+}
 .kafka-partition-table td small { display: block; color: var(--muted); }
-.readers .offsets { min-width: 106px; }
+.readers.has-kafka:not(.kafka-only) { min-width: 1240px; }
+.readers.has-kafka:not(.kafka-only) .identity,
+.readers.has-kafka:not(.kafka-only) th:first-child { width: 17%; }
+.readers.has-kafka:not(.kafka-only) th:nth-child(2) { width: 14%; }
+.readers.has-kafka:not(.kafka-only) .position { width: 10%; }
+.readers.has-kafka:not(.kafka-only) .offsets { width: 8%; }
+.readers.kafka-only .identity,
+.readers.kafka-only th:first-child { width: 24%; }
+.readers.kafka-only th:nth-child(2) { width: 22%; }
+.readers.kafka-only .position { width: 17%; }
+.readers.kafka-only .pace, .readers.kafka-only .offsets { width: 12%; }
+.readers.kafka-only .seen { width: 13%; }

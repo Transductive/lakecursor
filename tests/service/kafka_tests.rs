@@ -53,6 +53,10 @@ async fn kafka_groups_share_reader_views_and_keep_unknown_offsets() {
     assert!(row("old")["offset_lag"].is_null());
     let page = get(&store, "/?page=consumers").await;
     assert!(page.contains("Offset lag") && page.contains("Partition positions"));
+    assert!(!page.contains("Byte lag"));
+    post(&store, &json!({"event_id":"table-head","type":"revision.observed","dataset":"sales.orders","format":"Iceberg","revision":"101","observed_head":true}), 200).await;
+    let mixed = get(&store, "/?page=consumers").await;
+    assert!(mixed.contains("Offset lag") && mixed.contains("Byte lag"));
     let page = get(&store, "/?page=datasets").await;
     assert!(page.contains("Earliest offset") && page.contains("test-broker"));
 

@@ -1,3 +1,4 @@
+{% let table_lag = !data.has_kafka || self.has_table_readers() %}
 <section class="panel list">
 <div class="section-title">
 <h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else %}Reader lag{% endif %}</h2>
@@ -13,24 +14,24 @@
 </select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 {% endif %}
 </div></div>
-<div class="scroll"><table {% if page=="consumers" || page=="overview" %}class="readers"{% endif %}>
+<div class="scroll"><table {% if page=="consumers" || page=="overview" %}class="readers{% if data.has_kafka %} has-kafka{% endif %}{% if !table_lag %} kafka-only{% endif %}"{% endif %}>
 {% if page=="overview" || page=="consumers" %}
 <thead><tr>
 <th>Consumer</th>
 <th>Dataset</th>
 <th class="position">Position <span>Observed head</span></th>
-<th aria-sort="descending" class="num bytes"><button data-sort="bytes" title="Outstanding bytes, decimal units">Byte lag<span aria-hidden="true">↓</span></button></th>
+{% if table_lag %}<th aria-sort="descending" class="num bytes"><button data-sort="bytes" title="Outstanding bytes, decimal units">Byte lag<span aria-hidden="true">↓</span></button></th>
 <th  class="num records"><button data-sort="records" title="Outstanding records">Records<span aria-hidden="true">↕</span></button></th>
-<th class="num pace"><button data-sort="pace" title="Logical bytes advanced per second for table readers">Pace<span aria-hidden="true">↕</span></button></th>
-{% if data.has_kafka %}<th class="num offsets"><button data-sort="offsets" title="Sum of partition end offsets minus group committed offsets">Offset lag<span aria-hidden="true">↕</span></button></th>{% endif %}
-<th  class="num revisions"><button data-sort="revisions" title="Parent links from observed head to processed revision">Revisions<span aria-hidden="true">↕</span></button></th>
+{% endif %}<th class="num pace"><button {% if table_lag %}data-sort="pace" title="Logical bytes advanced per second for table readers"{% else %}data-sort="offset-pace" title="Committed offsets advanced per second"{% endif %}>Pace<span aria-hidden="true">↕</span></button></th>
+{% if data.has_kafka %}<th class="num offsets"{% if !table_lag %} aria-sort="descending"{% endif %}><button data-sort="offsets" title="Sum of partition end offsets minus group committed offsets">Offset lag<span aria-hidden="true">{% if table_lag %}↕{% else %}↓{% endif %}</span></button></th>{% endif %}
+{% if table_lag %}<th  class="num revisions"><button data-sort="revisions" title="Parent links from observed head to processed revision">Revisions<span aria-hidden="true">↕</span></button></th>
 <th  class="num milliseconds"><button data-sort="milliseconds" title="Commit time at head minus commit time at processed revision">Time lag<span aria-hidden="true">↕</span></button></th>
-<th  class="num seen"><button data-sort="seen" title="Time since the reference head was last observed">Head seen<span aria-hidden="true">↕</span></button></th>
+{% endif %}<th  class="num seen"><button data-sort="seen" title="Time since the reference head was last observed">{% if table_lag %}Head seen{% else %}Sample seen{% endif %}<span aria-hidden="true">↕</span></button></th>
 </tr></thead>
 <tbody>
 {% for r in data.consumers %}
 <tr data-reader data-name="{{ r.name }}" data-instance="{{ r.instance }}" data-dataset="{{ r.dataset }}" data-ref="{{ r.reference }}" data-info="{{ r.engine }} {{ r.instance }} {{ r.format }}"
-    data-kafka="{{ r.kafka.is_some() }}" data-offsets="{{ r.offset_lag.unwrap_or(-1) }}" data-bytes="{{ r.lag.bytes.unwrap_or(-1) }}" data-pace="{{ r.pace.advanced_bps.unwrap_or(-1) }}"
+    data-kafka="{{ r.kafka.is_some() }}" data-offset-pace="{{ r.offset_pace_sort() }}" data-offsets="{{ r.offset_lag.unwrap_or(-1) }}" data-bytes="{{ r.lag.bytes.unwrap_or(-1) }}" data-pace="{{ r.pace.advanced_bps.unwrap_or(-1) }}"
     data-records="{{ r.lag.records.unwrap_or(-1) }}" data-milliseconds="{{ r.lag.milliseconds.unwrap_or(-1) }}"
     data-revisions="{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}-1{% endif %}" data-seen="{% if let Some(t)=r.head_observed_ms %}{{ data.as_of_ms - *t }}{% else %}-1{% endif %}">
 <td class="identity"><button class="inspect" aria-expanded="false" title="{{ r.name }} · {{ r.engine }} {{ r.instance }}">
@@ -48,16 +49,16 @@
 </td>
 <td class="source" title="{{ r.dataset }} · {{ r.reference }}">{% if let Some(p)=r.kafka %}{{ p.topic }}{% else %}{{ r.dataset }}{% endif %}<small>{% include "format_mark.html" %}{% if r.format.is_empty() %}<svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{% else %}{{ r.format }} · {% endif %}{{ r.reference }}</small></td>
 <td class="position">{% if let Some(p)=r.kafka %}<code>{{ p.committed_count() }}/{{ p.partitions.len() }} committed</code><code>Partition offsets</code>{% else %}<code title="Processed · {{ self.value(r.processed) }}">{{ self.value(r.processed) }}</code><code title="Observed head · {{ self.value(r.head) }}">{{ self.value(r.head) }}</code>{% endif %}</td>
-<td class="num bytes" {% if r.lag.bytes.is_some() %}title="{{ self.metric(*r.lag.bytes) }} bytes"{% else %}title="No complete byte count for this position"{% endif %}>
+{% if table_lag %}<td class="num bytes" {% if r.lag.bytes.is_some() %}title="{{ self.metric(*r.lag.bytes) }} bytes"{% else %}title="No complete byte count for this position"{% endif %}>
 {% if r.lag.history_evicted %}<strong title="Lag unknown. Part of the revision history was evicted.">Unknown</strong>{% else %}<strong>{{ self.bytes(*r.lag.bytes) }}</strong>{% endif %}
 {% if r.lag.bytes.unwrap_or(0)>0 %}<span class="meter"><span style="width: {{ self.bar_width(*r.lag.bytes) }}%"></span></span>{% endif %}
 </td>
 <td class="num records" data-label="Records">{{ self.metric(*r.lag.records) }}</td>
-<td class="num pace" data-label="Pace">{% if let Some(p)=r.kafka_pace %}{{ self.offset_rate(*p.committed_per_second) }}{% else %}{{ self.rate(*r.pace.advanced_bps) }}{% endif %}</td>
+{% endif %}<td class="num pace" data-label="Pace">{% if let Some(p)=r.kafka_pace %}{{ self.offset_rate(*p.committed_per_second) }}{% else %}{{ self.rate(*r.pace.advanced_bps) }}{% endif %}</td>
 {% if data.has_kafka %}<td class="num offsets" data-label="Offset lag">{% if r.kafka.is_some() %}<strong>{% if r.offset_lag.is_some() %}{{ self.metric(*r.offset_lag) }}{% else %}Unknown{% endif %}</strong>{% else %}—{% endif %}</td>{% endif %}
-<td class="num revisions" data-label="Revisions">{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}—{% endif %}</td>
+{% if table_lag %}<td class="num revisions" data-label="Revisions">{% if let Some(n)=r.lag.revisions %}{{ n }}{% else %}—{% endif %}</td>
 <td class="num milliseconds" data-label="Time lag">{{ self.duration(*r.lag.milliseconds) }}</td>
-<td class="num seen" title="{{ self.timestamp(*r.head_observed_ms) }}">{% if let Some(t)=r.head_observed_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td>
+{% endif %}<td class="num seen" title="{{ self.timestamp(*r.head_observed_ms) }}">{% if let Some(t)=r.head_observed_ms %}{{ self.age(**t) }}{% else %}—{% endif %}</td>
 </tr>
 {% endfor %}
 {% else if page=="datasets" %}

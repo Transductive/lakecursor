@@ -61,6 +61,12 @@ struct ReaderRow {
     pace: crate::pace::Pace,
 }
 impl ReaderRow {
+    fn offset_pace_sort(&self) -> i64 {
+        self.kafka_pace
+            .as_ref()
+            .and_then(|pace| pace.committed_per_second)
+            .map_or(-1, |rate| (rate * 1000.) as i64)
+    }
     fn has_pace(&self) -> bool {
         self.pace.advanced_bps.is_some()
             || self.pace.incoming_bps.is_some()
