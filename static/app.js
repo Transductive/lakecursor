@@ -130,9 +130,10 @@ $("body").addEventListener("click", async (event) => {
   }
   const sort = target.closest("[data-sort]");
   if (sort) sortTable(sort.dataset.sort, false);
-  if (target.closest("[data-largest]")) {
+  const largest = target.closest("[data-largest]");
+  if (largest) {
     $("#search").value = $("#position").value = "";
-    sortTable("bytes", true);
+    sortTable(largest.dataset.largest || "bytes", true);
     $(".list").scrollIntoView({ block: "start" });
   }
   const series = target.closest(".legend button");
@@ -173,11 +174,11 @@ function showRows() {
   }
   const matches = rows.filter((row) => {
     row.hidden = true;
-    const revisions = row.dataset.revisions;
+    const revisions = row.dataset.kafka === "true" ? row.dataset.offsets : row.dataset.revisions;
     if (position === "behind" && !(Number(revisions) > 0)) return false;
     if (position === "at" && revisions !== "0") return false;
     if (position === "unknown" && revisions !== "-1") return false;
-    if (position === "missing" && row.dataset.bytes !== "-1") return false;
+    if (position === "missing" && (row.dataset.kafka === "true" || row.dataset.bytes !== "-1")) return false;
     return (row.textContent + " " + (row.dataset.info || ""))
       .toLowerCase()
       .includes(query);

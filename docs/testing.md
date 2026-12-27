@@ -16,6 +16,10 @@ mise run smoke:mixed
 mise run stop
 ```
 
+## Kafka consumer groups on AutoMQ
+
+Run `mise run smoke:kafka` from the source checkout. It uses a separate Docker Compose project with AutoMQ, RustFS and one Lakecursor server. Real Kafka producers and consumers establish offsets, including two independently progressing consumer groups and a live member assignment. The task verifies the dashboard and API and removes the stack on completion. See [Kafka consumer groups](kafka.md) for configuration.
+
 ## Five readers on one Iceberg table
 
 In an empty directory, run these commands to pull the Lakecursor images from GHCR and start both pipelines.

@@ -2,6 +2,7 @@
 <button class="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button><h2>Connect a reader</h2>
 <p>Report Iceberg snapshots or Hudi write instants discovered by your reader. Mark each fully processed position. If checkpointing is enabled, also send <code>consumer.checkpoint</code> with the revision covered by a completed checkpoint. Use a unique event ID for each report and reuse it on retries.</p>
 {% if demo %}<p class="notice">Demo mode uses temporary storage. Reports disappear on restart.</p>{% endif %}
+<h3>Kafka / AutoMQ</h3><p>Set <code>LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS</code> in the server deployment to poll broker-side consumer group offsets. No application changes are needed.</p>
 <h3>HTTP · POST · JSON or Protobuf</h3><code id="endpoint">/api/v1/events</code>
 <p>Java readers use HTTP by default. Send JSON or a binary <code>Event</code> with <code>Content-Type: application/protobuf</code>.</p>
 <h3>Optional gRPC · port {{ grpc }}</h3><code>lakecursor.v1.Ingestion/Report</code>

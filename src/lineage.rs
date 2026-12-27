@@ -86,6 +86,11 @@ pub async fn get(
         .datasets
         .get(&opts.dataset)
         .ok_or(Error::Invalid("unknown dataset"))?;
+    if dataset.format == "Kafka" {
+        return Err(Error::Invalid(
+            "Kafka topics have partition offsets; use the overview",
+        ));
+    }
     let mut consumers = vec![];
     let mut references = vec![];
     for (name, branch) in &dataset.refs {

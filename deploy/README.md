@@ -69,6 +69,10 @@ docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.2.jar:/op
 
 To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. This does not change Iceberg catalog or data connections. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
 
+## Kafka-compatible brokers
+
+The optional server-side [Kafka collector](../docs/kafka.md) uses the configured bootstrap servers and read-only broker credentials. Set `LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS` to enable it; the standard Compose deployment passes the Kafka configuration variables through to the service.
+
 ## Packaging
 
 Use `mise run build:images` to build the server and two versioned pipeline images. The server uses a stripped, statically linked musl binary with size optimization and thin LTO. Its scratch image runs as UID 10001 and contains no shell or JVM. Use the HTTP health endpoint from outside the container. The Java 17 images contain the connectors and their own classpaths, so they can run without Maven or a source checkout. See the [mixed smoke setup](../docs/testing.md) for the temporary RustFS network and catalog.

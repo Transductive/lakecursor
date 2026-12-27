@@ -2,8 +2,9 @@
 
 ## 0.0.2
 
-Internal architecture and build reliability release. The reader v1 protocol and existing Flink and Spark integration entry points remain compatible.
+Architecture, build reliability and optional Kafka consumer-group observation. The reader v1 protocol and existing Flink and Spark integration entry points remain compatible.
 
+- Poll Kafka-compatible brokers for committed offsets, partition lag and group assignments. Add Kafka reader and topic views, offset OTEL metrics and an AutoMQ smoke on RustFS.
 - Make persistent report insertion, capacity cleanup and recovery checkpoint updates transactional. Keep sequence numbers monotone after cleanup.
 - Bound ingestion admission and protected in-memory reader detail. Preserve reader positions when report history is evicted.
 - Separate projection, lineage, validation, storage policy and administration. Share Java delivery lifecycle and report envelopes across engines.

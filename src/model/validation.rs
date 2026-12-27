@@ -42,6 +42,12 @@ impl Event {
         }
         let kind = EventKind::parse(&self.kind)
             .ok_or("unsupported event type or missing/invalid reporter or position")?;
+        if matches!(kind, KafkaTopic | KafkaGroup)
+            || self.kafka_offsets.is_some()
+            || self.format == "Kafka"
+        {
+            return self.normalize_kafka(kind, now);
+        }
         if self
             .timestamp_ms
             .is_some_and(|t| t <= 0 || t > now + 30_000)

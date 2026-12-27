@@ -39,6 +39,7 @@ const GUIDES:&[Guide]=&[
     ("Iceberg", "spark", "Iceberg on Spark", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5/README.md"),
     ("Hudi", "hudi-spark", "Hudi on Spark", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5/README.md"),
     ("Hudi", "hudi-flink", "Hudi on Flink", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v1.20/README.md"),
+    ("Integrations", "kafka", "Kafka consumer groups", "Poll Kafka-compatible brokers and observe committed offset lag.", "docs/kafka.md"),
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),

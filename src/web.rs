@@ -25,6 +25,12 @@ pub struct Options {
 #[derive(Serialize)]
 struct ReaderRow {
     #[serde(skip_serializing_if = "Option::is_none")]
+    kafka: Option<crate::protocol::KafkaOffsets>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset_lag: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kafka_pace: Option<crate::model::KafkaPace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     spark_batch: Option<crate::protocol::SparkBatch>,
     split_progress: Option<crate::protocol::SplitProgress>,
     name: String,
@@ -67,6 +73,8 @@ impl ReaderRow {
 }
 #[derive(Serialize)]
 struct DatasetRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kafka: Option<crate::protocol::KafkaOffsets>,
     reference_type: &'static str,
     name: String,
     format: String,
@@ -87,6 +95,7 @@ pub struct Overview {
     as_of_ms: i64,
     dataset_count: usize,
     consumer_count: usize,
+    has_kafka: bool,
     datasets: Vec<DatasetRow>,
     consumers: Vec<ReaderRow>,
     activity: Vec<Bucket>,
@@ -108,7 +117,14 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
             datasets.push(DatasetRow {
-                reference_type: if b.tag { "tag" } else { "branch" },
+                kafka: b.kafka_offsets.as_deref().cloned(),
+                reference_type: if d.format == "Kafka" {
+                    "cluster"
+                } else if b.tag {
+                    "tag"
+                } else {
+                    "branch"
+                },
                 name: dataset.clone(),
                 format: d.format.clone(),
                 reference: reference.clone(),
@@ -116,15 +132,22 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                 consumers: b
                     .readers
                     .values()
-                    .filter(|r| !r.position().is_empty() || !r.current.is_empty())
+                    .filter(|r| {
+                        r.kafka.is_some() || !r.position().is_empty() || !r.current.is_empty()
+                    })
                     .count(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
             });
             for ((name, instance), r) in &b.readers {
+                if r.kafka.is_some() {
+                    readers.insert((name.as_str(), "Kafka", reference.as_str()));
+                    consumers.push(kafka_row(dataset, reference, name, r, now));
+                    continue;
+                }
                 if r.current.is_empty() && r.position().is_empty() {
                     continue;
                 }
-                readers.insert(name);
+                readers.insert((name.as_str(), "", ""));
                 let (lag, checkpoint_lag) = d.reader_lag(&b.head, r, true);
                 let status = if lag.history_evicted {
                     "Unknown"
@@ -143,6 +166,9 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     }
                 };
                 consumers.push(ReaderRow {
+                    kafka: None,
+                    offset_lag: None,
+                    kafka_pace: None,
                     spark_batch: r.spark_batch.clone(),
                     split_progress: r.split_progress.clone(),
                     name: name.clone(),
@@ -200,12 +226,67 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
         .collect();
     Overview {
         as_of_ms: now,
+        has_kafka: model.datasets.values().any(|d| d.format == "Kafka"),
         dataset_count: model.datasets.len(),
         consumer_count: readers.len(),
         datasets,
         consumers,
         activity,
         bucket_minutes,
+    }
+}
+
+fn kafka_row(
+    dataset: &str,
+    reference: &str,
+    name: &str,
+    reader: &crate::model::Reader,
+    now: i64,
+) -> ReaderRow {
+    let state = reader.kafka.as_ref().expect("Kafka reader");
+    let sample = &state.offsets;
+    let offset_lag = reader.kafka_lag(now);
+    let stale = sample.is_stale(now, reader.seen);
+    ReaderRow {
+        kafka: Some(sample.clone()),
+        offset_lag,
+        kafka_pace: (!stale).then(|| state.pace.clone()),
+        spark_batch: None,
+        split_progress: None,
+        name: name.into(),
+        instance: String::new(),
+        engine: "Kafka".into(),
+        format: "Kafka".into(),
+        dataset: dataset.into(),
+        reference: reference.into(),
+        processed: String::new(),
+        processed_ms: None,
+        lag_source: Some("committed_offset"),
+        checkpoint_lag: None,
+        checkpoint: String::new(),
+        current: String::new(),
+        next: String::new(),
+        head: String::new(),
+        lag: Lag::default(),
+        status: if stale {
+            "Stale"
+        } else if offset_lag.is_none() {
+            "Unknown"
+        } else if offset_lag == Some(0) {
+            "At head"
+        } else {
+            "Lagging"
+        },
+        last_seen_ms: reader.seen,
+        checkpoint_ms: None,
+        head_observed_ms: Some(reader.seen),
+        replay_until: String::new(),
+        checkpoint_expired: false,
+        processed_bytes: None,
+        processed_records: None,
+        last_throughput_bps: None,
+        duration_ms: None,
+        pace: Default::default(),
     }
 }
 
@@ -272,8 +353,12 @@ fn clock(ms: i64) -> String {
 }
 
 pub(crate) fn grouped(n: i64) -> String {
-    let raw = n.to_string();
-    let mut text = String::new();
+    let raw = n.unsigned_abs().to_string();
+    let mut text = if n < 0 {
+        String::from("-")
+    } else {
+        String::new()
+    };
     for (i, c) in raw.chars().enumerate() {
         if i > 0 && (raw.len() - i).is_multiple_of(3) {
             text.push(',');
@@ -350,6 +435,19 @@ struct Dashboard {
     minutes: i64,
 }
 impl Dashboard {
+    fn largest_offset_lag(&self) -> Option<i64> {
+        self.data
+            .consumers
+            .iter()
+            .filter_map(|reader| reader.offset_lag)
+            .max()
+    }
+    fn has_table_readers(&self) -> bool {
+        self.data
+            .datasets
+            .iter()
+            .any(|dataset| dataset.format != "Kafka")
+    }
     fn age(&self, ms: i64) -> String {
         let elapsed = (self.data.as_of_ms - ms).max(0);
         if elapsed < 1000 {
@@ -382,6 +480,16 @@ impl Dashboard {
     fn rate(&self, n: Option<i64>) -> String {
         n.map(|_| format!("{}/s", format_bytes(n)))
             .unwrap_or_else(|| "—".into())
+    }
+    fn offset_rate(&self, rate: Option<f64>) -> String {
+        rate.map(|rate| {
+            if rate < 10. {
+                format!("{rate:.2} offsets/s")
+            } else {
+                format!("{} offsets/s", grouped(rate.round() as i64))
+            }
+        })
+        .unwrap_or_else(|| "—".into())
     }
     fn duration(&self, n: Option<i64>) -> String {
         format_duration(n)

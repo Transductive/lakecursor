@@ -330,7 +330,7 @@ select option {
   margin-bottom: 20px;
 }
 .stats {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 .stat {
   display: flex;
@@ -1535,3 +1535,10 @@ dd {
 #storage .rules td:nth-child(5) {
   min-width: 145px;
 }
+
+/* Offset positions use the same expandable reader and dataset rows. */
+.kafka-partitions { grid-column: 1 / -1; min-width: 0; }
+.kafka-partition-table { width: 100%; min-width: 560px; }
+.kafka-partition-table td { white-space: normal; overflow-wrap: anywhere; }
+.kafka-partition-table td small { display: block; color: var(--muted); }
+.readers .offsets { min-width: 106px; }

@@ -35,7 +35,11 @@ impl Model {
             + address.reference.len()
             + reference.head.capacity()
             + size_of::<Revision>()
-            + 4 * 256;
+            + 4 * 256
+            + reference
+                .kafka_offsets
+                .as_ref()
+                .map_or(0, |sample| sample.retained_bytes());
         if let Some(reader) = reference.readers.get(&address.reader) {
             bytes += address.reader.0.len() + address.reader.1.len() + reader.protected_bytes();
         }
@@ -69,6 +73,9 @@ impl Reader {
                     .map(|worker| worker.current.capacity() + worker.last_finished.capacity())
                     .sum::<usize>()
         });
-        size_of::<Reader>() + positions + batch + splits + self.work.retained_bytes()
+        let kafka = self.kafka.as_ref().map_or(0, |state| {
+            state.offsets.retained_bytes() + size_of::<super::KafkaPace>()
+        });
+        size_of::<Reader>() + positions + batch + splits + kafka + self.work.retained_bytes()
     }
 }

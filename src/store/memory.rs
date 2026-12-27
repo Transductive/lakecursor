@@ -313,7 +313,13 @@ impl Backend for Memory {
         let previous = model.protected_bytes_for(&address);
         // Small reports normally change one reader. Near the protected-state
         // budget, validate the actual candidate before modifying either store.
-        let growth_bound = 8192usize.saturating_add(event.encoded_len().saturating_mul(8));
+        let kafka_growth = event
+            .kafka_offsets
+            .as_ref()
+            .map_or(0, |sample| sample.retained_bytes());
+        let growth_bound = 8192usize
+            .saturating_add(event.encoded_len().saturating_mul(8))
+            .saturating_add(kafka_growth);
         let candidate =
             if self.protected_bytes.saturating_add(growth_bound) > policy.limit() as usize {
                 let mut next = model.clone();

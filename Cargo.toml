@@ -7,7 +7,12 @@ repository = "https://github.com/Transductive/lakecursor"
 publish = false
 description = "Metadata-only monitoring for streaming lakehouse readers"
 
+[features]
+default = ["kafka"]
+kafka = ["dep:krafka"]
+
 [dependencies]
+krafka = { version = "=0.33.1", optional = true }
 anyhow = "1"
 base64 = "0.22"
 sha2 = "0.10"

@@ -28,6 +28,12 @@ impl Model {
         let t = e.timestamp_ms.unwrap_or(received);
         e.timestamp_ms = Some(t);
         let d = self.datasets.entry(e.dataset.clone()).or_default();
+        if matches!(kind, EventKind::KafkaTopic | EventKind::KafkaGroup) {
+            d.apply_kafka(&e, t);
+            self.recent.push_front(e);
+            self.recent.truncate(100);
+            return;
+        }
         let discovered = d.apply_metadata(&e, kind, t, received, seq);
         let b = d.refs.entry(e.reference.clone()).or_default();
         // Delayed observations can fill metadata gaps without moving the head.

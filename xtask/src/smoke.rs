@@ -90,6 +90,7 @@ pub fn ci_rust() -> Result<()> {
             "-D",
             "warnings",
         ],
+        &["check", "--locked", "--no-default-features"],
         &["test", "--locked", "--", "--include-ignored"],
     ] {
         Command::new("cargo").args(args).run()?;

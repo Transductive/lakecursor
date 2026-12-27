@@ -24,11 +24,108 @@ fn attr(key: &str, value: &str) -> KeyValue {
     }
 }
 
+fn kafka_gauge(
+    metrics: &mut BTreeMap<&'static str, Metric>,
+    name: &'static str,
+    unit: &str,
+    attributes: &[KeyValue],
+    now: i64,
+    value: Option<Value>,
+) {
+    let Some(value) = value else {
+        return;
+    };
+    let metric = metrics.entry(name).or_insert_with(|| Metric {
+        name: format!("lakecursor.reader.{name}"),
+        unit: unit.into(),
+        data: Some(Data::Gauge(Gauge::default())),
+        ..Default::default()
+    });
+    if let Some(Data::Gauge(gauge)) = &mut metric.data {
+        gauge.data_points.push(NumberDataPoint {
+            attributes: attributes.to_vec(),
+            time_unix_nano: now as u64 * 1_000_000,
+            value: Some(value),
+            ..Default::default()
+        });
+    }
+}
+
 fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServiceRequest {
     let mut metrics = BTreeMap::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
             for ((consumer, instance), r) in &b.readers {
+                if let Some(state) = &r.kafka {
+                    let sample = &state.offsets;
+                    let attrs = vec![
+                        attr("dataset", dataset),
+                        attr("cluster", reference),
+                        attr("topic", &sample.topic),
+                        attr("consumer", consumer),
+                    ];
+                    kafka_gauge(
+                        &mut metrics,
+                        "kafka.lag.offsets",
+                        "{offset}",
+                        &attrs,
+                        now,
+                        r.kafka_lag(now).map(Value::AsInt),
+                    );
+                    kafka_gauge(
+                        &mut metrics,
+                        "kafka.sample.age",
+                        "s",
+                        &attrs,
+                        now,
+                        Some(Value::AsDouble((now - r.seen).max(0) as f64 / 1000.)),
+                    );
+                    if !sample.is_stale(now, r.seen) {
+                        kafka_gauge(
+                            &mut metrics,
+                            "kafka.commit.rate",
+                            "{offset}/s",
+                            &attrs,
+                            now,
+                            state.pace.committed_per_second.map(Value::AsDouble),
+                        );
+                        kafka_gauge(
+                            &mut metrics,
+                            "kafka.catch_up.duration",
+                            "s",
+                            &attrs,
+                            now,
+                            state
+                                .pace
+                                .catch_up_ms
+                                .map(|ms| Value::AsDouble(ms as f64 / 1000.)),
+                        );
+                        for partition in &sample.partitions {
+                            let mut labels = attrs.clone();
+                            labels.push(attr("partition", &partition.partition.to_string()));
+                            for (name, value) in [
+                                ("kafka.partition.lag.offsets", partition.lag()),
+                                ("kafka.partition.committed.offset", partition.committed),
+                                ("kafka.partition.end.offset", partition.end),
+                                ("kafka.partition.earliest.offset", partition.earliest),
+                                (
+                                    "kafka.partition.retention_gap.offsets",
+                                    partition.retention_gap(),
+                                ),
+                            ] {
+                                kafka_gauge(
+                                    &mut metrics,
+                                    name,
+                                    "{offset}",
+                                    &labels,
+                                    now,
+                                    value.map(Value::AsInt),
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if r.current.is_empty() && r.position().is_empty() {
                     continue;
                 }
@@ -345,6 +442,45 @@ mod tests {
                 Some((m.name.clone(), g.data_points[0].value?))
             })
             .collect()
+    }
+
+    #[test]
+    fn kafka_metrics_use_offsets_and_never_table_lag() {
+        let mut model = Model::default();
+        model.apply(
+            Event {
+                kind: crate::model::KAFKA_GROUP.into(),
+                format: "Kafka".into(),
+                engine: "Kafka".into(),
+                dataset: "kafka:orders".into(),
+                reference: "local".into(),
+                consumer: "reader".into(),
+                kafka_offsets: Some(crate::protocol::KafkaOffsets {
+                    topic: "orders".into(),
+                    partitions: vec![crate::protocol::KafkaPartition {
+                        partition: 0,
+                        earliest: Some(0),
+                        committed: Some(25),
+                        end: Some(100),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            900,
+        );
+        let values = gauges(&model, true);
+        assert_eq!(
+            values["lakecursor.reader.kafka.lag.offsets"],
+            Value::AsInt(75)
+        );
+        assert_eq!(
+            values["lakecursor.reader.kafka.partition.committed.offset"],
+            Value::AsInt(25)
+        );
+        assert!(!values.contains_key("lakecursor.reader.lag.bytes"));
+        assert!(!values.contains_key("lakecursor.reader.checkpoint.lag.snapshots"));
     }
 
     #[test]

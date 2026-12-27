@@ -1,5 +1,6 @@
 //! Run from the repository root via cargo xtask. Docker also uses this binary inside Maven.
 mod java;
+mod kafka;
 mod notices;
 mod release;
 mod site;
@@ -111,6 +112,7 @@ fn main() -> Result<()> {
         "sdk-jars" => java::package(false),
         "sdk-native" => java::package(true),
         "smoke:mixed" => smoke::mixed(false),
+        "smoke:kafka" => kafka::smoke(),
         "smoke:published" => smoke::mixed(true),
         "site:build" | "site:serve" => site::build(task == "site:serve"),
         "site:release" => site::from_release(),

@@ -1,6 +1,8 @@
 mod footprint;
 pub(crate) use footprint::ReaderAddress;
+mod kafka;
 mod lineage;
+pub use kafka::{KafkaPace, KafkaReaderState};
 mod projection;
 mod validation;
 
@@ -14,6 +16,8 @@ pub const UPDATE: &str = "reference.updated";
 pub const PROGRESS: &str = "consumer.progress";
 pub const PROCESSED: &str = "consumer.processed";
 pub const CHECKPOINT: &str = "consumer.checkpoint";
+pub const KAFKA_TOPIC: &str = "kafka.topic";
+pub const KAFKA_GROUP: &str = "kafka.group";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EventKind {
     RevisionObserved,
@@ -22,6 +26,8 @@ pub(crate) enum EventKind {
     ReaderProgress,
     ReaderProcessed,
     ReaderCheckpoint,
+    KafkaTopic,
+    KafkaGroup,
 }
 
 impl EventKind {
@@ -33,6 +39,8 @@ impl EventKind {
             PROGRESS => Self::ReaderProgress,
             PROCESSED => Self::ReaderProcessed,
             CHECKPOINT => Self::ReaderCheckpoint,
+            KAFKA_TOPIC => Self::KafkaTopic,
+            KAFKA_GROUP => Self::KafkaGroup,
             _ => return None,
         })
     }
@@ -81,11 +89,15 @@ pub struct Branch {
     pub tag: bool,
     pub head: String,
     pub updated: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kafka_offsets: Option<Box<crate::protocol::KafkaOffsets>>,
     #[serde(with = "readers")]
     pub readers: BTreeMap<(String, String), Reader>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Reader {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kafka: Option<Box<KafkaReaderState>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spark_batch: Option<crate::protocol::SparkBatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

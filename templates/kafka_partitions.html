@@ -1,0 +1,8 @@
+<div class="scroll"><table class="kafka-partition-table">
+<thead><tr><th>Partition</th>{% if is_group %}<th>Assigned member / client</th><th class="num">Committed offset</th>{% endif %}<th class="num">Earliest offset</th><th class="num">Log end offset</th>{% if is_group %}<th class="num">Offset lag</th><th class="num">Retention gap</th>{% endif %}</tr></thead>
+<tbody>{% for p in sample.partitions %}<tr>
+<td><code>{{ p.partition }}</code></td>
+{% if is_group %}<td>{{ self.value(p.member_id) }}{% if !p.client_id.is_empty() %}<small>{{ p.client_id }}</small>{% endif %}</td><td class="num">{{ self.metric(*p.committed) }}</td>{% endif %}
+<td class="num">{{ self.metric(*p.earliest) }}</td><td class="num">{{ self.metric(*p.end) }}</td>
+{% if is_group %}<td class="num">{{ self.metric(p.lag()) }}</td><td class="num">{{ self.metric(p.retention_gap()) }}</td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>

@@ -33,6 +33,21 @@ The Rust service emits `lakecursor.reader.*` metrics with dataset, branch, consu
 | `spark.batch.input.rate`, `spark.batch.processed.rate` | Spark input and processing rates in rows per second |
 | `spark.batch.file.position`, `spark.batch.files` | Exclusive file offset and added file count of the ending snapshot |
 
+## Kafka offset metrics
+
+When broker polling is enabled, Kafka readers emit gauges with `dataset`, `cluster`, `topic`, and `consumer` attributes. Partition gauges also include `partition`. These use the same `lakecursor.reader.` prefix.
+
+| Suffix | Meaning |
+| --- | --- |
+| `kafka.lag.offsets` | Sum of known end-minus-committed offsets across the group's observed partitions, omitted when incomplete or stale |
+| `kafka.sample.age` | Seconds since the last broker sample |
+| `kafka.commit.rate`, `kafka.catch_up.duration` | Offsets advanced per second and estimated seconds to catch up |
+| `kafka.partition.lag.offsets` | Partition offset lag |
+| `kafka.partition.committed.offset`, `kafka.partition.end.offset`, `kafka.partition.earliest.offset` | Partition boundaries |
+| `kafka.partition.retention_gap.offsets` | Committed position behind the earliest retained offset |
+
+Kafka group observations do not emit table revision, byte lag or checkpoint series. See [Kafka consumer groups](kafka.md).
+
 ## Interpret gaps
 
 Suppose a reader has caught up and its last checkpoint covers a snapshot two appends behind. The processing series reports zero. The checkpoint series can still report two revisions. For a reader without checkpointing the checkpoint series is absent.
