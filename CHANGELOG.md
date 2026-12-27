@@ -5,6 +5,7 @@
 Architecture, build reliability and optional Kafka consumer-group observation. The reader v1 protocol and existing Flink and Spark integration entry points remain compatible.
 
 - Poll Kafka-compatible brokers for committed offsets, partition lag and group assignments. Add Kafka reader and topic views, offset OTEL metrics and an AutoMQ smoke on RustFS.
+- Verify AutoMQ Table Topics with Confluent Schema Registry and an Iceberg REST catalog, using Kafka consumers alongside Flink and Spark readers of the materialized table. Provide source and pull-only smoke commands.
 - Make persistent report insertion, capacity cleanup and recovery checkpoint updates transactional. Keep sequence numbers monotone after cleanup.
 - Bound ingestion admission and protected in-memory reader detail. Preserve reader positions when report history is evicted.
 - Separate projection, lineage, validation, storage policy and administration. Share Java delivery lifecycle and report envelopes across engines.

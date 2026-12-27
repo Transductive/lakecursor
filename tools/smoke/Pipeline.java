@@ -17,6 +17,11 @@ public final class Pipeline {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "warn");
+        if (args.length == 1 && "table-topic".equals(args[0])) {
+            TableTopicReader.run();
+            return;
+        }
+        if (args.length != 0) throw new IllegalArgumentException("Unknown smoke scenario");
         int snapshots = Integer.parseInt(System.getenv().getOrDefault("LAKECURSOR_MIXED_SNAPSHOTS", "10"));
         if (snapshots < 7 || snapshots > 40) throw new IllegalArgumentException("Expected 7 to 40 snapshots");
         String url = System.getenv().getOrDefault("LAKECURSOR_URL", "http://lakecursor:7878/");

@@ -29,7 +29,7 @@ Wrap an existing Flink source or Spark streaming reader. All four integrations s
 
 ## Kafka
 
-Configure the [Kafka collector](@/docs/kafka.md) to poll consumer group and partition offsets directly from the broker.
+Configure the [Kafka collector](@/docs/kafka.md) to poll consumer group and partition offsets directly from the broker. The [table-topic smoke](@/docs/kafka.md#table-topic-smoke) demonstrates these offsets alongside direct Iceberg readers of the same materialized data.
 
 ## Other Engines
 

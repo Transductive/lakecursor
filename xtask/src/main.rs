@@ -113,6 +113,8 @@ fn main() -> Result<()> {
         "sdk-native" => java::package(true),
         "smoke:mixed" => smoke::mixed(false),
         "smoke:kafka" => kafka::smoke(),
+        "smoke:table-topic" => kafka::table_topic_smoke(false),
+        "smoke:table-topic:published" => kafka::table_topic_smoke(true),
         "smoke:published" => smoke::mixed(true),
         "site:build" | "site:serve" => site::build(task == "site:serve"),
         "site:release" => site::from_release(),

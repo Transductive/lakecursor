@@ -1,4 +1,7 @@
 //! Exercise genuine consumer commits against AutoMQ and verify the collector through HTTP.
+mod table_topic;
+pub(crate) use table_topic::smoke as table_topic_smoke;
+
 use crate::{Run, docker};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -16,23 +19,22 @@ const PASSWORD: &str = "disposable-kafka-smoke";
 
 struct Environment {
     project: String,
+    table_topic: bool,
+    published_tag: Option<String>,
 }
 
 impl Environment {
     fn compose(&self, args: &[&str]) -> Command {
-        let mut cmd = docker(&[
-            "compose",
-            "-p",
-            &self.project,
-            "-f",
-            "compose.yaml",
-            "-f",
-            "compose.build.yaml",
-            "-f",
-            "compose.kafka.yaml",
-            "--profile",
-            "kafka",
-        ]);
+        let mut cmd = docker(&["compose", "-p", &self.project, "-f", "compose.yaml"]);
+        if let Some(tag) = &self.published_tag {
+            cmd.env("LAKECURSOR_IMAGE_TAG", tag);
+        } else {
+            cmd.args(["-f", "compose.build.yaml"]);
+        }
+        cmd.args(["-f", "compose.kafka.yaml", "--profile", "kafka"]);
+        if self.table_topic {
+            cmd.args(["-f", "compose.table-topic.yaml", "--profile", "table-topic"]);
+        }
         cmd.args(args)
             .env("LAKECURSOR_HTTP_PORT", "0")
             .env("LAKECURSOR_GRPC_PORT", "0")
@@ -79,14 +81,14 @@ impl Environment {
         .run()
     }
 
-    fn consume(&self, group: &str, count: &str) -> Command {
+    fn consume(&self, topic: &str, group: &str, count: &str) -> Command {
         let mut cmd = self.kafka(
             "kafka-console-consumer",
             &[
                 "--bootstrap-server",
                 BOOTSTRAP,
                 "--topic",
-                TOPIC,
+                topic,
                 "--group",
                 group,
                 "--from-beginning",
@@ -167,6 +169,8 @@ fn has_lag(rows: &[Value], group: &str, lag: i64) -> bool {
 pub fn smoke() -> Result<()> {
     let env = Environment {
         project: format!("lakecursor-kafka-{}", std::process::id()),
+        table_topic: false,
+        published_tag: None,
     };
     env.compose(&["up", "--build", "--wait", "automq", "lakecursor"])
         .run()?;
@@ -187,21 +191,21 @@ pub fn smoke() -> Result<()> {
     )
     .run()?;
     env.produce("200")?;
-    env.consume("audit", "20").run()?;
-    env.consume("analytics", "100").run()?;
+    env.consume(TOPIC, "audit", "20").run()?;
+    env.consume(TOPIC, "analytics", "100").run()?;
     wait_for(&url, |rows| {
         has_lag(rows, "audit", 180) && has_lag(rows, "analytics", 100)
     })?;
     println!("AutoMQ groups: audit lag 180 offsets; analytics lag 100 offsets");
 
-    env.consume("audit", "180").run()?;
+    env.consume(TOPIC, "audit", "180").run()?;
     wait_for(&url, |rows| {
         has_lag(rows, "audit", 0) && has_lag(rows, "analytics", 100)
     })?;
     println!("Audit caught up; analytics retained its independent position");
 
     // Keep a real consumer assigned while it waits for the next record.
-    let mut live = env.consume("live", "201").spawn()?;
+    let mut live = env.consume(TOPIC, "live", "201").spawn()?;
     let active = wait_for(&url, |rows| {
         rows.iter().any(|r| {
             r["name"] == "live"

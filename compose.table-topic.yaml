@@ -1,0 +1,86 @@
+# Real table-topic smoke. Combine with compose.yaml and compose.kafka.yaml.
+services:
+  lakecursor:
+    environment:
+      LAKECURSOR_KAFKA_TOPICS: lakecursor-smoke-orders,table_orders
+
+  automq-buckets:
+    environment:
+      EXTRA_BUCKETS: lakecursor-table-warehouse
+
+  automq:
+    environment:
+      LAKECURSOR_TABLE_TOPIC: "true"
+    depends_on:
+      iceberg-rest: {condition: service_healthy}
+
+  iceberg-rest:
+    profiles: [table-topic]
+    image: apache/iceberg-rest-fixture:1.10.0@sha256:df2e9dd421928b7aab01557678ce8e2bb73064d0e253baebd72adad3439ffc2e
+    networks: [warehouse]
+    depends_on:
+      automq-buckets: {condition: service_completed_successfully}
+    environment:
+      AWS_ACCESS_KEY_ID: lakecursor-smoke
+      AWS_SECRET_ACCESS_KEY: local-disposable-warehouse
+      AWS_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      CATALOG_WAREHOUSE: s3://lakecursor-table-warehouse/iceberg
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://rustfs:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8181/v1/config"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  registry-topic:
+    profiles: [table-topic]
+    image: automqinc/automq:1.5.5@sha256:8041e00c34a33aa5419c10509f51d9acd6ec7f7c7fdb715e8f1f99992c2d86cc
+    networks: [default]
+    depends_on:
+      automq: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        bin=/opt/automq/kafka/bin
+        "$$bin/kafka-topics.sh" --bootstrap-server automq:9092 --create --if-not-exists --topic _schemas --partitions 1 --replication-factor 1 --config cleanup.policy=compact --config min.insync.replicas=1
+        for attempt in {1..30}; do
+          if "$$bin/kafka-get-offsets.sh" --bootstrap-server automq:9092 --topic _schemas 2>/dev/null | grep -q '^_schemas:0:[0-9]'; then exit 0; fi
+          sleep 1
+        done
+        exit 1
+
+  schema-registry:
+    profiles: [table-topic]
+    image: confluentinc/cp-schema-registry:7.9.0@sha256:7b9182366be178292cb9cf12af0dab5bb98f4daffef0cdb91e524379ac04208a
+    networks: [default]
+    depends_on:
+      registry-topic: {condition: service_completed_successfully}
+    restart: on-failure:3
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://automq:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: "1"
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_HEAP_OPTS: "-Xms256m -Xmx512m"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/subjects"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  flink:
+    profiles: [smoke, table-topic]
+    command: ["table-topic"]
+    depends_on:
+      iceberg-rest: {condition: service_healthy}
+
+  spark:
+    profiles: [smoke, table-topic]
+    command: ["table-topic"]
+    depends_on:
+      iceberg-rest: {condition: service_healthy}

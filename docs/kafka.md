@@ -61,4 +61,25 @@ Open [Consumers](http://127.0.0.1:7878/?page=consumers). The broker is on the pr
 docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka down --volumes
 ```
 
-See [OpenTelemetry](observability.md) for the Kafka offset metrics.
+## Table-topic smoke
+
+AutoMQ Table Topics materialize schema-encoded Kafka messages into an Iceberg table. This scenario runs Confluent Schema Registry and an Iceberg REST catalog with AutoMQ, RustFS and one Lakecursor server.
+
+```sh
+mise run smoke:table-topic
+```
+
+The producer registers an Avro order schema with Schema Registry, then publishes two batches of 12 orders to the table topic. AutoMQ creates the typed Iceberg table and commits both batches. Lakecursor observes four readers independently:
+
+| Reader | Source | Measurement |
+| --- | --- | --- |
+| plain-audit | Regular Kafka topic | Committed partition offsets |
+| table-audit | AutoMQ Table Topic | Committed partition offsets |
+| flink-table-orders | Iceberg table in REST catalog | Processing and checkpoint snapshot positions |
+| spark-table-orders | The same Iceberg table | Processing snapshot position |
+
+The test confirms that Kafka readers can lag while the direct Iceberg readers have caught up to the materialized table. It uses the physical Iceberg location `s3://lakecursor-table-warehouse/iceberg/smoke/table_orders` as the shared dataset alias for Flink and Spark, checks that the registry schema reached the catalog, and verifies that both consume all 24 distinct orders. The regular Kafka group remains independent.
+
+The command prints a temporary dashboard URL and disposable credentials. The entire isolated stack is removed when the verification finishes. From a checkout of a published version containing this scenario, run `mise run smoke:table-topic:published` to pull the release images without compiling the service or reader pipelines. Override `LAKECURSOR_IMAGE_TAG` to select a published tag. Both modes run the same real smoke.
+
+See the [AutoMQ Table Topic configuration](https://automq.mintlify.app/automq/table-topic/table-topic-configuration) and [OpenTelemetry](observability.md) for the Kafka offset metrics.
