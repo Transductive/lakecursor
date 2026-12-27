@@ -80,6 +80,18 @@ description = "Benchmark isolated storage [readers] [postgres]"
 depends = ["build"]
 run = "cargo xtask bench"
 
+[tasks."smoke:kafka"]
+description = "Run AutoMQ on RustFS and verify actual Kafka consumer group lag and assignments"
+run = "cargo xtask smoke:kafka"
+
+[tasks."smoke:table-topic"]
+description = "Run AutoMQ table topics with Confluent Schema Registry, Iceberg REST and Kafka/Flink/Spark readers"
+run = "cargo xtask smoke:table-topic"
+
+[tasks."smoke:table-topic:published"]
+description = "Pull release images and verify AutoMQ table topics with Kafka, Flink and Spark readers"
+run = "cargo xtask smoke:table-topic:published"
+
 [tasks."smoke:flink"]
 description = "Iceberg on Flink with checkpoints off and on"
 run = "docker compose -f compose.tools.yaml run --rm flink-smoke"
@@ -119,7 +131,7 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
+run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml -f compose.table-topic.yaml --profile kafka --profile table-topic config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with four disposable PostgreSQL databases"

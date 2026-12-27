@@ -1,0 +1,23 @@
+<template>
+<div class="reader-detail">
+<section><h3>{{ r.name }}</h3><p>{{ sample.topic }} · {{ r.reference }}</p>
+<dl><dt>Format</dt><dd>Kafka</dd><dt>Group state</dt><dd>{{ self.value(sample.group_state) }}</dd>
+<dt>Group members</dt><dd>{% if let Some(n)=sample.member_count %}{{ n }}{% else %}—{% endif %}</dd>
+<dt>Observed at</dt><dd>{{ self.timestamp(*r.head_observed_ms) }}</dd></dl>
+</section>
+<section><h3>Committed offset lag</h3><dl>
+<dt>Total lag</dt><dd><b>{% if r.offset_lag.is_some() %}{{ self.metric(*r.offset_lag) }} offsets{% else %}Unknown{% endif %}</b></dd>
+<dt>Committed partitions</dt><dd>{{ sample.committed_count() }} of {{ sample.partitions.len() }}</dd>
+{% if let Some(p)=r.kafka_pace %}
+{% if p.committed_per_second.is_some() %}<dt>Commit pace</dt><dd>{{ self.offset_rate(*p.committed_per_second) }}</dd>{% endif %}
+{% if let Some(n)=p.lag_change %}<dt>Last sample change</dt><dd>{{ self.metric(Some(**n)) }} offsets</dd>{% endif %}
+{% if p.catch_up_ms.is_some() %}<dt>Catch-up ETA</dt><dd>{{ self.duration(*p.catch_up_ms) }}</dd>{% endif %}
+{% endif %}</dl></section>
+<section><h3>Broker observation</h3><p>Offsets are separately measured for each partition. A committed offset is the group's next durable read position.</p>
+{% if r.status == "Stale" %}<p class="notice">The last sample is stale. Partition values below are the last observed positions.</p>{% endif %}
+</section>
+<section class="kafka-partitions"><h3>Partition positions</h3>
+{% let is_group = true %}{% include "kafka_partitions.html" %}
+</section>
+</div>
+</template>

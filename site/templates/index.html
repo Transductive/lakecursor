@@ -3,9 +3,9 @@
 <div class="sky">
 <section class="wrap hero">
 <div>
-<p class="eyebrow">Apache Iceberg &amp; Hudi · by Transductive</p>
+<p class="eyebrow">Apache Iceberg, Hudi &amp; Kafka · by Transductive</p>
 <h1>Where are your <span>streaming readers?</span></h1>
-<p class="lead">Track Flink and Spark readers across Iceberg snapshots and Hudi completion instants. See how much data remains and where each job could resume.</p>
+<p class="lead">See consumer group offsets on Kafka and AutoMQ alongside Flink and Spark readers of Iceberg and Hudi. Follow the same data from an AutoMQ Table Topic to its materialized Iceberg table, with each reader's own position and lag.</p>
 <div class="links"><a class="primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started <span>→</span></a>
 <a href="{{ get_url(path='@/docs/_index.md') }}">Read the field guide</a></div>
 </div>
@@ -34,12 +34,12 @@
 <div><p class="eyebrow">A first look</p>
 <h2>Watch five readers catch up</h2>
 <p>Run Docker Compose in an empty directory to pull the Lakecursor images. Open <a href="http://127.0.0.1:7878/?page=datasets">Datasets</a> and choose <strong>Go live</strong> to follow Flink and Spark on the same Iceberg table.</p>
-<a href="{{ get_url(path='@/docs/testing.md') }}">See how the smoke test works →</a></div>
+<a href="{{ get_url(path='@/docs/testing.md') }}">See how the smoke test works →</a><p>For the Kafka-to-Iceberg path, run <code>mise run smoke:table-topic</code> from a checkout to watch Kafka, Flink and Spark readers of an AutoMQ Table Topic.</p><a href="{{ get_url(path='@/docs/kafka.md') }}#table-topic-smoke">Connect Kafka and try Table Topics →</a></div>
 <div class="sample"><div class="label">Terminal <span>Docker Compose</span></div>{{ section.content | safe }}</div>
 </section>
 <section class="wrap learn">
 <p class="eyebrow">The field guide</p><h2>Follow a streaming reader</h2>
-<div class="grid">{% for slug in ["flink","spark","readers","hudi-flink","hudi-spark","api","storage","observability","deployment"] %}
+<div class="grid">{% for slug in ["flink","spark","readers","hudi-flink","hudi-spark","kafka","api","storage","observability","deployment"] %}
 {% set doc = get_page(path="docs/" ~ slug ~ ".md") %}
 <a class="item" href="{{ doc.permalink }}"><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
 {% endfor %}</div>

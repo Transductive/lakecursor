@@ -5,6 +5,8 @@ mod archive;
 pub mod auth;
 pub mod demo;
 mod disk;
+#[cfg(feature = "kafka")]
+pub mod kafka;
 mod lineage;
 pub mod model;
 pub mod pace;

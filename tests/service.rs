@@ -16,6 +16,8 @@ use tower::ServiceExt;
 
 #[path = "service/dashboard_tests.rs"]
 mod dashboard_tests;
+#[path = "service/kafka_tests.rs"]
+mod kafka_tests;
 #[path = "service/lineage_tests.rs"]
 mod lineage_tests;
 #[path = "service/protocol_tests.rs"]

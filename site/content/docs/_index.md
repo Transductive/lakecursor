@@ -5,4 +5,4 @@ template = "guides.html"
 page_template = "page.html"
 +++
 
-Start with a disposable table, attach a reader, then check the numbers against what the job actually read.
+Start with a disposable Kafka topic or open table format, attach a reader, then check its position against what the job actually read. The AutoMQ Table Topic scenario brings both into a single deployment.

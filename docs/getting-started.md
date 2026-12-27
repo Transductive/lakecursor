@@ -17,6 +17,14 @@ For an empty service, run `docker compose up -d lakecursor`. To fetch the images
 docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.2 --demo
 ```
 
+## Observe Kafka and a mirrored Iceberg table
+
+For a Kafka-compatible broker, configure the optional [Kafka collector](kafka.md). From a source checkout, the Table Topic smoke starts one Lakecursor service, AutoMQ, Confluent Schema Registry, an Iceberg REST catalog and RustFS. Kafka groups and direct table readers appear together in Consumers.
+
+```sh
+mise run smoke:table-topic
+```
+
 ## Build from a checkout
 
 The remaining examples use the repository root. With Docker Compose, a Rust toolchain with a linker and mise installed, review the checkout's `mise.toml` and run

@@ -27,6 +27,10 @@ Wrap an existing Flink source or Spark streaming reader. All four integrations s
 - [LakecursorHudiSpark](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.html) observes one Hudi stream and returns Spark's own DataFrame through [WatchedStream](api/hudi-spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorHudiSpark.Config](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.Config.html) chooses the query, Hudi table root, dataset alias and checkpoint policy.
 
+## Kafka
+
+Configure the [Kafka collector](@/docs/kafka.md) to poll consumer group and partition offsets directly from the broker. The [table-topic smoke](@/docs/kafka.md#table-topic-smoke) demonstrates these offsets alongside direct Iceberg readers of the same materialized data.
+
 ## Other Engines
 
 Follow the [v1 specification](@/docs/sdk.md). The [protobuf definition](files/lakecursor.proto) describes the gRPC method and field types. The [example requests](files/reader-v1.jsonl) exercise both position types, partial file progress and an expired checkpoint.

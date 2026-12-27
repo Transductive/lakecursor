@@ -181,7 +181,7 @@ pub enum Category {
 }
 fn category(e: &Event) -> Category {
     match e.kind.as_str() {
-        PROGRESS => Category::Progress,
+        PROGRESS | crate::model::KAFKA_GROUP => Category::Progress,
         PROCESSED => Category::Processed,
         CHECKPOINT => Category::Checkpoints,
         _ => Category::Metadata,

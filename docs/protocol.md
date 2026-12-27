@@ -44,3 +44,14 @@ The Flink client includes the optional `run_started_ms` on each report. It is th
 Keep `dataset`, `reference` and `consumer` stable for the logical source. The Flink wrapper sends one source-level position and omits the instance. An optional `split_progress` on `consumer.progress` or `consumer.processed` gives the revision, total splits, number finished and a list of workers. A worker reports its subtask index, currently assigned split number and revision, last finished split number and revision, and completion count since the coordinator started. A zero split number indicates no assignment. A new summary replaces the previous worker list. Completed checkpoints leave the worker view unchanged.
 
 Split numbers are display labels local to a plan. Neither the subtask index nor the split number is a durable reader identity. The source can be reading multiple snapshots concurrently. The source-level pointer advances only through consecutive finished plans. Lag, retention and telemetry use this single reader position.
+
+## Kafka broker samples
+
+The optional server-side collector uses the same storage event log. It emits
+`kafka.topic` for topic boundaries and `kafka.group` for a consumer group's
+partition offsets, with `format` and `engine` set to `Kafka`. The dataset is
+`kafka:<topic>`, the reference is the cluster alias, and the group ID is the
+consumer on group samples. `kafka_offsets` contains separate partition
+positions and optional member/client identities. A missing offset is unknown.
+These events carry no table revisions or checkpoint positions. See
+[Kafka consumer groups](kafka.md) for deployment configuration.

@@ -16,6 +16,16 @@ mise run smoke:mixed
 mise run stop
 ```
 
+## Kafka consumer groups on AutoMQ
+
+Run `mise run smoke:kafka` from the source checkout. It uses a separate Docker Compose project with AutoMQ, RustFS and one Lakecursor server. Real Kafka producers and consumers establish offsets, including two independently progressing consumer groups and a live member assignment. The task verifies the dashboard and API and removes the stack on completion. See [Kafka consumer groups](kafka.md) for configuration.
+
+## Kafka and Iceberg readers on an AutoMQ Table Topic
+
+Run `mise run smoke:table-topic` from a checkout, or `mise run smoke:table-topic:published` to pull the published Lakecursor images. The [table-topic Compose overlay](https://github.com/Transductive/lakecursor/blob/main/compose.table-topic.yaml) adds Confluent Schema Registry and the Apache Iceberg REST fixture to the Kafka/RustFS smoke.
+
+The test publishes actual schema-encoded Kafka records. AutoMQ materializes the registered schema and records as Iceberg snapshots. A regular Kafka consumer and a table-topic Kafka consumer retain independent committed offsets while Flink and Spark incrementally read the two real snapshots from the resulting Iceberg location. The test checks both consumer lag values, snapshot advancement, distinct order content and the combined UI. The temporary project is removed on exit.
+
 ## Five readers on one Iceberg table
 
 In an empty directory, run these commands to pull the Lakecursor images from GHCR and start both pipelines.

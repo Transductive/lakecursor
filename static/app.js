@@ -56,7 +56,15 @@ function expandRow(row) {
 function sortTable(by, descending) {
   order = descending || by !== sortBy || order === 1 ? -1 : 1;
   sortBy = by;
-  for (const button of $$("th [data-sort]")) {
+  filter();
+}
+function updateSortHeader() {
+  const buttons = $$("th [data-sort]");
+  if (buttons.length && !buttons.some(button => button.dataset.sort === sortBy)) {
+    sortBy = buttons.some(button => button.dataset.sort === "bytes") ? "bytes" : "offsets";
+    order = -1;
+  }
+  for (const button of buttons) {
     const selected = button.dataset.sort === sortBy;
     $("span", button).textContent = !selected ? "↕" : order < 0 ? "↓" : "↑";
     if (selected)
@@ -66,7 +74,6 @@ function sortTable(by, descending) {
       );
     else button.parentElement.removeAttribute("aria-sort");
   }
-  filter();
 }
 
 document.documentElement.classList.toggle(
@@ -130,9 +137,10 @@ $("body").addEventListener("click", async (event) => {
   }
   const sort = target.closest("[data-sort]");
   if (sort) sortTable(sort.dataset.sort, false);
-  if (target.closest("[data-largest]")) {
+  const largest = target.closest("[data-largest]");
+  if (largest) {
     $("#search").value = $("#position").value = "";
-    sortTable("bytes", true);
+    sortTable(largest.dataset.largest || "bytes", true);
     $(".list").scrollIntoView({ block: "start" });
   }
   const series = target.closest(".legend button");
@@ -161,10 +169,12 @@ function showRows() {
   for (const detail of $$("tr.expanded")) detail.remove();
   const rows = $$("tbody tr");
   if ($("#position")) {
+    updateSortHeader();
     // Compare exact counts, never the rounded labels. A missing value sorts last in either direction.
     rows.sort((a, b) => {
-      const x = BigInt(a.dataset[sortBy]),
-        y = BigInt(b.dataset[sortBy]);
+      const key = sortBy === "offset-pace" ? "offsetPace" : sortBy;
+      const x = BigInt(a.dataset[key]),
+        y = BigInt(b.dataset[key]);
       if (x === y) return 0;
       if (x < 0n || y < 0n) return x < 0n ? 1 : -1;
       return (x < y ? -1 : 1) * order;
@@ -173,11 +183,11 @@ function showRows() {
   }
   const matches = rows.filter((row) => {
     row.hidden = true;
-    const revisions = row.dataset.revisions;
+    const revisions = row.dataset.kafka === "true" ? row.dataset.offsets : row.dataset.revisions;
     if (position === "behind" && !(Number(revisions) > 0)) return false;
     if (position === "at" && revisions !== "0") return false;
     if (position === "unknown" && revisions !== "-1") return false;
-    if (position === "missing" && row.dataset.bytes !== "-1") return false;
+    if (position === "missing" && (row.dataset.kafka === "true" || row.dataset.bytes !== "-1")) return false;
     return (row.textContent + " " + (row.dataset.info || ""))
       .toLowerCase()
       .includes(query);
@@ -299,7 +309,8 @@ async function refresh() {
     if (!$("tbody", next)) throw Error("Invalid response");
     if (!$("dialog[open]")) {
       $("#panels").replaceChildren(...$("#panels", next).childNodes);
-      $("tbody").replaceWith($("tbody", next));
+      // Source types can appear after the initial render, changing the columns.
+      $(".list > .scroll > table").replaceWith($(".list > .scroll > table", next));
       if ($(".plot") && location.href === url)
         $(".plot").replaceWith($(".plot", next));
       chart();

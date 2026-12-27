@@ -30,7 +30,8 @@ COPY --from=sources /work /work
 COPY tests tests
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
-    cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+    cargo clippy --locked --all-targets -- -D warnings && cargo test --locked && \
+    cargo check --locked --no-default-features
 
 # The local PostgreSQL check runs the same integration binary on a private network.
 FROM test AS postgres-test

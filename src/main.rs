@@ -112,6 +112,21 @@ async fn main() -> anyhow::Result<()> {
     if opts.demo {
         demo::start(store.clone()).await?;
     }
+    #[cfg(feature = "kafka")]
+    let kafka = if opts.demo {
+        None
+    } else {
+        lakecursor::kafka::start_from_env(store.clone())?
+    };
+    #[cfg(not(feature = "kafka"))]
+    anyhow::ensure!(
+        opts.demo
+            || std::env::var("LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS")
+                .unwrap_or_default()
+                .trim()
+                .is_empty(),
+        "this build does not include Kafka integration"
+    );
     if let Some(endpoint) = opts.otlp_endpoint.filter(|s| !s.is_empty()) {
         lakecursor::telemetry::start_with_options(
             store.clone(),
@@ -145,6 +160,11 @@ async fn main() -> anyhow::Result<()> {
         result=axum::serve(http,routes)=>result?,
         result=Server::builder().add_service(service).serve_with_incoming(TcpListenerStream::new(grpc))=>result?,
         result=shutdown_signal()=>result?,
+    }
+    #[cfg(feature = "kafka")]
+    if let Some(task) = kafka {
+        task.abort();
+        let _ = task.await;
     }
     if store.available() {
         store

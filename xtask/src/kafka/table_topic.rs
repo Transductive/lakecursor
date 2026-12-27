@@ -1,0 +1,362 @@
+//! Materialize a schema-registry-backed AutoMQ topic, then read it independently through Kafka and Iceberg.
+use super::{BOOTSTRAP, Environment, TOPIC, get, wait_for};
+use crate::Run;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    io::Write,
+    process::Stdio,
+    thread,
+    time::{Duration, Instant},
+};
+
+const TABLE_TOPIC: &str = "table_orders";
+const SUBJECT: &str = "table_orders-value";
+const SCHEMA: &str = r#"{"type":"record","name":"Order","namespace":"lakecursor.smoke","fields":[{"name":"order_id","type":"long"},{"name":"amount","type":"int"}]}"#;
+
+struct Snapshot {
+    location: String,
+    id: i64,
+}
+
+fn create_topics(env: &Environment) -> Result<()> {
+    env.kafka(
+        "kafka-topics",
+        &[
+            "--bootstrap-server",
+            BOOTSTRAP,
+            "--create",
+            "--topic",
+            TOPIC,
+            "--partitions",
+            "2",
+            "--replication-factor",
+            "1",
+        ],
+    )
+    .run()?;
+    env.kafka(
+        "kafka-topics",
+        &[
+            "--bootstrap-server",
+            BOOTSTRAP,
+            "--create",
+            "--topic",
+            TABLE_TOPIC,
+            "--partitions",
+            "2",
+            "--replication-factor",
+            "1",
+            "--config",
+            "automq.table.topic.enable=true",
+            "--config",
+            "automq.table.topic.schema.type=schema",
+            "--config",
+            "automq.table.topic.namespace=smoke",
+            "--config",
+            "automq.table.topic.commit.interval.ms=3000",
+        ],
+    )
+    .run()
+}
+
+fn publish_orders(env: &Environment, start: u32, end: u32) -> Result<()> {
+    let mut child = env
+        .compose(&[
+            "exec",
+            "-T",
+            "schema-registry",
+            "kafka-avro-console-producer",
+            "--bootstrap-server",
+            BOOTSTRAP,
+            "--topic",
+            TABLE_TOPIC,
+            "--property",
+            "schema.registry.url=http://schema-registry:8081",
+            "--property",
+            &format!("value.schema={SCHEMA}"),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    {
+        let stdin = child
+            .stdin
+            .as_mut()
+            .context("Avro producer input unavailable")?;
+        for id in start..=end {
+            writeln!(stdin, "{}", json!({"order_id":id, "amount":id*10}))?;
+        }
+    }
+    drop(child.stdin.take());
+    ensure!(
+        child.wait()?.success(),
+        "Schema Registry Avro producer failed"
+    );
+    let registry: Value = serde_json::from_str(
+        &env.compose(&[
+            "exec",
+            "-T",
+            "schema-registry",
+            "curl",
+            "-fsS",
+            &format!("http://localhost:8081/subjects/{SUBJECT}/versions/latest"),
+        ])
+        .read()?,
+    )?;
+    let schema: Value = serde_json::from_str(
+        registry["schema"]
+            .as_str()
+            .context("Schema Registry subject missing")?,
+    )?;
+    ensure!(
+        registry["id"].as_i64().is_some_and(|id| id > 0)
+            && schema == serde_json::from_str::<Value>(SCHEMA)?,
+        "Wrong registered schema: {registry}"
+    );
+    Ok(())
+}
+
+fn await_snapshot(env: &Environment, expected: u64) -> Result<Snapshot> {
+    let deadline = Instant::now() + Duration::from_secs(150);
+    while Instant::now() < deadline {
+        let response = env
+            .compose(&[
+                "exec",
+                "-T",
+                "iceberg-rest",
+                "curl",
+                "-sS",
+                "http://localhost:8181/v1/namespaces/smoke/tables/table_orders",
+            ])
+            .read();
+        if let Ok(response) = response
+            && let Ok(value) = serde_json::from_str::<Value>(&response)
+            && let Some(id) = value["metadata"]["current-snapshot-id"]
+                .as_i64()
+                .filter(|id| *id > 0)
+            && let Some(snapshot) = value["metadata"]["snapshots"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["snapshot-id"] == id))
+            && let Some(records) = snapshot["summary"]["total-records"]
+                .as_str()
+                .and_then(|count| count.parse::<u64>().ok())
+        {
+            ensure!(
+                records <= expected,
+                "AutoMQ mirrored too many records: {records}, expected {expected}"
+            );
+            if records == expected {
+                let location = value["metadata"]["location"]
+                    .as_str()
+                    .context("Missing mirrored table location")?
+                    .to_owned();
+                ensure!(
+                    location.starts_with("s3://lakecursor-table-warehouse/iceberg/"),
+                    "Unexpected mirrored table location {location}"
+                );
+                let schema_id = value["metadata"]["current-schema-id"]
+                    .as_i64()
+                    .context("Missing current table schema")?;
+                let fields = value["metadata"]["schemas"]
+                    .as_array()
+                    .and_then(|schemas| schemas.iter().find(|s| s["schema-id"] == schema_id))
+                    .and_then(|s| s["fields"].as_array())
+                    .context("Missing mirrored schema fields")?;
+                ensure!(
+                    fields
+                        .iter()
+                        .any(|f| f["name"] == "order_id" && f["type"] == "long")
+                        && fields
+                            .iter()
+                            .any(|f| f["name"] == "amount" && f["type"] == "int"),
+                    "Registry schema was not materialized in Iceberg: {fields:?}"
+                );
+                println!("AutoMQ mirrored {records} orders at snapshot {id} into {location}");
+                return Ok(Snapshot { location, id });
+            }
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+    anyhow::bail!("AutoMQ did not commit {expected} orders to Iceberg")
+}
+
+fn topic_lag(rows: &[Value], group: &str, topic: &str, lag: i64) -> bool {
+    rows.iter().any(|row| {
+        row["name"] == group
+            && row["format"] == "Kafka"
+            && row["reference"] == "automq-smoke"
+            && row["kafka"]["topic"] == topic
+            && row["offset_lag"] == lag
+            && row["kafka"]["partitions"]
+                .as_array()
+                .is_some_and(|parts| parts.len() == 2)
+    })
+}
+
+fn table_readers(rows: &[Value], snapshot: &Snapshot) -> bool {
+    let id = snapshot.id.to_string();
+    [
+        ("flink-table-orders", "Flink"),
+        ("spark-table-orders", "Spark"),
+    ]
+    .iter()
+    .all(|(name, engine)| {
+        rows.iter().any(|row| {
+            row["name"] == *name
+                && row["engine"] == *engine
+                && row["format"] == "Iceberg"
+                && row["dataset"] == snapshot.location
+                && row["processed"].as_str() == Some(id.as_str())
+                && row["head"].as_str() == Some(id.as_str())
+                && row["lag"]["revisions"] == 0
+        })
+    })
+}
+
+fn run(env: &Environment) -> Result<()> {
+    if env.published_tag.is_some() {
+        env.compose(&[
+            "pull",
+            "lakecursor",
+            "flink",
+            "spark",
+            "automq",
+            "automq-buckets",
+            "rustfs",
+            "registry-topic",
+            "iceberg-rest",
+            "schema-registry",
+        ])
+        .run()?;
+    } else {
+        env.compose(&["build", "lakecursor", "flink", "spark"])
+            .run()?;
+    }
+    env.compose(&[
+        "up",
+        "--no-build",
+        "--wait",
+        "schema-registry",
+        "lakecursor",
+    ])
+    .run()?;
+    let url = env.url()?;
+    println!(
+        "Watch table-topic readers at {url}/?page=consumers (disposable smoke credentials: smoke / disposable-kafka-smoke)"
+    );
+    create_topics(env)?;
+    env.produce("20")?;
+    env.consume(TOPIC, "plain-audit", "5").run()?;
+    publish_orders(env, 1, 12)?;
+    env.consume(TABLE_TOPIC, "table-audit", "6").run()?;
+
+    let first = await_snapshot(env, 12)?;
+    env.compose(&["up", "--no-build", "-d", "flink", "spark"])
+        .run()?;
+    wait_for(&url, |rows| {
+        topic_lag(rows, "plain-audit", TOPIC, 15)
+            && topic_lag(rows, "table-audit", TABLE_TOPIC, 6)
+            && table_readers(rows, &first)
+    })?;
+    println!(
+        "First mirrored snapshot: Flink and Spark caught up, plain Kafka lag 15, table-topic Kafka lag 6"
+    );
+
+    publish_orders(env, 13, 24)?;
+    let second = await_snapshot(env, 24)?;
+    ensure!(
+        first.location == second.location && first.id != second.id,
+        "Expected a new snapshot of the same mirrored table"
+    );
+    wait_for(&url, |rows| {
+        topic_lag(rows, "plain-audit", TOPIC, 15)
+            && topic_lag(rows, "table-audit", TABLE_TOPIC, 18)
+            && table_readers(rows, &second)
+    })?;
+    println!(
+        "Direct Iceberg readers advanced to the new snapshot while the table-topic Kafka group lagged 18 offsets"
+    );
+    env.consume(TABLE_TOPIC, "table-audit", "18").run()?;
+    wait_for(&url, |rows| {
+        topic_lag(rows, "plain-audit", TOPIC, 15)
+            && topic_lag(rows, "table-audit", TABLE_TOPIC, 0)
+            && table_readers(rows, &second)
+    })?;
+    let html = get(&format!("{url}/?page=consumers"))?.read_to_string()?;
+    ensure!(
+        html.contains("Offset lag")
+            && html.contains("Byte lag")
+            && [
+                "plain-audit",
+                "table-audit",
+                "flink-table-orders",
+                "spark-table-orders"
+            ]
+            .iter()
+            .all(|name| html.contains(name)),
+        "Combined Kafka and Iceberg reader views missing"
+    );
+    env.compose(&[
+        "exec",
+        "-T",
+        "flink",
+        "touch",
+        "/shared/table-topic-complete",
+    ])
+    .run()?;
+    env.compose(&["wait", "flink", "spark"]).run()?;
+    let logs = env
+        .compose(&["logs", "--no-color", "flink", "spark"])
+        .read()?;
+    for name in ["flink-table-orders", "spark-table-orders"] {
+        ensure!(
+            logs.contains(&format!("{name} verified 24 distinct orders")),
+            "{name} did not verify actual records"
+        );
+    }
+    println!("{logs}");
+    println!(
+        "Verified regular Kafka, table-topic Kafka, Flink and Spark in the same Lakecursor deployment"
+    );
+    Ok(())
+}
+
+pub(crate) fn smoke(published: bool) -> Result<()> {
+    let published_tag = if published {
+        Some(match std::env::var("LAKECURSOR_IMAGE_TAG") {
+            Ok(tag) => tag,
+            Err(_) if std::env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag") => format!(
+                "sha-{}",
+                std::process::Command::new("git")
+                    .args(["rev-parse", "HEAD"])
+                    .read()?
+            ),
+            Err(_) => format!("v{}", crate::release::version()?),
+        })
+    } else {
+        None
+    };
+    let env = Environment {
+        project: format!("lakecursor-table-topic-{}", std::process::id()),
+        table_topic: true,
+        published_tag,
+    };
+    let result = run(&env);
+    if result.is_err() {
+        let _ = env
+            .compose(&[
+                "logs",
+                "--tail",
+                "70",
+                "automq",
+                "iceberg-rest",
+                "schema-registry",
+                "flink",
+                "spark",
+                "lakecursor",
+            ])
+            .run();
+    }
+    result
+}

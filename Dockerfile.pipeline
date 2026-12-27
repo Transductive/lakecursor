@@ -15,7 +15,8 @@ COPY java/core/src java/core/src
 COPY apache-${ENGINE}/common/src engine/common/src
 COPY apache-${ENGINE}/apache-iceberg/common/src engine/iceberg/common/src
 COPY apache-${ENGINE}/apache-iceberg/${LINE}/src engine/iceberg/module/src
-COPY tools/smoke/ engine/iceberg/module/src/test/java/io/transductive/lakecursor/
+COPY tools/smoke/Pipeline.java tools/smoke/TableTopicScenario.java engine/iceberg/module/src/test/java/io/transductive/lakecursor/
+COPY tools/smoke/${ENGINE}/TableTopicReader.java engine/iceberg/module/src/test/java/io/transductive/lakecursor/
 RUN --mount=type=cache,id=m2-${ENGINE},target=/root/.m2 \
     mvn -B -ntp -f engine/iceberg/module/pom.xml -Ppipeline test-compile && \
     cp -r engine/iceberg/module/target/classes engine/iceberg/module/target/test-classes /pipeline/

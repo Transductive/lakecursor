@@ -41,6 +41,26 @@ message Event {
   // Stable for one reader execution, including its metadata observations.
   optional int64 run_started_ms = 28;
   optional SparkBatch spark_batch = 29;
+  optional KafkaOffsets kafka_offsets = 30;
+}
+
+// A broker-side offset sample. Partitions are separate offset spaces.
+message KafkaOffsets {
+  string topic = 1;
+  string topic_id = 2;
+  string group_state = 3;
+  optional uint32 member_count = 4;
+  repeated KafkaPartition partitions = 5;
+  uint32 poll_interval_seconds = 6;
+}
+
+message KafkaPartition {
+  int32 partition = 1;
+  optional int64 earliest = 2;
+  optional int64 end = 3;
+  optional int64 committed = 4;
+  string member_id = 5;
+  string client_id = 6;
 }
 
 // A successful Structured Streaming micro-batch. Iceberg reports an exclusive

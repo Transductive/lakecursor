@@ -48,6 +48,8 @@ jobs:
           path: dist
       - name: Pull and test the public versioned Compose images
         run: mise run smoke:published
+      - name: Verify published images with AutoMQ Table Topics
+        run: mise run smoke:table-topic:published
       - name: Archive the tested Linux image and release checksums
         run: mise run release:bundle-published
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

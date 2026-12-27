@@ -1,16 +1,20 @@
 # Lakecursor
 
-**Using an open table format like Iceberg or Hudi? See how far your streaming reader is from the latest commit.**
+**Where are your streaming readers across Kafka and open table formats?**
 
 Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
-Follow Flink and Spark consumers through Iceberg snapshots or Hudi completion
-instants. Compare the last processed position with the latest observed write
-and the point where a reader could resume.
+Follow consumer groups on Kafka and AutoMQ alongside Flink and Spark readers of
+Iceberg and Hudi. See where each reader is positioned, how far it is behind,
+and where it could resume.
 
-**Rust · Apache Iceberg · Apache Hudi · Apache Flink · Apache Spark · OpenTelemetry**
+When an AutoMQ Table Topic materializes Kafka records into Iceberg, Lakecursor
+lets you observe a Kafka reader of that topic and direct Flink and Spark readers
+of the resulting table in one dashboard. Each reports its native position:
+committed Kafka offsets or processed table revisions.
 
-The service receives metadata from readers. It needs no table credentials, producer
-integration or heartbeats. Run it in memory with Arrow and DataFusion, or connect
+**Rust · Apache Iceberg · Apache Hudi · Apache Flink · Apache Spark · Apache Kafka · OpenTelemetry**
+
+The service receives metadata from lakehouse readers and optionally polls Kafka brokers. It needs no table credentials, producer integration or application heartbeats. Run it in memory with Arrow and DataFusion, or connect
 PostgreSQL to keep history across restarts.
 
 [Field guide](https://transductive.github.io/lakecursor/) · [API Reference](https://transductive.github.io/lakecursor/docs/api/) · [Latest release](https://github.com/Transductive/lakecursor/releases/latest)
@@ -52,6 +56,28 @@ Three Flink jobs and two Spark queries read Iceberg from RustFS. Watch one Flink
 
 The jobs exit after both engines verify the result. The dashboard stays open until you press Ctrl+C.
 Run `docker compose --profile smoke down` to remove the stack. For the service alone, run `docker compose up -d lakecursor`.
+
+### Kafka and AutoMQ
+
+Set a broker bootstrap address on the Lakecursor service to enable the optional read-only collector.
+
+```sh
+export LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS=broker.example:9092
+export LAKECURSOR_KAFKA_CLUSTER=production
+docker compose up -d lakecursor
+```
+
+See [Kafka consumer groups](docs/kafka.md) for authentication, topic and group filters, offset semantics and the AutoMQ smoke. From a source checkout, `mise run smoke:kafka` creates and removes a disposable broker and Lakecursor instance.
+
+### Kafka to Iceberg with AutoMQ Table Topics
+
+From a checkout, run:
+
+```sh
+mise run smoke:table-topic
+```
+
+AutoMQ and Confluent Schema Registry materialize schema-encoded orders in an Iceberg table on RustFS through an Iceberg REST catalog. Watch one Kafka group on a regular topic, one on the table topic, and native Flink and Spark readers of the materialized table. The smoke verifies independent offset lag, two Iceberg snapshots, and 24 distinct rows consumed by each table reader. See [the table-topic smoke guide](docs/kafka.md#table-topic-smoke).
 
 ### Quick simulator
 
@@ -188,7 +214,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 
 Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `mise run test:xtask` to check the task runner.
 
-The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five smoke suites run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
+The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five lakehouse smoke suites and both AutoMQ scenarios run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
 Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v1.20/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
