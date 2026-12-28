@@ -1,6 +1,10 @@
 use anyhow::{Context, ensure};
 use krafka::auth::{AuthConfig, TlsConfig};
-use std::{collections::BTreeSet, env, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    time::Duration,
+};
 
 pub(super) struct Config {
     pub(super) bootstrap: String,
@@ -9,6 +13,8 @@ pub(super) struct Config {
     pub(super) topics: BTreeSet<String>,
     pub(super) groups: BTreeSet<String>,
     pub(super) security: AuthConfig,
+    pub(super) table_topics: BTreeMap<String, String>,
+    pub(super) metrics_endpoints: BTreeMap<String, String>,
 }
 impl Config {
     pub(super) fn from_env() -> anyhow::Result<Option<Self>> {
@@ -32,7 +38,7 @@ impl Config {
             (5..=3600).contains(&secs),
             "Kafka poll interval must be 5 to 3600 seconds"
         );
-        let topics = env::var("LAKECURSOR_KAFKA_TOPICS")
+        let mut topics: BTreeSet<String> = env::var("LAKECURSOR_KAFKA_TOPICS")
             .unwrap_or_default()
             .split(',')
             .map(str::trim)
@@ -84,6 +90,37 @@ impl Config {
             }
             security = security.with_tls(tls);
         }
+        let table_topics: BTreeMap<String, String> = serde_json::from_str(
+            &env::var("LAKECURSOR_AUTOMQ_TABLE_TOPICS").unwrap_or_else(|_| "{}".into()),
+        )
+        .context("invalid AutoMQ Table Topic mapping")?;
+        ensure!(
+            table_topics.len() <= 32
+                && table_topics.iter().all(|(topic, uri)| !topic.is_empty()
+                    && topic.len() <= 249
+                    && !matches!(topic.as_str(), "." | "..")
+                    && topic
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                    && (uri.starts_with("http://") || uri.starts_with("https://"))),
+            "invalid AutoMQ Table Topic mapping"
+        );
+        if !topics.is_empty() {
+            topics.extend(table_topics.keys().cloned());
+        }
+        let metrics_endpoints: BTreeMap<String, String> = serde_json::from_str(
+            &env::var("LAKECURSOR_AUTOMQ_METRICS_ENDPOINTS").unwrap_or_else(|_| "{}".into()),
+        )
+        .context("invalid AutoMQ metrics endpoints")?;
+        ensure!(
+            metrics_endpoints.len() <= 32
+                && metrics_endpoints.iter().all(|(name, uri)| !name.is_empty()
+                    && name.len() <= 256
+                    && !name.chars().any(char::is_control)
+                    && uri.len() <= 2048
+                    && (uri.starts_with("http://") || uri.starts_with("https://"))),
+            "invalid AutoMQ metrics endpoints"
+        );
         Ok(Some(Self {
             bootstrap,
             cluster,
@@ -91,6 +128,8 @@ impl Config {
             topics,
             groups,
             security,
+            table_topics,
+            metrics_endpoints,
         }))
     }
 }

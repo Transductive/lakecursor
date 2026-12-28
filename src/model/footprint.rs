@@ -39,7 +39,20 @@ impl Model {
             + reference
                 .kafka_offsets
                 .as_ref()
-                .map_or(0, |sample| sample.retained_bytes());
+                .map_or(0, |sample| sample.retained_bytes())
+            + dataset
+                .revisions
+                .get(&reference.head)
+                .and_then(|rev| rev.materialization.as_ref())
+                .map_or(0, |link| {
+                    size_of::<crate::protocol::TableMaterialization>()
+                        + link.cluster.capacity()
+                        + link.topic.capacity()
+                        + link.topic_id.capacity()
+                        + link.commit_id.capacity()
+                        + link.partitions.capacity()
+                            * size_of::<crate::protocol::MaterializedPartition>()
+                });
         if let Some(reader) = reference.readers.get(&address.reader) {
             bytes += address.reader.0.len() + address.reader.1.len() + reader.protected_bytes();
         }

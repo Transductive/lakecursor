@@ -1,4 +1,4 @@
-//! Optional, read-only Kafka protocol collector. Never joins a group or fetches records.
+//! Optional Kafka protocol collector. The AutoMQ inspector reads internal commit metadata only.
 use crate::{
     model::{KAFKA_GROUP, KAFKA_TOPIC},
     protocol::{Event, KafkaOffsets, KafkaPartition},
@@ -18,7 +18,9 @@ use std::{
     time::Duration,
 };
 
+mod automq;
 mod config;
+mod metrics;
 use config::Config;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
@@ -36,6 +38,14 @@ pub fn start_from_env(store: Store) -> anyhow::Result<Option<tokio::task::JoinHa
 }
 
 async fn run(store: Store, config: Config) {
+    let metrics = (!config.metrics_endpoints.is_empty()).then(|| {
+        tokio::spawn(metrics::run(
+            store.clone(),
+            config.cluster.clone(),
+            config.metrics_endpoints.clone(),
+            config.interval,
+        ))
+    });
     while store.available() {
         match Kafka::builder(&config.bootstrap)
             .client_id("lakecursor-observer")
@@ -47,6 +57,17 @@ async fn run(store: Store, config: Config) {
         {
             Ok(kafka) => {
                 let admin = kafka.admin();
+                let materialization = if config.table_topics.is_empty() {
+                    None
+                } else {
+                    Some(tokio::spawn(automq::run(
+                        store.clone(),
+                        kafka.clone(),
+                        config.cluster.clone(),
+                        config.table_topics.clone(),
+                        config.interval,
+                    )))
+                };
                 while store.available() {
                     if let Err(error) = poll(&store, &config, &admin).await {
                         // Broker errors can contain credentials or internal addresses.
@@ -55,11 +76,17 @@ async fn run(store: Store, config: Config) {
                     }
                     tokio::time::sleep(config.interval).await;
                 }
+                if let Some(task) = materialization {
+                    task.abort();
+                }
                 let _ = admin.close().await;
             }
             Err(_) => eprintln!("Kafka connection unavailable for {}", config.cluster),
         }
         tokio::time::sleep(config.interval).await;
+    }
+    if let Some(task) = metrics {
+        task.abort();
     }
 }
 

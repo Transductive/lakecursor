@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for field in [
         "Event.spark_batch",
         "Event.kafka_offsets",
+        "Event.table_materialization",
         "SparkBatch.file_position",
         "SparkBatch.added_files",
         "SparkBatch.input_rows",
@@ -20,6 +21,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .message_attribute("Event", "#[serde(default, deny_unknown_fields)]")
         .message_attribute("KafkaOffsets", "#[serde(default, deny_unknown_fields)]")
         .message_attribute("KafkaPartition", "#[serde(default, deny_unknown_fields)]")
+        .message_attribute(
+            "TableMaterialization",
+            "#[serde(default, deny_unknown_fields)]",
+        )
+        .message_attribute(
+            "MaterializedPartition",
+            "#[serde(default, deny_unknown_fields)]",
+        )
         .field_attribute("Event.kind", "#[serde(rename = \"type\")]")
         .compile_with_config(config, &["proto/lakecursor.proto"], &["proto"])?;
     Ok(())

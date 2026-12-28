@@ -49,7 +49,9 @@ services:
           set -- --override automq.table.topic.catalog.type=rest \
             --override automq.table.topic.catalog.uri=http://iceberg-rest:8181 \
             --override automq.table.topic.catalog.warehouse=s3://lakecursor-table-warehouse/iceberg \
-            --override automq.table.topic.schema.registry.url=http://schema-registry:8081
+            --override automq.table.topic.schema.registry.url=http://schema-registry:8081 \
+            --override 's3.telemetry.metrics.exporter.uri=prometheus://?host=0.0.0.0&port=9090' \
+            --override s3.telemetry.exporter.report.interval.ms=5000
         else
           set --
         fi

@@ -11,6 +11,7 @@ use crate::{
 use admin::{Usage, UsageQuery};
 use chrono::Utc;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore, mpsc, oneshot};
 
@@ -115,9 +116,24 @@ pub enum Action {
 #[derive(Clone)]
 pub struct Store {
     pub(crate) view: Arc<RwLock<Model>>,
+    pub(crate) broker_cache: Arc<RwLock<BTreeMap<String, Vec<BrokerCacheSample>>>>,
     tx: mpsc::Sender<Command>,
     admission: Arc<Semaphore>,
     pub policy: Arc<Policy>,
+}
+
+/// Latest broker-wide measurements only; outside the retained report history.
+#[derive(Clone, Default, serde::Serialize)]
+pub(crate) struct BrokerCacheSample {
+    pub broker: String,
+    pub observed_ms: i64,
+    pub wal_cache_bytes: Option<u64>,
+    pub block_cache_bytes: Option<u64>,
+    pub log_hits: Option<u64>,
+    pub log_misses: Option<u64>,
+    pub block_hits: Option<u64>,
+    pub block_misses: Option<u64>,
+    pub stale_after_ms: i64,
 }
 
 impl Store {
@@ -149,6 +165,7 @@ impl Store {
         tokio::spawn(actor::run(backend, projection, rules, rx));
         Ok(Self {
             view,
+            broker_cache: Default::default(),
             tx,
             policy,
             admission: Arc::new(Semaphore::new(64)),

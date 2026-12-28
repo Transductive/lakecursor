@@ -1,0 +1,47 @@
+{% if let Some(view)=inspector %}
+<section class="panel topic-panel" data-table="{{ view.link.table }}" data-topic="kafka:{{ view.link.topic }}">
+  <div class="topic-heading">
+    <div><p class="topic-eyebrow">{{ view.link.cluster }} / AutoMQ</p><h2>{{ view.link.topic }}</h2><p class="topic-sub">{{ view.partition_count }} observed partitions · {{ view.batches.len() }} retained materialization snapshots</p></div>
+    <div class="topic-actions">
+      <form method="get" action="./"><input type="hidden" name="page" value="datasets"><input type="hidden" name="dataset" value="{{ view.link.table }}"><input type="hidden" name="limit" value="{{ view.limit }}"><button class="select" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Revision graph</button></form>
+      <details class="topic-picker"><summary>Table Topic <span aria-hidden="true">⌄</span></summary><div>{% for link in table_topics %}<form method="get" action="./"><input type="hidden" name="page" value="table-topic"><input type="hidden" name="table" value="{{ link.table }}"><input type="hidden" name="cluster" value="{{ link.cluster }}"><input type="hidden" name="topic" value="{{ link.topic }}"><button type="submit">{{ link.topic }} · {{ link.cluster }}</button></form>{% endfor %}</div></details>
+      <form method="get" action="./" class="topic-window"><input type="hidden" name="page" value="table-topic"><input type="hidden" name="table" value="{{ view.link.table }}"><input type="hidden" name="cluster" value="{{ view.link.cluster }}"><input type="hidden" name="topic" value="{{ view.link.topic }}"><label class="select"><select name="limit" aria-label="Snapshot window" onchange="this.form.submit()">{% for count in [10,25,50,100,250,500] %}<option value="{{ count }}"{% if view.limit == *count %} selected{% endif %}>Last {{ count }}</option>{% endfor %}</select></label></form>
+      <button class="primary" id="topic-live" aria-pressed="false"><span class="live-dot"></span><span>Go live</span></button>
+    </div>
+  </div>
+  <div class="topic-topology">
+    <div class="topic-origin"><div class="topic-node source-node"><span class="node-mark mq-mark">A</span><div><small>AutoMQ Table Topic</small><strong>{{ view.link.topic }}</strong><span>{{ view.link.cluster }}</span></div></div></div>
+    <div class="topic-fork" aria-hidden="true"><span></span><span></span></div>
+    <div class="topic-surfaces">
+      <div class="topic-node kafka-node"><span class="node-mark kafka-mark"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg></span><div><small>Logical topic</small><strong>Kafka API</strong><span>{{ view.partition_count }} partitions</span></div></div>
+      <div class="topic-node iceberg-node"><span class="node-mark iceberg-mark"><img src="./marks/iceberg.png" alt=""></span><div><small>Physical table</small><strong>Apache Iceberg</strong><span title="{{ view.link.table }}">{{ view.link.table }}</span></div></div>
+    </div>
+    <div class="topic-arrows" aria-hidden="true"><span>→</span><span>→</span></div>
+    <div class="topic-readers">
+      <div class="reader-lane"><small>Kafka consumer groups</small>{% for reader in view.groups %}<div class="topic-reader" title="{{ reader.position }}"><span class="reader-dot kafka-color"></span><div><strong>{{ reader.name }}</strong><span>{{ reader.lag }}</span></div></div>{% endfor %}{% if view.groups.is_empty() %}<div class="topic-no-reader">No group offsets observed</div>{% endif %}</div>
+      <div class="reader-lane"><small>Direct table readers</small>{% for reader in view.readers %}<div class="topic-reader" title="{{ reader.position }}">{% if reader.engine=="Flink" %}<img src="./marks/flink.png" alt="Flink">{% else if reader.engine=="Spark" %}<img src="./marks/spark.ico" alt="Spark">{% else %}<span class="reader-dot iceberg-color"></span>{% endif %}<div><strong>{{ reader.name }}</strong><span>{{ reader.lag }}</span></div></div>{% endfor %}{% if view.readers.is_empty() %}<div class="topic-no-reader">No table reader positions observed</div>{% endif %}</div>
+    </div>
+  </div>
+  <div class="topic-facts"><div><small>Materialization offset lag</small><strong>{% if view.lag.is_some() %}{{ self.metric(*view.lag) }} <span>offsets</span>{% else %}Unknown{% endif %}</strong></div><div><small>Watermark delay at commit</small><strong>{{ view.watermark_delay }}</strong></div><div><small>Physical table head</small><strong class="head-id" title="{{ view.head }}">{{ view.head }}</strong></div></div>
+</section>
+<section class="panel topic-panel correlation-panel">
+  <div class="topic-heading"><div><h2>Offset batches ↔ Iceberg snapshots</h2><p class="topic-sub">Partition offset ranges joined on the AutoMQ commit ID. Exclusive end offsets.</p></div><div class="correlation-legend"><span><i class="kafka-color"></i> Kafka group</span><span><i class="iceberg-color"></i> Table reader</span></div></div>
+  <div class="correlation-scroll">
+    <div class="correlation-labels"><span>Kafka offset batch</span><span>Commit</span><span>Iceberg snapshot</span></div>
+    {% for batch in view.batches %}
+    <details class="correlation-row"{% if loop.first %} open{% endif %}>
+      <summary class="correlation-grid">
+        <div class="batch-card"><div class="batch-title">{% if batch.partitions.is_empty() %}<strong>Offsets unknown</strong><small>Awaiting corroborated offsets</small>{% else %}<strong>{{ batch.partitions.len() }} partition ranges</strong>{% endif %}</div>
+          {% if !batch.partitions.is_empty() %}<div class="partition-chips">{% for part in batch.partitions.iter().take(4) %}<span><small>P{{ part.partition }}</small><b>{{ self.integer(*part.start) }} → {{ self.integer(*part.end) }}</b></span>{% endfor %}{% if batch.partitions.len()>4 %}<span><small>+{{ batch.partitions.len()-4 }} more</small></span>{% endif %}</div>{% endif %}
+          {% if !batch.groups.is_empty() || !batch.partial_groups.is_empty() %}<div class="topic-markers">{% for group in batch.groups %}<span class="kafka-marker"><i></i>{{ group }}</span>{% endfor %}{% for group in batch.partial_groups %}<span class="kafka-marker partial-marker" title="Partial partition offset coverage"><i></i>{{ group }} · partial</span>{% endfor %}</div>{% endif %}
+        </div>
+        <div class="commit-link"><span class="commit-rule"></span><span class="commit-symbol" title="{{ batch.commit }}">⇄</span><span class="commit-rule"></span></div>
+        <div class="snapshot-card"><div class="batch-title"><strong>Snapshot</strong>{% if batch.head %}<span class="head-tag">HEAD</span>{% endif %}{% if batch.expired %}<span class="head-tag">EXPIRED</span>{% endif %}</div><code>{{ batch.snapshot }}</code><small>{{ self.timestamp_ms(*batch.timestamp) }}</small>{% if !batch.readers.is_empty() %}<div class="topic-markers">{% for reader in batch.readers %}<span class="iceberg-marker"><i></i>{{ reader }}</span>{% endfor %}</div>{% endif %}</div>
+      </summary>
+      <div class="batch-inspect"><div><small>AutoMQ commit ID</small><code>{{ batch.commit }}</code><small>Watermark</small><span>{{ self.timestamp(*batch.watermark) }}</span></div><div><small>Partition positions</small>{% if batch.partitions.is_empty() %}<p>Offset evidence unavailable.</p>{% else %}<div class="batch-position-list">{% for part in batch.partitions %}<span>P{{ part.partition }} <code>{{ part.start }}–{{ part.end }}</code></span>{% endfor %}</div>{% endif %}</div></div>
+    </details>
+    {% endfor %}
+    {% if view.batches.is_empty() %}<div class="topic-empty">No linked commits on the current table ancestry.</div>{% endif %}
+  </div>
+</section>
+{% else %}<section class="panel topic-panel"><h2>No Table Topics observed</h2><p class="topic-sub">Configure the AutoMQ topic-to-catalog mapping and wait for an Iceberg commit.</p><a href="./?page=datasets">Back to datasets</a></section>{% endif %}

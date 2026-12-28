@@ -2,6 +2,9 @@
   --violet: #8455db;
   --aqua: #078a7d;
   --gold: #ab680a;
+  --kafka: #425e87;
+  --offset-range: #536c86;
+  --buffer: #28718b;
   margin-bottom: 22px;
   overflow: hidden;
 }
@@ -9,6 +12,9 @@
   --violet: #b394ff;
   --aqua: #39d5bd;
   --gold: #f4b559;
+  --kafka: #a8bfee;
+  --offset-range: #9eb4cf;
+  --buffer: #7ac4df;
 }
 #lineage.expanded-view {
   position: fixed;
@@ -139,6 +145,89 @@ body:has(.expanded-view) {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.graph-envelope {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid;
+  border-radius: 15px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.table-topic-envelope {
+  border: 1.5px solid color-mix(in srgb, var(--offset-range) 60%, var(--line));
+  background: var(--panel);
+  color: var(--text);
+}
+.envelope-header,
+.topic-boundaries > div {
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.envelope-header {
+  height: 42px;
+  border-bottom: 1px solid var(--line);
+}
+.envelope-header strong,
+.topic-boundaries > div > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.envelope-header strong {
+  font-size: 16px;
+}
+.envelope-header small,
+.topic-lane small {
+  color: var(--sub);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.topic-lane {
+  position: absolute;
+  top: 42px;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 222px;
+  gap: 3px;
+  color: var(--offset-range);
+  background: color-mix(in srgb, currentColor 5%, var(--panel));
+}
+.topic-lane strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+.iceberg-lane {
+  color: var(--blue);
+}
+.topic-boundaries {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  background: var(--panel);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.topic-boundaries > div {
+  font-size: 11px;
+  color: var(--sub);
+  height: 26px;
+}
+.topic-boundaries strong {
+  color: var(--buffer);
+  font-weight: 600;
+}
+#inspector .partition-label {
+  margin-top: 9px;
+  color: var(--text);
+  font-weight: 600;
+}
 #canvas.dragging,
 #canvas.dragging .node {
   cursor: grabbing;
@@ -186,9 +275,78 @@ body:has(.expanded-view) {
   font-weight: 650;
   letter-spacing: -0.35px;
 }
-.node-id.instant code { font-size: 12px; letter-spacing: -0.45px; }
-#window-count .icon { width: 16px; height: 16px; vertical-align: middle; }
-.lineage-row .project-mark, .marker .project-mark { width: 16px; height: 16px; margin: 0; }
+.node-id.instant code {
+  font-size: 12px;
+  letter-spacing: -0.45px;
+}
+.node.offset-batch {
+  color: var(--lane);
+  border-color: color-mix(in srgb, var(--lane) 65%, var(--line));
+  gap: 4px;
+  padding: 6px 5px;
+  text-align: center;
+}
+.node.offset-batch.past-start {
+  background: var(--soft);
+  border-style: dashed;
+  color: var(--sub);
+}
+.offset-batch .node-id {
+  color: inherit;
+  justify-content: center;
+}
+.node.pending-batch {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 8px,
+      color-mix(in srgb, var(--buffer) 8%, transparent) 8px 9px
+    ),
+    var(--panel);
+}
+.linked-topic .node[aria-pressed="true"] {
+  outline: 1.5px solid var(--lane);
+  outline-offset: 2px;
+}
+.linked-topic .node.related {
+  border-color: var(--lane);
+  border-width: 2px;
+}
+.linked-topic .node:not(.offset-batch) {
+  border-color: color-mix(in srgb, var(--lane) 75%, var(--line));
+  background: color-mix(in srgb, var(--lane) 5%, var(--panel));
+}
+.offset-batch .node-id strong {
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.batch-ranges {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.batch-ranges code {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-ranges small {
+  font-size: 10px;
+}
+#window-count .icon {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.lineage-row .project-mark,
+.marker .project-mark {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 .node-id svg {
   color: var(--lane);
   width: 17px;
@@ -210,6 +368,13 @@ body:has(.expanded-view) {
   left: -1px;
   gap: 4px;
   max-width: 166px;
+}
+.linked-topic .node-flags {
+  left: auto;
+  right: 0;
+  top: -18px;
+  max-width: 135px;
+  bottom: auto;
 }
 .pointer,
 .marker {
@@ -263,6 +428,29 @@ body:has(.expanded-view) {
 .marker:hover {
   box-shadow: 0 0 0 2px var(--aqua);
 }
+.marker.kafka-group .cursor-offset {
+  max-width: 54%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  padding-left: 5px;
+  font-size: 11px;
+  border-left: 1px solid color-mix(in srgb, currentColor 27%, transparent);
+}
+.marker.kafka-group {
+  width: 200px;
+  color: var(--kafka);
+  background: color-mix(in srgb, var(--kafka) 9%, var(--panel));
+}
+.marker.kafka-group::before {
+  background: var(--kafka);
+}
+.marker.kafka-group:hover {
+  box-shadow: 0 0 0 2px var(--kafka);
+}
+.marker[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px currentColor;
+}
 .marker b {
   font-weight: 550;
 }
@@ -304,6 +492,14 @@ body:has(.expanded-view) {
 }
 .graph-key span:nth-child(3) i {
   color: var(--aqua);
+}
+.graph-key #kafka-graph-key i {
+  color: var(--offset-range);
+  border: 1px solid currentColor;
+  background: transparent;
+}
+.graph-key #kafka-group-key i {
+  color: var(--kafka);
 }
 .zoom-strip,
 #minimap {
@@ -517,6 +713,9 @@ body:has(.expanded-view) {
 .lineage-row.client > .icon {
   color: var(--aqua);
 }
+.lineage-row.kafka-client > .icon {
+  color: var(--kafka);
+}
 .lineage-row > span {
   flex: 1;
   min-width: 0;
@@ -703,6 +902,10 @@ body:has(.expanded-view) {
   background: var(--aqua);
   color: var(--panel);
 }
+.marker.kafka-group[aria-pressed="true"] {
+  background: var(--kafka);
+  color: var(--panel);
+}
 #inspector .lineage-row:focus-visible {
   outline-offset: 1px;
 }
@@ -728,6 +931,6 @@ body:has(.expanded-view) {
   color: var(--muted);
 }
 .node.expired .node-caption span:first-child {
-  color: var(--red);
+  color: var(--sub);
   font-weight: 600;
 }

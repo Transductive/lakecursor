@@ -138,6 +138,11 @@ impl Dataset {
             rev.last_received = received;
             rev.last_seq = seq;
             rev.evicted = false;
+            if let Some(materialization) = &e.table_materialization
+                && (rev.materialization.is_none() || !materialization.partitions.is_empty())
+            {
+                rev.materialization = Some(Box::new(materialization.clone()));
+            }
             if let Some(previous) = rev.timestamp.or(rev.observed) {
                 self.timeline
                     .remove(&(order(previous), rev.ordinal, e.revision.clone()));

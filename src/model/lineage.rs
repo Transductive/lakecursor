@@ -102,6 +102,15 @@ impl Dataset {
             return Ok(());
         }
         if let Some(old) = self.revisions.get(&e.revision) {
+            if let (Some(old), Some(new)) = (&old.materialization, &e.table_materialization)
+                && (old.cluster != new.cluster
+                    || old.topic_id != new.topic_id
+                    || old.topic != new.topic
+                    || old.commit_id != new.commit_id
+                    || (!old.partitions.is_empty() && old.partitions != new.partitions))
+            {
+                return Err("conflicting materialization evidence");
+            }
             if !old.operation.is_empty() && !e.operation.is_empty() && old.operation != e.operation
             {
                 return Err("conflicting revision operation");

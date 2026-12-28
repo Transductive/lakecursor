@@ -24,6 +24,8 @@ pub struct Lineage {
     revisions: Vec<Node>,
     references: Vec<Pointer>,
     consumers: Vec<Position>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    table_topics: Vec<crate::web::materialization::GraphTopic>,
 }
 #[derive(Serialize)]
 struct Node {
@@ -67,6 +69,7 @@ struct Position {
     diverged: bool,
     history_evicted: bool,
     replay_until: String,
+    position_expired: bool,
     checkpoint_expired: bool,
     head_observed_ms: Option<i64>,
 }
@@ -81,6 +84,7 @@ pub async fn get(
     if !app.store.available() {
         return Err(Error::Unavailable);
     }
+    let cache = app.store.broker_cache.read().await;
     let view = app.store.view.read().await;
     let dataset = view
         .datasets
@@ -105,7 +109,13 @@ pub async fn get(
             if r.current.is_empty() && r.position().is_empty() {
                 continue;
             }
-            let (lag, checkpoint_lag) = dataset.reader_lag(&branch.head, r, true);
+            let (mut lag, checkpoint_lag) = dataset.reader_lag(&branch.head, r, true);
+            // The graph preserves an expired pointer for inspection, but it
+            // cannot be used as a resumable Iceberg streaming position.
+            let position_expired = dataset.expired(r.position());
+            if position_expired {
+                lag = crate::model::Lag::default();
+            }
             consumers.push(Position {
                 spark_batch: r.spark_batch.clone(),
                 split_progress: r.split_progress.clone(),
@@ -125,12 +135,13 @@ pub async fn get(
                 diverged: lag.diverged,
                 history_evicted: lag.history_evicted,
                 replay_until: r.replay_until.clone(),
+                position_expired,
                 checkpoint_expired: dataset.expired(&r.checkpoint),
                 head_observed_ms: (branch.updated > 0).then_some(branch.updated),
             });
         }
     }
-    let revisions = dataset
+    let revisions: Vec<Node> = dataset
         .timeline
         .iter()
         .rev()
@@ -162,13 +173,18 @@ pub async fn get(
             }
         })
         .collect();
+    let now = chrono::Utc::now().timestamp_millis();
+    let visible = revisions.iter().map(|node| node.id.as_str()).collect();
+    let table_topics =
+        crate::web::materialization::graph_topics(&view, &opts.dataset, &visible, now, &cache);
     Ok(Json(Lineage {
         dataset: opts.dataset,
         format: dataset.format.clone(),
         total: dataset.timeline.len(),
-        as_of_ms: chrono::Utc::now().timestamp_millis(),
+        as_of_ms: now,
         revisions,
         references,
         consumers,
+        table_topics,
     }))
 }
