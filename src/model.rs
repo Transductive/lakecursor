@@ -163,6 +163,8 @@ impl Reader {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Revision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) materialization: Option<Box<crate::protocol::TableMaterialization>>,
     pub(crate) parent: String,
     pub(crate) root: bool,
     pub(crate) timestamp: Option<i64>,

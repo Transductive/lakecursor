@@ -55,3 +55,5 @@ consumer on group samples. `kafka_offsets` contains separate partition
 positions and optional member/client identities. A missing offset is unknown.
 These events carry no table revisions or checkpoint positions. See
 [Kafka consumer groups](kafka.md) for deployment configuration.
+
+For AutoMQ Table Topics, the server's optional collector attaches `table_materialization` to `revision.observed` on the Iceberg main branch. It contains the source topic and cluster identity, AutoMQ commit UUID, optional watermark and corroborated per-partition start and exclusive end offsets. An empty vector indicates unavailable offset evidence. `GET /api/v1/table-topics` returns the linked snapshot batches and reader positions, with optional `table`, `cluster`, `topic` and `limit` query parameters.

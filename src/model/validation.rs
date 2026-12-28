@@ -42,6 +42,34 @@ impl Event {
         }
         let kind = EventKind::parse(&self.kind)
             .ok_or("unsupported event type or missing/invalid reporter or position")?;
+        if let Some(link) = &mut self.table_materialization {
+            let valid_text = |s: &str| {
+                !s.is_empty() && s.len() <= 256 && s.trim() == s && !s.chars().any(char::is_control)
+            };
+            let mut partitions = BTreeSet::new();
+            if kind != RevisionObserved
+                || self.format != "Iceberg"
+                || self.reference != "main"
+                || self.kafka_offsets.is_some()
+                || !valid_text(&link.cluster)
+                || !valid_text(&link.topic)
+                || !valid_text(&link.topic_id)
+                || !valid_text(&link.commit_id)
+                || link
+                    .watermark_ms
+                    .is_some_and(|ms| ms <= 0 || ms > now + 30_000)
+                || link.partitions.len() > 4096
+                || link.partitions.iter().any(|p| {
+                    p.partition < 0
+                        || p.start < 0
+                        || p.end < p.start
+                        || !partitions.insert(p.partition)
+                })
+            {
+                return Err("invalid Table Topic materialization");
+            }
+            link.partitions.sort_by_key(|p| p.partition);
+        }
         if matches!(kind, KafkaTopic | KafkaGroup)
             || self.kafka_offsets.is_some()
             || self.format == "Kafka"

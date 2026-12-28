@@ -5,7 +5,7 @@
 <title>{{ title }} · Lakecursor</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="./style.css">
-{% if page=="storage" %}<script src="./storage.js" defer></script>{% else %}<script src="./app.js" defer></script>{% endif %}
+{% if page=="table-topic" %}<link rel="stylesheet" href="./table-topic.css"><script src="./table-topic.js" defer></script>{% else if page=="storage" %}<script src="./storage.js" defer></script>{% else %}<script src="./app.js" defer></script>{% endif %}
 {% if page=="datasets" %}
 <link rel="stylesheet" href="./lineage.css">
 <script type="module" src="./lineage.js"></script>
@@ -22,12 +22,13 @@
 </svg>Lakecursor</a>
 <nav><a href="./" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
 <a href="./?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
+{% if !table_topics.is_empty() %}<a href="./?page=table-topic" {% if page=="table-topic" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Table Topics</a>{% endif %}
 <a href="./?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
 <a href="./?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a>
 <a href="./?page=storage" {% if page=="storage" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-storage"/></svg>Storage</a></nav>
 <div class="tools">
 {% if demo %}<span class="demo" title="Isolated simulated traffic">Demo</span>{% endif %}
-{% if page!="datasets" && page!="storage" %}<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>{% endif %}
+{% if page!="datasets" && page!="storage" && page!="table-topic" %}<button id="live" title="Pause automatic refresh" aria-pressed="true"><i></i><span>Live</span></button>{% endif %}
 <button id="refresh" title="Refresh now" aria-label="Refresh now"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
 <button id="theme" title="Toggle theme" aria-label="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
 </div>
@@ -36,9 +37,9 @@
 <div class="title"><h1>{{ title }}</h1>
 <div class="controls">
 
-{% if page!="storage" %}<button class="primary" data-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Connect</button>{% endif %}
+{% if page!="storage" && page!="table-topic" %}<button class="primary" data-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Connect</button>{% endif %}
 </div></div>
-{% if page=="storage" %}{% include "storage.html" %}{% else %}
+{% if page=="table-topic" %}{% include "table_topic.html" %}{% else if page=="storage" %}{% include "storage.html" %}{% else %}
 <div id="panels">
 {% if page=="activity" %}
 <div class="panel history-links">
@@ -58,5 +59,5 @@
 {% endif %}
 {% endif %}
 </main>
-{% if page!="storage" %}{% include "connect.html" %}{% endif %}
+{% if page!="storage" && page!="table-topic" %}{% include "connect.html" %}{% endif %}
 </body></html>

@@ -73,10 +73,11 @@
 {% if let Some(sample)=r.kafka %}
 <tr data-reader data-dataset="{{ r.name }}" data-ref="{{ r.reference }}" data-name="topic">
 <td><button class="inspect" aria-expanded="false"><svg class="icon disclosure" aria-hidden="true"><use href="#i-right"/></svg>{{ sample.topic }}</button>
+{% if let Some(link)=self.table_topic_for(r.name, r.reference) %}<button type="button" class="open-lineage" data-dataset="{{ link.table }}" data-ref="main" title="Open linked Iceberg revision graph" style="margin-left:10px"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Graph</button>{% include "table_topic_link.html" %}{% endif %}
 <template><div class="reader-detail"><section class="kafka-partitions"><h3>{{ sample.topic }} · {{ r.reference }}</h3>
 {% let is_group = false %}{% include "kafka_partitions.html" %}
 </section></div></template></td>
-{% else if r.format == "Kafka" %}<tr><td>{{ r.name }}</td>{% else %}<tr><td><button class="open-lineage" data-dataset="{{ r.name }}" data-ref="{{ r.reference }}"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.name }}</button></td>{% endif %}
+{% else if r.format == "Kafka" %}<tr><td>{{ r.name }}</td>{% else %}<tr><td><button class="open-lineage" data-dataset="{{ r.name }}" data-ref="{{ r.reference }}"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>{{ r.name }}</button>{% if let Some(link)=self.table_topic_for(r.name, r.reference) %}{% include "table_topic_link.html" %}{% endif %}</td>{% endif %}
 <td>{% include "format_mark.html" %}{{ self.value(r.format) }}</td>
 <td>{{ r.reference }} <small>{{ r.reference_type }}</small></td>
 <td><code>{% if let Some(p)=r.kafka %}{{ p.partitions.len() }} partitions{% else %}{{ self.value(r.head) }}{% endif %}</code></td>

@@ -42,6 +42,24 @@ message Event {
   optional int64 run_started_ms = 28;
   optional SparkBatch spark_batch = 29;
   optional KafkaOffsets kafka_offsets = 30;
+  optional TableMaterialization table_materialization = 31;
+}
+
+// A confirmed AutoMQ commit on an Iceberg revision. Offsets are exclusive end
+// positions; ranges may contain skipped or non-data offsets.
+message TableMaterialization {
+  string cluster = 1;
+  string topic = 2;
+  string topic_id = 3;
+  string commit_id = 4;
+  optional int64 watermark_ms = 5;
+  repeated MaterializedPartition partitions = 6;
+}
+
+message MaterializedPartition {
+  int32 partition = 1;
+  int64 start = 2;
+  int64 end = 3;
 }
 
 // A broker-side offset sample. Partitions are separate offset spaces.

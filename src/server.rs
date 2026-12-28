@@ -193,6 +193,25 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
                 .layer(DefaultBodyLimit::max(max_report_bytes)),
         )
         .route("/api/v1/overview", get(web::overview))
+        .route("/api/v1/table-topics", get(web::materialization::get))
+        .route(
+            "/table-topic.css",
+            get(async || {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("../static/table-topic.css"),
+                )
+            }),
+        )
+        .route(
+            "/table-topic.js",
+            get(async || {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../static/table-topic.js"),
+                )
+            }),
+        )
         .route("/api/v1/lineage", get(crate::lineage::get))
         .route(
             "/lineage-layout.mjs",

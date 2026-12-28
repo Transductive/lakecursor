@@ -13,6 +13,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+pub(crate) mod materialization;
 
 #[derive(Deserialize, Default)]
 pub struct Options {
@@ -20,6 +21,10 @@ pub struct Options {
     range: Option<u32>,
     oldest: Option<bool>,
     cursor: Option<i64>,
+    table: Option<String>,
+    cluster: Option<String>,
+    topic: Option<String>,
+    limit: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -439,8 +444,16 @@ struct Dashboard {
     page: String,
     title: &'static str,
     minutes: i64,
+    table_topics: Vec<materialization::Link>,
+    inspector: Option<materialization::Inspector>,
 }
 impl Dashboard {
+    fn table_topic_for(&self, dataset: &str, reference: &str) -> Option<&materialization::Link> {
+        self.table_topics.iter().find(|link| {
+            (link.table == dataset && reference == "main")
+                || (dataset == format!("kafka:{}", link.topic) && reference == link.cluster)
+        })
+    }
     fn largest_offset_lag(&self) -> Option<i64> {
         self.data
             .consumers
@@ -470,6 +483,12 @@ impl Dashboard {
     }
     fn metric(&self, n: Option<i64>) -> String {
         n.map(grouped).unwrap_or_else(|| "—".into())
+    }
+    fn integer(&self, n: i64) -> String {
+        grouped(n)
+    }
+    fn timestamp_ms(&self, n: i64) -> String {
+        self.timestamp(Some(n))
     }
     fn rows_per_second(&self, n: f64) -> String {
         if n >= 1000.0 {
@@ -525,6 +544,7 @@ pub async fn page(
         Some("consumers") => ("consumers", "Consumers"),
         Some("datasets") => ("datasets", "Datasets"),
         Some("storage") => ("storage", "Lakecursor storage"),
+        Some("table-topic") => ("table-topic", "Table Topic inspector"),
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
     };
@@ -537,8 +557,29 @@ pub async fn page(
     };
     let model = app.store.view.read().await;
     let mut data = snapshot(&model, minutes);
+    let table_topics = materialization::links(&model);
+    let inspector = if page == "table-topic" {
+        materialization::project(
+            &model,
+            &table_topics,
+            &materialization::Selection {
+                table: opts.table,
+                cluster: opts.cluster,
+                topic: opts.topic,
+                limit: opts.limit,
+            },
+            data.as_of_ms,
+        )
+    } else {
+        None
+    };
     let names = if page == "datasets" {
-        model.datasets.keys().cloned().collect()
+        model
+            .datasets
+            .iter()
+            .filter(|(_, dataset)| dataset.format != "Kafka")
+            .map(|(name, _)| name.clone())
+            .collect()
     } else {
         vec![]
     };
@@ -560,6 +601,8 @@ pub async fn page(
         page: page.into(),
         title,
         minutes,
+        table_topics,
+        inspector,
     };
     view.render().map(Html).map_err(|_| Error::Unavailable)
 }

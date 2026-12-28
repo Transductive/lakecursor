@@ -1,4 +1,11 @@
-import { layoutGraph, readerPosition as position } from "./lineage-layout.mjs";
+import {
+  layoutGraph,
+  kafkaGraphContent,
+  placeKafkaBatches,
+  offsetBracket,
+  topicSummary,
+  readerPosition as position,
+} from "./lineage-layout.mjs";
 
 // The graph is a local view of reported pointers. Edits never send ingestion events.
 const $ = (selector) => document.querySelector(selector);
@@ -53,9 +60,12 @@ function start() {
     request,
     revisionKey,
     requestedRef = url.searchParams.get("ref");
-  let selectedClient = "",
+  let graphClients = [],
+    selectedAnchor = "",
+    selectedClient = "",
     latest = "",
     anchor = "";
+  const linked = () => !!data?.table_topics?.length;
   const prefersReduced = matchMedia("(prefers-reduced-motion: reduce)");
   const el = (tag, cls, text) => {
     const element = document.createElement(tag);
@@ -82,8 +92,10 @@ function start() {
     return i;
   }
   const marks = new Map([
-      ["flink", "flink.png"], ["spark", "spark.ico"],
-      ["iceberg", "iceberg.png"], ["hudi", "hudi.ico"],
+    ["flink", "flink.png"],
+    ["spark", "spark.ico"],
+    ["iceberg", "iceberg.png"],
+    ["hudi", "hudi.ico"],
   ]);
   function project(name, fallback) {
     const file = marks.get(name?.toLowerCase());
@@ -95,7 +107,13 @@ function start() {
   }
   const fmt = (t) => new Date(t).toISOString().slice(11, 19);
   const clientKey = (c) =>
-    JSON.stringify([c.reference, c.consumer, c.instance]);
+    c.kafka
+      ? JSON.stringify(["kafka", c.reference, c.kafka.topic_id, c.consumer])
+      : JSON.stringify([c.reference, c.consumer, c.instance]);
+  const focusedPosition = (c) =>
+    c.kafka?.anchors.some((anchor) => anchor.id === selectedAnchor)
+      ? selectedAnchor
+      : position(c);
   const laneColor = (lane) =>
     ["var(--blue)", "var(--violet)", "var(--aqua)", "var(--gold)"][lane % 4];
   const clamp = (v, a, b) => Math.max(a, Math.min(v, b));
@@ -106,22 +124,43 @@ function start() {
       error || (live ? "Live" : "Static") + " · " + fmt(data.as_of_ms) + " UTC";
   }
 
-  function layout(previous) {
-    const result = layoutGraph(data, previous, offsets, DX, DY);
+  function layout(previous, content) {
+    const result = layoutGraph(data, previous, offsets, DX, DY, content);
     latest = result.latest;
-    for (const id of offsets.keys()) if (!result.positions.has(id)) offsets.delete(id);
+    placeKafkaBatches(result.positions, content, offsets, H, latest);
+    for (const id of offsets.keys())
+      if (!result.positions.has(id)) offsets.delete(id);
     return result.positions;
   }
 
+  const cursorLabel = (anchor) =>
+    anchor.cursors
+      .map((p) => "P" + p.partition + " @ " + p.committed)
+      .join(", ");
+  const groupPosition = (group) =>
+    group.stale
+      ? "Stale offset sample"
+      : group.anchors.length
+        ? group.anchors.map(cursorLabel).join(", ")
+        : "No matching range";
+  const markerSpace = (p) => (p.badges ? 9 + p.badges * 31 : 0);
   function build() {
     const old = positions;
     const previousSelection = selection;
-    byId = new Map(data.revisions.map((n) => [n.id, n]));
-    positions = layout(old);
+    const content = kafkaGraphContent(data);
+    graphClients = [...data.consumers, ...content.clients];
+    byId = new Map(
+      [...data.revisions, ...content.batches].map((n) => [n.id, n]),
+    );
+    positions = layout(old, content);
+    $("#kafka-graph-key").hidden = !linked();
+    $("#kafka-group-key").hidden = !linked();
+    board.classList.toggle("linked-topic", linked());
     if (selectedClient) {
-      const c = data.consumers.find((r) => clientKey(r) === selectedClient);
+      const c = graphClients.find((r) => clientKey(r) === selectedClient);
       if (!c) selectedClient = "";
-      selection = c && positions.has(position(c)) ? position(c) : "";
+      selection =
+        c && positions.has(focusedPosition(c)) ? focusedPosition(c) : "";
     }
     if (
       (!selectedClient && !positions.has(selection)) ||
@@ -139,6 +178,64 @@ function start() {
       const n = byId.get(id);
       const button = el("button", "node");
       button.dataset.id = id;
+      if (n.materialization) {
+        const batch = n.materialization;
+        button.classList.add("offset-batch");
+        button.classList.toggle("pending-batch", !!batch.pending);
+        button.classList.toggle(
+          "past-start",
+          batch.retention === "Before log start",
+        );
+        button.classList.toggle("historical", batch.historical);
+        button.style.setProperty(
+          "--lane",
+          batch.pending ? "var(--buffer)" : "var(--offset-range)",
+        );
+        button.title = [
+          batch.cluster + " / " + batch.topic,
+          batch.retention,
+          batch.pending
+            ? "Awaiting Iceberg materialization"
+            : "First written in snapshot " +
+              batch.snapshot +
+              (batch.historical ? " · expired" : ""),
+          ...batch.partitions.map(
+            (part) => `P${part.partition} ${part.start} → ${part.end}`,
+          ),
+        ].join(" · ");
+        button.setAttribute("aria-pressed", String(id === selection));
+        const label = el("span", "node-id");
+        label.append(
+          el(
+            "strong",
+            null,
+            batch.pending ? "Awaiting Iceberg" : batch.retention,
+          ),
+        );
+        button.append(label);
+        if (batch.partitions.length) {
+          const ranges = el("span", "batch-ranges");
+          for (const part of batch.partitions.slice(0, 2))
+            ranges.append(
+              el(
+                "code",
+                null,
+                `P${part.partition} ${part.start} → ${part.end}`,
+              ),
+            );
+          if (batch.partitions.length > 2)
+            ranges.append(
+              el("small", null, `+${batch.partitions.length - 2} partitions`),
+            );
+          button.append(ranges);
+        } else button.append(el("small", null, "Range unavailable"));
+        button.onclick = (e) => {
+          if (e.detail === 0) select(id, false);
+        };
+        p.element = button;
+        nodes.append(button);
+        continue;
+      }
       if (n.expired) button.classList.add("expired");
       if (n.operation === "replace") button.classList.add("rewrite");
       button.style.setProperty("--lane", laneColor(p.lane));
@@ -188,36 +285,62 @@ function start() {
     $("#nodes").replaceChildren(nodes);
     const present = new Set();
     const counts = new Map();
-    for (const c of data.consumers) {
-      const id = position(c),
-        key = clientKey(c),
-        p = positions.get(id);
-      if (!p) continue;
-      present.add(key);
-      let marker = clients.get(key);
-      if (!marker) {
-        const button = el("button", "marker");
-        button.append(el("b", null, c.consumer));
-        button.onclick = () => focusClient(key);
-        marker = { button };
-        clients.set(key, marker);
-        $("#markers").append(button);
+    for (const c of graphClients) {
+      const groupKey = clientKey(c);
+      const anchors = c.kafka
+        ? c.kafka.anchors.filter((anchor) => positions.has(anchor.id))
+        : [{ id: position(c) }];
+      const primary =
+        anchors.find((anchor) => anchor.id === position(c)) || anchors[0];
+      for (const anchor of anchors) {
+        const id = anchor.id,
+          key = anchor === primary ? groupKey : JSON.stringify([groupKey, id]),
+          p = positions.get(id);
+        if (!p) continue;
+        present.add(key);
+        let marker = clients.get(key);
+        if (!marker) {
+          const button = el("button", "marker");
+          button.append(el("b", null, c.consumer));
+          const offsetLabel = c.kafka ? el("span", "cursor-offset") : null;
+          if (offsetLabel) button.append(offsetLabel);
+          marker = { button, offsetLabel };
+          clients.set(key, marker);
+          $("#markers").append(button);
+        }
+        marker.button.onclick = () =>
+          focusClient(groupKey, c.kafka && id !== position(c) ? id : "");
+        marker.groupKey = groupKey;
+        marker.button.classList.toggle("kafka-group", !!c.kafka);
+        if (marker.offsetLabel) {
+          marker.offsetLabel.textContent =
+            anchor.cursors.length === 1
+              ? cursorLabel(anchor)
+              : anchor.cursors.length + " partitions";
+        }
+        if (marker.engine !== c.engine) {
+          marker.button.querySelector("img, svg")?.remove();
+          marker.button.prepend(project(c.engine, "consumers"));
+          marker.engine = c.engine;
+        }
+        marker.id = id;
+        marker.offset = counts.get(id) || 0;
+        counts.set(id, marker.offset + 1);
+        marker.button.classList.toggle("stacked", marker.offset > 0);
+        marker.button.title = c.kafka
+          ? [
+              c.consumer,
+              "Kafka",
+              c.kafka.topic,
+              "Committed next " + cursorLabel(anchor),
+              c.kafka.lag,
+            ].join(" · ")
+          : [c.consumer, c.engine, c.instance].filter(Boolean).join(" · ") +
+            " · " +
+            (c.current ? "Processing " : "Processed ") +
+            id;
+        marker.button.setAttribute("aria-label", marker.button.title);
       }
-      if (marker.engine !== c.engine) {
-        marker.button.querySelector("img, svg")?.remove();
-        marker.button.prepend(project(c.engine, "consumers"));
-        marker.engine = c.engine;
-      }
-      marker.id = id;
-      marker.offset = counts.get(id) || 0;
-      counts.set(id, marker.offset + 1);
-      marker.button.classList.toggle("stacked", marker.offset > 0);
-      marker.button.title =
-        [c.consumer, c.engine, c.instance].filter(Boolean).join(" · ") +
-        " · " +
-        (c.current ? "Processing " : "Processed ") +
-        id;
-      marker.button.setAttribute("aria-label", marker.button.title);
     }
     for (const [key, marker] of clients) {
       if (!present.has(key)) {
@@ -228,13 +351,24 @@ function start() {
     message.hidden = !!positions.size;
     message.textContent = "No revision metadata yet";
     const hudi = data.format.toLowerCase() === "hudi";
+    const buffered = content.batches.filter(
+      (batch) => batch.materialization.pending,
+    ).length;
+    const materialized = content.batches.length - buffered;
     $("#window-count").replaceChildren(
       project(data.format, "datasets"),
-      (data.format || "Unspecified format") + " · " +
-      positions.size +
-      " of " +
-      data.total +
-      (hudi ? " completion instants" : " revisions"),
+      (data.format || "Unspecified format") +
+        " · " +
+        data.revisions.length +
+        " of " +
+        data.total +
+        (hudi ? " completion instants" : " revisions") +
+        (linked()
+          ? ` · ${materialized} Kafka ${materialized === 1 ? "batch" : "batches"}`
+          : "") +
+        (buffered
+          ? ` · ${buffered} pending ${buffered === 1 ? "range" : "ranges"}`
+          : ""),
     );
     redraw();
     if (requestedRef) {
@@ -314,6 +448,63 @@ function start() {
       right = Math.max(right, p.x + W + 16);
       top = Math.min(top, p.y - 46);
       bottom = Math.max(bottom, p.y + H + 12 + p.badges * 32);
+      if (node.materialization) {
+        const batch = node.materialization;
+        const target = positions.get(batch.snapshot);
+        if (target && batch.partitions.length) {
+          const { bracket, leader, caption } = offsetBracket(p, target, W, H);
+          if (caption) {
+            const label = svg("text", {
+              ...caption,
+              "text-anchor": "middle",
+              fill: "var(--offset-range)",
+              "font-size": 11,
+            });
+            label.textContent = batch.historical
+              ? "Historical"
+              : "First added in";
+            links.append(label);
+          }
+          path(bracket, "var(--offset-range)", batch.historical);
+          path(leader, "var(--offset-range)", batch.historical);
+        }
+        const prev = positions.get(p.prior);
+        if (
+          prev &&
+          batch.retention !== "Before log start" &&
+          byId.get(p.prior).materialization.retention !== "Before log start"
+        ) {
+          const sx = prev.x + W / 2,
+            sy = prev.y + H + markerSpace(prev),
+            tx = p.x + W / 2,
+            ty = p.y,
+            mid = (sy + ty) / 2;
+          path(
+            `M${sx} ${sy} C${sx} ${mid} ${tx} ${mid} ${tx} ${ty}`,
+            "var(--offset-range)",
+            p.pending,
+          );
+        }
+        continue;
+      }
+      if (linked()) {
+        const tx = p.x + W / 2,
+          ty =
+            p.y -
+            (p.element.querySelector(".node-flags")?.children.length ? 18 : 0);
+        if (parent) {
+          const sx = parent.x + W / 2,
+            sy = parent.y + H + markerSpace(parent);
+          const mid = (sy + ty) / 2;
+          path(
+            `M${sx} ${sy} C${sx} ${mid} ${tx} ${mid} ${tx} ${ty}`,
+            color,
+            node.expired || byId.get(node.parent)?.expired,
+          );
+          path(`M${tx - 4} ${ty - 9} l4 6 4 -6`, color);
+        } else if (node.parent) path(`M${tx} ${ty - 24} v21`, color, true);
+        continue;
+      }
       const endX = p.x,
         endY = p.y + H / 2;
       if (parent) {
@@ -362,11 +553,105 @@ function start() {
     $("#links").replaceChildren(links);
     for (const { id, button, offset } of clients.values()) {
       const p = positions.get(id);
-      button.style.transform =
-        "translate(" + (p.x - 9) + "px," + (p.y + H + 9 + offset * 31) + "px)";
+      const mx = p.x - (p.kafka ? 22 : 9),
+        my = p.y + H + 9 + offset * 31;
+      button.style.transform = `translate(${mx}px,${my}px)`;
+      right = Math.max(right, mx + 174 + 16);
+      bottom = Math.max(bottom, my + 28 + 16);
     }
     bounds = positions.size ? { left, top, right, bottom } : null;
+    drawEnvelopes();
     minimap();
+  }
+  function drawEnvelopes() {
+    const layer = $("#envelopes");
+    layer.replaceChildren();
+    if (!linked() || !bounds) return;
+    const points = [...positions.values()];
+    const lanes = new Map();
+    for (const p of points) if (!p.kafka) lanes.set(p.lane, p.homeX);
+    const frame = {
+      left: Math.min(...points.map((p) => p.x), ...lanes.values()) - 36,
+      right: Math.max(...points.map((p) => p.x), ...lanes.values()) + W + 36,
+      top: Math.min(...points.map((p) => p.y)) - 109,
+      bottom: Math.max(...points.map((p) => p.y + H + markerSpace(p))) + 60,
+    };
+    frame.left = Math.min(
+      frame.left,
+      ...Array.from(lanes.values(), (x) => x - 250 - 36),
+    );
+    const topics = data.table_topics;
+    const element = el("div", "table-topic-envelope graph-envelope");
+    Object.assign(element.style, {
+      left: frame.left + "px",
+      top: frame.top + "px",
+      width: frame.right - frame.left + "px",
+      height: frame.bottom - frame.top + "px",
+    });
+    const header = el("div", "envelope-header");
+    header.append(
+      el("strong", null, topics.map((t) => t.topic).join(", ")),
+      el("small", null, "AutoMQ Table Topic"),
+    );
+    element.append(header);
+    for (const [lane, x] of lanes) {
+      const hasKafka =
+        lane === 0 || points.some((p) => p.kafka && p.lane === lane);
+      for (const kafka of hasKafka ? [true, false] : [false]) {
+        const strip = el(
+          "div",
+          "topic-lane " + (kafka ? "log-lane" : "iceberg-lane"),
+        );
+        strip.style.left = x - (kafka ? 250 : 0) + W / 2 - frame.left + "px";
+        strip.append(
+          el("strong", null, kafka ? "Kafka log" : "Iceberg"),
+          el(
+            "small",
+            null,
+            kafka ? "S3Stream · offsets" : "Parquet · snapshots",
+          ),
+        );
+        element.append(strip);
+      }
+    }
+    const footer = el("div", "topic-boundaries");
+    for (const topic of topics) {
+      const row = el("div");
+      if (topics.length > 1) row.append(el("strong", null, topic.topic));
+      else if (topic.boundaries.length === 1) {
+        const b = topic.boundaries[0];
+        row.append(
+          el(
+            "span",
+            null,
+            "P" + b.partition + " · Log start " + (b.earliest ?? "unknown"),
+          ),
+          el("span", null, "Log end " + (b.head ?? "unknown")),
+        );
+      } else
+        row.append(
+          el(
+            "span",
+            null,
+            topic.boundaries.length
+              ? topic.boundaries.length + " partitions"
+              : "Partitions unknown",
+          ),
+        );
+      row.append(el("strong", null, topicSummary(topic)));
+      footer.append(row);
+    }
+    element.append(footer);
+    const extra = 26 * (topics.length - 1);
+    frame.bottom += extra;
+    element.style.height = frame.bottom - frame.top + "px";
+    layer.append(element);
+    bounds = {
+      left: Math.min(bounds.left, frame.left - 12),
+      right: Math.max(bounds.right, frame.right + 12),
+      top: Math.min(bounds.top, frame.top - 10),
+      bottom: Math.max(bounds.bottom, frame.bottom + 12),
+    };
   }
   // Reuse the buttons so a live refresh preserves keyboard focus and scrolling.
   const choices = new Map();
@@ -375,7 +660,7 @@ function start() {
     const query = search.value.trim().toLowerCase();
     const removed = new Set(choices.keys());
     let visible = 0;
-    for (const c of data?.consumers || []) {
+    for (const c of graphClients) {
       const key = clientKey(c);
       removed.delete(key);
       let button = choices.get(key);
@@ -390,23 +675,30 @@ function start() {
       }
       const id = position(c);
       const name = [c.consumer, c.instance].filter(Boolean).join(" · ");
-      const state = c.current
-        ? "Processing"
-        : c.lag_source === "checkpoint"
-          ? "Checkpoint"
-          : "Processed";
-      const lag = c.diverged
-        ? "Diverged"
-        : c.revisions_behind == null
-          ? "Lag unknown"
-          : c.revisions_behind === 0
-            ? "At head"
-            : c.revisions_behind.toLocaleString("en-US") + " behind";
+      const state = c.position_expired
+        ? "Expired"
+        : c.current
+          ? "Processing"
+          : c.lag_source === "checkpoint"
+            ? "Checkpoint"
+            : "Processed";
+      const lag = c.kafka
+        ? c.kafka.lag
+        : c.diverged
+          ? "Diverged"
+          : c.revisions_behind == null
+            ? "Lag unknown"
+            : c.revisions_behind === 0
+              ? "At head"
+              : c.revisions_behind.toLocaleString("en-US") + " behind";
       const details = [
-        c.engine, c.reference,
-        state + " " + id,
-        !positions.has(id) && "Outside window",
-      ].filter(Boolean).join(" · ");
+        c.engine,
+        c.kafka?.topic || c.reference,
+        c.kafka ? groupPosition(c.kafka) : state + " " + id,
+        id && !positions.has(id) && "Outside window",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       button.title = name + " · " + details + " · " + lag;
       button.setAttribute("aria-pressed", String(key === selectedClient));
       button.hidden = !button.title.toLowerCase().includes(query);
@@ -423,7 +715,9 @@ function start() {
     }
     const empty = $("#consumer-empty");
     empty.hidden = visible > 0;
-    empty.textContent = !data?.consumers.length ? "No consumer positions" : "No matches";
+    empty.textContent = !graphClients.length
+      ? "No consumer positions"
+      : "No matches";
   }
   function closeChoices() {
     chooser.open = false;
@@ -459,18 +753,23 @@ function start() {
     });
   }
 
-  function focusClient(key) {
-    const c = data.consumers.find((c) => clientKey(c) === key);
+  function focusClient(key, anchor = "") {
+    const c = graphClients.find((c) => clientKey(c) === key);
     if (!c) return;
     panel.scrollTop = 0;
     window.recordDatasetView(data.dataset);
+    if (c.kafka) window.recordDatasetView("kafka:" + c.kafka.topic);
     selectedClient = key;
-    const id = position(c);
+    selectedAnchor = anchor;
+    const id = focusedPosition(c);
     selection = positions.has(id) ? id : "";
     if (
       !selection &&
-      id &&
-      data.total > positions.size &&
+      (id ||
+        (c.kafka &&
+          !c.kafka.stale &&
+          c.kafka.partitions.some((p) => p.committed != null))) &&
+      data.total > data.revisions.length &&
       windowSize.value !== "500"
     ) {
       windowSize.value = "500";
@@ -489,6 +788,7 @@ function start() {
     window.recordDatasetView(data.dataset);
     panel.scrollTop = 0;
     selectedClient = "";
+    selectedAnchor = "";
     selection = id;
     follow = false;
     if (move) center(id);
@@ -498,10 +798,26 @@ function start() {
 
   function inspect() {
     renderChoices();
-    for (const [id, p] of positions)
+    const selectedBatch = byId.get(selection)?.materialization;
+    for (const [id, p] of positions) {
+      const batch = byId.get(id)?.materialization;
       p.element.setAttribute("aria-pressed", String(id === selection));
-    for (const [key, m] of clients)
-      m.button.setAttribute("aria-pressed", String(key === selectedClient));
+      p.element.classList.toggle(
+        "related",
+        !!(
+          (batch?.partitions.length && batch.snapshot === selection) ||
+          (selectedBatch?.partitions.length && selectedBatch.snapshot === id)
+        ),
+      );
+    }
+    for (const m of clients.values())
+      m.button.setAttribute(
+        "aria-pressed",
+        String(
+          m.groupKey === selectedClient &&
+            (!selectedAnchor || m.id === selection),
+        ),
+      );
     const fragment = document.createDocumentFragment();
     function section(title, count) {
       const box = el("section"),
@@ -525,12 +841,51 @@ function start() {
       }
       box.append(dl);
     }
-    const c = data.consumers.find((c) => clientKey(c) === selectedClient);
-    if (c) {
+    const c = graphClients.find((c) => clientKey(c) === selectedClient);
+    if (c?.kafka) {
+      const info = c.kafka;
+      const box = section("Kafka consumer group");
+      box.append(
+        el("strong", "revision-name", c.consumer),
+        el("p", null, `${c.reference} · ${info.topic}`),
+      );
+      const anchor = info.anchors.find((item) => item.id === selection);
+      facts(box, [
+        ["Offset lag", info.lag],
+        ["Committed next", anchor ? cursorLabel(anchor) : groupPosition(info)],
+        ["Batch first written in", anchor?.snapshot, true],
+        ["Table coverage", info.position],
+        ["Last sample", info.stale ? "Stale" : "Observed"],
+      ]);
+      const partition = section("Committed offsets", info.partitions.length);
+      for (const p of info.partitions)
+        facts(partition, [
+          [
+            `Partition ${p.partition}`,
+            `${p.committed ?? "Unknown"} / ${p.end ?? "Unknown"}`,
+          ],
+        ]);
+      if (info.anchors.length > 1) {
+        const coverage = section("Partition positions", info.anchors.length);
+        for (const item of info.anchors) {
+          const button = el(
+            "button",
+            "lineage-row client",
+            cursorLabel(item) + (item.pending ? " · Awaiting Iceberg" : ""),
+          );
+          button.onclick = () => focusClient(clientKey(c), item.id);
+          coverage.append(button);
+        }
+      }
+    } else if (c) {
       const box = section("Consumer pointer");
       box.append(
         el("strong", "revision-name", c.consumer),
-        el("p", null, [c.engine, c.instance, c.reference].filter(Boolean).join(" · ")),
+        el(
+          "p",
+          null,
+          [c.engine, c.instance, c.reference].filter(Boolean).join(" · "),
+        ),
       );
       facts(box, [
         [
@@ -542,7 +897,10 @@ function start() {
         ],
         ["In flight", c.current || null, true],
         ["Expected next", c.next || null, true],
-        ["Processing lag", c.history_evicted ? "Unknown" : c.byte_lag],
+        [
+          "Processing lag",
+          c.history_evicted || c.position_expired ? "Unknown" : c.byte_lag,
+        ],
         [
           "Head seen",
           c.head_observed_ms
@@ -575,17 +933,29 @@ function start() {
         const rate = (n) =>
           n == null
             ? null
-            : n.toLocaleString("en-US", { maximumSignificantDigits: 4 }) + " rows/s";
+            : n.toLocaleString("en-US", { maximumSignificantDigits: 4 }) +
+              " rows/s";
         facts(batch, [
-          [data.format.toLowerCase() === "hudi" ? "End instant" : "End snapshot", b.revision, true],
+          [
+            data.format.toLowerCase() === "hudi"
+              ? "End instant"
+              : "End snapshot",
+            b.revision,
+            true,
+          ],
           [
             "File position",
-            b.file_position == null ? null : b.file_position + (b.added_files == null ? "" : " of " + b.added_files),
+            b.file_position == null
+              ? null
+              : b.file_position +
+                (b.added_files == null ? "" : " of " + b.added_files),
           ],
           ["Input rows", b.input_rows?.toLocaleString("en-US")],
           [
             "Trigger duration",
-            b.duration_ms == null ? null : b.duration_ms.toLocaleString("en-US") + " ms",
+            b.duration_ms == null
+              ? null
+              : b.duration_ms.toLocaleString("en-US") + " ms",
           ],
           ["Input rate", rate(b.input_rows_per_second)],
           ["Processing rate", rate(b.processed_rows_per_second)],
@@ -609,7 +979,18 @@ function start() {
           ]);
         }
       }
-      if (c.checkpoint_expired)
+      if (c.position_expired)
+        box.append(
+          el(
+            "p",
+            null,
+            "Last processed snapshot expired. Processing lag is unknown.",
+          ),
+        );
+      if (
+        c.checkpoint_expired &&
+        (!c.position_expired || c.processed !== c.checkpoint)
+      )
         box.append(
           el(
             "p",
@@ -637,6 +1018,45 @@ function start() {
               : "No position reported",
           ),
         );
+    } else if (byId.get(selection)?.materialization) {
+      const batch = byId.get(selection).materialization;
+      const box = section(
+        batch.pending ? "Awaiting Iceberg" : "Kafka offset range",
+      );
+      box.append(
+        el("strong", "revision-name", batch.topic),
+        el("p", null, batch.cluster),
+      );
+      facts(box, [
+        ...(batch.pending
+          ? [
+              ["Materialization", "Awaiting Iceberg commit"],
+              ["Storage tier", "Unknown"],
+            ]
+          : []),
+        ["Log window", batch.retention],
+        ["First written in", batch.snapshot, true],
+        ["Snapshot", batch.historical ? "Expired" : null],
+        ["AutoMQ commit", batch.commit],
+        [
+          "Materialization lag",
+          batch.lag == null ? "Unknown" : batch.lag + " offsets",
+        ],
+        [
+          "Watermark",
+          batch.pending
+            ? null
+            : batch.watermark == null
+              ? "Unknown"
+              : new Date(batch.watermark).toISOString(),
+        ],
+      ]);
+      const range = section("Partition ranges", batch.partitions.length);
+      for (const p of batch.partitions)
+        facts(range, [[`Partition ${p.partition}`, `${p.start} → ${p.end}`]]);
+      if (!batch.partitions.length)
+        range.append(el("p", null, "Offset evidence unavailable"));
+      range.append(el("p", null, "Exclusive end offsets"));
     } else if (byId.has(selection)) {
       const n = byId.get(selection);
       const box = section(
@@ -668,8 +1088,78 @@ function start() {
         box.append(el("p", null, "File rewrite · adds no work to append lag"));
       if (n.parent && !positions.has(n.parent))
         box.append(el("p", null, "Parent outside loaded revisions"));
+      for (const [id, node] of byId) {
+        if (node.materialization?.snapshot !== selection) continue;
+        const batch = section("AutoMQ offset batch");
+        const button = el(
+          "button",
+          "lineage-row",
+          node.materialization.topic + " ↗",
+        );
+        button.onclick = () => select(id);
+        batch.append(button);
+        for (const p of node.materialization.partitions)
+          facts(batch, [[`Partition ${p.partition}`, `${p.start} → ${p.end}`]]);
+        if (!node.materialization.partitions.length)
+          batch.append(el("p", null, "Offset evidence unavailable"));
+      }
     }
-    const pointers = section(data.format.toLowerCase() === "hudi" ? "Timeline" : "Branches & tags", data.references.length);
+    for (const topic of data.table_topics || []) {
+      const meta = section("Kafka metadata", topic.topic);
+      facts(meta, [
+        [
+          "Materialization lag",
+          topic.lag == null ? "Unknown" : `${topic.lag} offsets`,
+        ],
+        ["S3 upload boundary", "Unknown"],
+      ]);
+      for (const p of topic.boundaries || []) {
+        meta.append(el("p", "partition-label", `Partition ${p.partition}`));
+        facts(meta, [
+          ["Log start", p.earliest ?? "Unknown"],
+          ["Next for Iceberg", p.materialized ?? "Unknown"],
+          ["Log end", p.head ?? "Unknown"],
+        ]);
+      }
+      meta.append(
+        el(
+          "p",
+          null,
+          "Log start is inclusive. Range ends and committed positions are next offsets. Cache residency is independent of Iceberg commits.",
+        ),
+      );
+      const bytes = (value) => {
+        if (value == null) return "Unknown";
+        let unit = 0;
+        while (value >= 1024 && unit < 4) {
+          value /= 1024;
+          unit++;
+        }
+        return `${value.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${["B", "KiB", "MiB", "GiB", "TiB"][unit]}`;
+      };
+      for (const broker of topic.broker_cache || []) {
+        const stale =
+          data.as_of_ms - broker.observed_ms > broker.stale_after_ms;
+        const cache = section("Broker cache", broker.broker);
+        const samples = (hit, miss) =>
+          `${hit?.toLocaleString("en-US") ?? "?"} hit / ${miss?.toLocaleString("en-US") ?? "?"} miss`;
+        facts(cache, [
+          ["WAL cache", bytes(broker.wal_cache_bytes)],
+          ["Block cache", bytes(broker.block_cache_bytes)],
+          ["Log read samples", samples(broker.log_hits, broker.log_misses)],
+          [
+            "Block read samples",
+            samples(broker.block_hits, broker.block_misses),
+          ],
+          ["Sample", stale ? "Stale" : fmt(broker.observed_ms) + " UTC"],
+        ]);
+        cache.append(el("p", null, "Broker-wide measurements"));
+      }
+    }
+    const pointers = section(
+      data.format.toLowerCase() === "hudi" ? "Timeline" : "Branches & tags",
+      data.references.length,
+    );
     for (const r of data.references) {
       const b = el(
         "button",
@@ -692,13 +1182,15 @@ function start() {
     }
     if (!data.references.length)
       pointers.append(el("p", null, "No references reported"));
-    const consumers = section("Consumers", data.consumers.length);
-    for (const c of data.consumers) {
+    const consumers = section("Consumers", graphClients.length);
+    for (const c of graphClients) {
       const key = clientKey(c),
         id = position(c);
       const b = el(
         "button",
-        "lineage-row client" + (key === selectedClient ? " selected" : ""),
+        "lineage-row client" +
+          (c.kafka ? " kafka-client" : "") +
+          (key === selectedClient ? " selected" : ""),
       );
       const name = el("span");
       name.append(
@@ -707,27 +1199,41 @@ function start() {
           "small",
           null,
           [
-            c.instance,
-            !id
-              ? "No position"
-              : !positions.has(id)
-                ? "Outside window"
-                : c.current
-                  ? "Processing"
-                  : "Processed",
+            c.kafka ? c.kafka.topic : c.instance,
+            c.kafka
+              ? groupPosition(c.kafka)
+              : !id
+                ? "No position"
+                : !positions.has(id)
+                  ? "Outside window"
+                  : c.position_expired
+                    ? "Expired"
+                    : c.current
+                      ? "Processing"
+                      : "Processed",
           ]
             .filter(Boolean)
             .join(" · "),
         ),
       );
-      b.append(project(c.engine, "consumers"), name, el("code", null, id || "—"));
-      b.title = [c.consumer, c.engine, c.instance, c.reference, id]
+      b.append(
+        project(c.engine, "consumers"),
+        name,
+        el("code", null, c.kafka ? c.kafka.lag : id || "—"),
+      );
+      b.title = [
+        c.consumer,
+        c.engine,
+        c.instance,
+        c.reference,
+        c.kafka ? groupPosition(c.kafka) : id,
+      ]
         .filter(Boolean)
         .join(" · ");
       b.onclick = () => focusClient(key);
       consumers.append(b);
     }
-    if (!data.consumers.length)
+    if (!graphClients.length)
       consumers.append(el("p", null, "No consumer positions"));
     const top = panel.scrollTop;
     panel.replaceChildren(fragment);
@@ -744,25 +1250,40 @@ function start() {
     mapTransform = { left, top, sx, sy };
     const mx = (a) => 10 + (a - left) * sx,
       my = (b) => 11 + (b - top) * sy;
+    const palette = getComputedStyle(board);
+    const colorOf = (name) => palette.getPropertyValue(name).trim();
     for (const [id, p] of positions) {
-      const parent = positions.get(byId.get(id).parent);
-      const color = p.lane ? "#9265e3" : "#4678eb";
+      const node = byId.get(id);
+      const parent = positions.get(
+        node.materialization
+          ? node.materialization.partitions.length
+            ? node.materialization.snapshot
+            : null
+          : node.parent,
+      );
+      const color = node.materialization
+        ? colorOf(node.materialization.pending ? "--buffer" : "--offset-range")
+        : p.lane
+          ? colorOf("--violet")
+          : colorOf("--blue");
       const px = mx(p.x + W / 2),
         py = my(p.y + H / 2);
       if (parent) {
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
+        ctx.setLineDash(node.materialization ? [3, 3] : []);
         ctx.beginPath();
         ctx.moveTo(mx(parent.x + W / 2), my(parent.y + H / 2));
         ctx.lineTo(px, py);
         ctx.stroke();
+        ctx.setLineDash([]);
       }
       ctx.fillStyle = color;
       ctx.fillRect(px - 1.5, py - 3, 3, 6);
     }
     for (const marker of clients.values()) {
       const p = positions.get(marker.id);
-      ctx.fillStyle = "#0ba991";
+      ctx.fillStyle = colorOf(p.kafka ? "--kafka" : "--aqua");
       ctx.fillRect(mx(p.x + W / 2) - 3, my(p.y + H / 2) + 6, 6, 7);
     }
     const l = clamp(mx(-x / scale), 1, 397),
@@ -793,19 +1314,43 @@ function start() {
     if (!tip) return;
     const width = board.clientWidth,
       height = board.clientHeight;
+    if (linked() && bounds) {
+      const old = world.style.transform;
+      scale = Math.min(
+        1.15,
+        (width - 44) / (bounds.right - bounds.left),
+        (height - 110) / (bounds.bottom - bounds.top),
+      );
+      if (scale < 0.6) {
+        scale = Math.min(0.93, (width - 24) / 500);
+        x = width / 2 - (tip.homeX + W / 2 - 125) * scale;
+        y = height - 92 - bounds.bottom * scale;
+      } else {
+        x = width / 2 - ((bounds.left + bounds.right) * scale) / 2;
+        y = height / 2 - ((bounds.top + bounds.bottom) * scale) / 2;
+      }
+      camera();
+      if (animate && old && !prefersReduced.matches)
+        world.animate(
+          [{ transform: old }, { transform: world.style.transform }],
+          { duration: 400, easing: "ease-in-out" },
+        );
+      return;
+    }
     const count = width < 480 ? 2 : width < 640 ? 3 : 5;
     scale = clamp((width - 55) / (DX * (count - 1) + W), 0.63, 1.06);
-    if (positions.size <= count) scale = Math.min(scale, 1);
+    if (data.revisions.length <= count) scale = Math.min(scale, 1);
     const visible = [...positions.values()].filter(
       (p) => p.homeX >= tip.homeX - (count - 1) * DX && p.lane <= 1,
     );
     const minX = Math.min(...visible.map((p) => p.homeX));
     const maxX = Math.max(...visible.map((p) => p.homeX)) + W;
-    const heightNeeded =
-      Math.max(...visible.map((p) => p.homeY + H + p.badges * 31)) + 40;
+    const minY = Math.min(...visible.map((p) => p.homeY));
+    const maxY = Math.max(...visible.map((p) => p.homeY + H + p.badges * 31));
+    const heightNeeded = maxY - minY + 40;
     const old = world.style.transform;
     x = width / 2 - ((minX + maxX) * scale) / 2;
-    y = (height - heightNeeded * scale) / 2 + 28 * scale;
+    y = (height - heightNeeded * scale) / 2 + 28 * scale - minY * scale;
     camera();
     if (animate && old && !prefersReduced.matches)
       world.animate(
@@ -817,8 +1362,13 @@ function start() {
     const p = positions.get(id);
     if (!p) return;
     scale = Math.max(scale, 0.85);
-    x = board.clientWidth / 2 - (p.x + W / 2) * scale;
-    y = board.clientHeight / 2 - (p.y + H / 2) * scale;
+    const target = positions.get(byId.get(id)?.materialization?.snapshot);
+    x =
+      board.clientWidth / 2 -
+      ((target ? (p.x + target.x) / 2 : p.x) + W / 2) * scale;
+    y =
+      board.clientHeight / 2 -
+      ((target ? (p.y + target.y) / 2 : p.y) + H / 2) * scale;
     camera();
   }
   function zoom(
@@ -842,6 +1392,7 @@ function start() {
     if (name === "fit" && bounds) {
       clearTimeout(soon);
       selectedClient = "";
+      selectedAnchor = "";
       inspect();
       scale = Math.min(
         1.3,
@@ -854,6 +1405,7 @@ function start() {
     }
     if (name === "reset" || name === "recent") {
       selectedClient = "";
+      selectedAnchor = "";
       follow = true;
       selection = latest;
       if (name === "reset") {
@@ -1023,12 +1575,20 @@ function start() {
       follow = !focus;
       selection = anchor = "";
       selectedClient = focus;
+      selectedAnchor = "";
+      graphClients = [];
       positions = new Map();
       revisionKey = null;
       data = null;
       offsets.clear();
       clients.clear();
-      for (const id of ["#nodes", "#links", "#markers", "#inspector"])
+      for (const id of [
+        "#nodes",
+        "#links",
+        "#markers",
+        "#inspector",
+        "#envelopes",
+      ])
         $(id).replaceChildren();
       $("#window-count").textContent = "";
       $("#as-of").textContent = "";
@@ -1056,6 +1616,7 @@ function start() {
         snapshot.revisions,
         snapshot.references,
         snapshot.consumers,
+        snapshot.table_topics,
       ]);
       data = snapshot;
       if (key !== revisionKey) {

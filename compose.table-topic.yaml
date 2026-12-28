@@ -3,6 +3,9 @@ services:
   lakecursor:
     environment:
       LAKECURSOR_KAFKA_TOPICS: lakecursor-smoke-orders,table_orders
+      LAKECURSOR_AUTOMQ_TABLE_TOPICS: '{"table_orders":"http://iceberg-rest:8181/v1/namespaces/smoke/tables/table_orders"}'
+      LAKECURSOR_AUTOMQ_METRICS_ENDPOINTS: '{"broker-0":"http://automq:9090/metrics"}'
+    networks: [default, warehouse]
 
   automq-buckets:
     environment:

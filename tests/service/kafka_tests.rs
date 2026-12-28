@@ -101,3 +101,144 @@ async fn kafka_group_projection_survives_history_cleanup_and_reopen() {
     assert_eq!(view["consumers"][0]["offset_lag"], 40);
     reopened.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn lineage_keeps_offset_batches_and_group_coverage_distinct_from_table_positions() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    let end = 9_007_199_254_740_993i64;
+    for (id, group, committed, time) in [
+        ("topic", "", None, now),
+        ("group", "audit", Some(end - 5), now),
+        ("stale", "old", Some(end - 5), now - 300_000),
+    ] {
+        let mut event = sample(id, group, committed, time);
+        event["kafka_offsets"]["partitions"][0]["end"] = json!(end);
+        post(&store, &event, 200).await;
+    }
+    for (id, parent, start, stop, head) in [
+        ("base", "", end - 20, end - 10, true),
+        ("side", "base", end - 10, end - 2, false),
+        ("head", "base", end - 10, end, true),
+    ] {
+        post(&store, &json!({
+            "event_id": id, "type": "revision.observed", "dataset": "sales.orders", "format": "Iceberg", "revision": id,
+            "parent": parent, "root": parent.is_empty(), "observed_head": head,
+            "table_materialization": {"cluster": "test-broker", "topic": "orders", "topic_id": "abc", "commit_id": id,
+                "partitions": [{"partition": 0, "start": start, "end": stop}, {"partition": 1, "start": 0, "end": 30}]}
+        }), 200).await;
+    }
+    let view = lineage(&store).await;
+    assert_eq!(view["total"], 3);
+    assert_eq!(view["consumers"].as_array().unwrap().len(), 0);
+    let topic = &view["table_topics"][0];
+    let batch = |id: &str| {
+        topic["batches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["snapshot"] == id)
+            .unwrap()
+    };
+    assert_eq!(batch("head")["partitions"][0]["end"], end.to_string());
+    assert_eq!(batch("base")["groups"], json!(["audit"]));
+    assert_eq!(batch("head")["partial_groups"], json!(["audit"]));
+    assert_eq!(batch("side")["groups"], json!([]));
+    assert_eq!(batch("side")["partial_groups"], json!([]));
+    let group = |name: &str| {
+        topic["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(group("audit")["preferred_snapshot"], "head");
+    assert_eq!(
+        group("audit")["partitions"][0]["committed"],
+        (end - 5).to_string()
+    );
+    assert_eq!(group("old")["stale"], true);
+    assert!(group("old")["preferred_snapshot"].is_null());
+    assert_eq!(topic["boundaries"][0]["head"], end.to_string());
+    assert_eq!(topic["boundaries"][0]["materialized"], end.to_string());
+    assert_eq!(
+        topic["pending"]["partitions"][1],
+        json!({"partition":1,"start":"30","end":"60"})
+    );
+    let mut ahead = sample("ahead", "tail-reader", Some(end), now);
+    ahead["kafka_offsets"]["partitions"][0]["end"] = json!(end);
+    ahead["kafka_offsets"]["partitions"][1]["committed"] = json!(45);
+    post(&store, &ahead, 200).await;
+    let with_tail = lineage(&store).await;
+    assert_eq!(
+        with_tail["table_topics"][0]["pending"]["partial_groups"],
+        json!(["tail-reader"])
+    );
+    let short: Value =
+        serde_json::from_str(&get(&store, "/api/v1/lineage?dataset=sales.orders&limit=1").await)
+            .unwrap();
+    assert_eq!(
+        short["table_topics"][0]["batches"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_rewrite_does_not_reassign_offsets_or_advance_readers() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    post(&store, &sample("topic", "", None, now), 200).await;
+    for (id, parent, start, end) in [("s1", "", 0, 40), ("s2", "s1", 40, 80)] {
+        post(&store, &json!({
+            "event_id": id, "type": "revision.observed", "dataset": "sales.orders",
+            "format": "Iceberg", "revision": id, "operation":"append",
+            "parent": parent, "observed_head": true,
+            "table_materialization": {"cluster":"test-broker", "topic":"orders","topic_id":"abc","commit_id":id,
+            "partitions":[{"partition":0,"start":start,"end":end},{"partition":1,"start":0,"end":60}]}
+        }),200).await;
+    }
+    store
+        .report(Event {
+            consumer: "audit".into(),
+            ..event("processed", "consumer.processed", "s1")
+        })
+        .await
+        .unwrap();
+    store
+        .report(Event {
+            operation: "replace".into(),
+            ..commit("rewrite", "s3", "s2")
+        })
+        .await
+        .unwrap();
+    store
+        .report(event("expire", "revision.expired", "s1"))
+        .await
+        .unwrap();
+    let graph = lineage(&store).await;
+    let topic = &graph["table_topics"][0];
+    assert_eq!(topic["boundaries"][0]["materialized"], "80");
+    assert_eq!(topic["lag"], "20");
+    let batches = topic["batches"].as_array().unwrap();
+    assert_eq!(batches.len(), 2);
+    assert!(
+        batches
+            .iter()
+            .all(|b| b["on_main"] == true && b["snapshot"] != "s3")
+    );
+    assert!(
+        graph["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == "s1" && r["expired"] == true)
+    );
+    let reader = &graph["consumers"][0];
+    assert_eq!(reader["processed"], "s1");
+    assert_eq!(reader["position_expired"], true);
+    assert!(reader["revisions_behind"].is_null());
+}

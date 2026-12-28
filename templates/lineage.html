@@ -16,14 +16,15 @@
 <div class="empty"><h3>No revisions reported yet</h3><button data-connect>Connect a reporter</button></div>
 {% else %}
 <div class="workspace">
-<div id="canvas" tabindex="0" role="region" aria-label="Revision graph. Drag to pan, drag a revision to move it, or use arrow keys.">
+<div id="canvas" tabindex="0" role="region" aria-label="Revision graph. Drag to pan, drag a revision or Kafka batch to move it, or use arrow keys.">
 <div id="world">
+<div id="envelopes" aria-hidden="true"></div>
 <svg id="links" aria-hidden="true"></svg>
 <div id="nodes"></div>
 <div id="markers"></div>
 </div>
 <div class="graph-message" role="status">Loading revisions…</div>
-<div class="graph-key"><span><i></i>Branch</span><span><i></i>Tag</span><span><i></i>Consumer</span></div>
+<div class="graph-key"><span><i></i>Branch</span><span><i></i>Tag</span><span><i></i>Table reader</span><span id="kafka-graph-key" hidden><i></i>Kafka offset range</span><span id="kafka-group-key" hidden><i></i>Kafka group</span></div>
 <div class="zoom-strip">
 <button data-action="out" aria-label="Zoom out" title="Zoom out">−</button>
 <button data-action="normal" title="Actual size" aria-label="Actual size">100%</button>
