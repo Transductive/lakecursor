@@ -6,7 +6,7 @@ Use Java 17, Spark **4.1.1**, Scala 2.13 and `hudi-spark4.1-bundle_2.13` 1.2.1. 
 
 ## Connect a reader
 
-Run `mvn package` in `apache-spark/apache-hudi/v4.1`. Pass `target/lakecursor-spark-hudi-4.1_2.13-<version>.jar` to `spark-submit --jars` alongside the Hudi bundle. Load just one version of the reader.
+Run `mvn package` in `apache-spark/apache-hudi/v4.1.x`. Pass `target/lakecursor-spark-hudi-4.1_2.13-<version>.jar` to `spark-submit --jars` alongside the Hudi bundle. Load just one version of the reader.
 
 ```java
 import io.transductive.lakecursor.LakecursorHudiSpark;

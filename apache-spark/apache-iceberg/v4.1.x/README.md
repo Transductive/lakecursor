@@ -4,7 +4,7 @@ Use Java 17, Scala 2.13 and one incremental Iceberg source on the main branch. T
 
 ## Connect a reader
 
-Run `mvn package` in `apache-spark/apache-iceberg/v4.1`. Pass the resulting `target/lakecursor-spark-iceberg-4.1_2.13-<version>.jar` to `spark-submit --jars`. Your job supplies Spark and Iceberg. Load only the Lakecursor reader matching your Spark and Scala versions.
+Run `mvn package` in `apache-spark/apache-iceberg/v4.1.x`. Pass the resulting `target/lakecursor-spark-iceberg-4.1_2.13-<version>.jar` to `spark-submit --jars`. Your job supplies Spark and Iceberg. Load only the Lakecursor reader matching your Spark and Scala versions.
 
 ```java
 import io.transductive.lakecursor.LakecursorSpark;

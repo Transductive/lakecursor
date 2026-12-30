@@ -130,39 +130,91 @@ pub fn promote() -> Result<()> {
     Ok(())
 }
 
+fn numeric_version(version: &str) -> bool {
+    version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// The x belongs to the source directory only. An implementation that actually
+// needs a specific patch gets its own fully qualified artifact ID.
+fn artifact_line<'a>(directory: &'a str, version: &str) -> Result<&'a str> {
+    let line = directory
+        .strip_prefix('v')
+        .context("Expected a v-prefixed engine line")?;
+    ensure!(
+        numeric_version(version),
+        "Expected a pinned engine version, got {version}"
+    );
+    if let Some(shared) = line.strip_suffix(".x") {
+        let (major_minor, _) = version.rsplit_once('.').context("Missing engine patch")?;
+        ensure!(
+            shared == major_minor,
+            "{directory} does not cover {version}"
+        );
+        Ok(shared)
+    } else {
+        ensure!(line == version, "{directory} must pin {version}");
+        Ok(line)
+    }
+}
+
+#[test]
+fn shared_and_patch_specific_artifacts() -> Result<()> {
+    assert_eq!(artifact_line("v4.1.x", "4.1.1")?, "4.1");
+    assert_eq!(artifact_line("v4.1.x", "4.1.4")?, "4.1");
+    assert_eq!(artifact_line("v1.20.6", "1.20.6")?, "1.20.6");
+    assert!(artifact_line("v1.20.6", "1.20.7").is_err());
+    assert!(artifact_line("v4.1.x", "4.10.0").is_err());
+    assert!(artifact_line("v4.1.x", "4.1.x").is_err());
+    assert!(artifact_line("v4.1", "4.1.4").is_err());
+    Ok(())
+}
+
+fn reader_artifact(module: &str, project: roxmltree::Node<'_, '_>) -> Result<String> {
+    let mut parts = module.split('/');
+    let mut component = || {
+        parts
+            .next()
+            .and_then(|s| s.strip_prefix("apache-"))
+            .context("Expected apache-<name>")
+    };
+    let engine = component()?;
+    let format = component()?;
+    let directory = parts.next().context("Missing engine directory")?;
+    ensure!(parts.next().is_none(), "Unexpected reader path {module}");
+    let property = format!("{engine}.version");
+    let version = project
+        .descendants()
+        .find(|n| n.has_tag_name(property.as_str()))
+        .and_then(|n| n.text())
+        .context("Missing engine version")?;
+    let line = artifact_line(directory, version)?;
+    let mut expected = format!("lakecursor-{engine}-{format}-{line}");
+    if engine == "spark" {
+        let scala = project
+            .descendants()
+            .filter(|n| n.has_tag_name("artifactId"))
+            .filter_map(|n| n.text())
+            .find_map(|s| s.strip_prefix("spark-sql_"))
+            .context("Missing Spark SQL binary version")?;
+        expected.push('_');
+        expected.push_str(scala);
+    }
+    Ok(expected)
+}
+
 #[test]
 fn reader_artifacts_match_engine_lines() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for reader in java::READERS {
-        let mut parts = reader.dir.split('/');
-        let engine = parts.next().unwrap().strip_prefix("apache-").unwrap();
-        let format = parts.next().unwrap().strip_prefix("apache-").unwrap();
-        let line = parts.next().unwrap().strip_prefix('v').unwrap();
         let pom = fs::read_to_string(root.join(reader.dir).join("pom.xml"))?;
         let doc = roxmltree::Document::parse(&pom)?;
-        let property = format!("{engine}.version");
-        let version = doc
-            .descendants()
-            .find(|n| n.has_tag_name(property.as_str()))
-            .and_then(|n| n.text())
-            .context("Missing engine version")?;
-        ensure!(
-            version.starts_with(&format!("{line}.")),
-            "{} must match {version}",
-            reader.dir
+        assert_eq!(
+            reader.artifact,
+            reader_artifact(reader.dir, doc.root_element())?
         );
-        let mut expected = format!("lakecursor-{engine}-{format}-{line}");
-        if engine == "spark" {
-            let scala = doc
-                .descendants()
-                .filter(|n| n.has_tag_name("artifactId"))
-                .filter_map(|n| n.text())
-                .find_map(|s| s.strip_prefix("spark-sql_"))
-                .context("Missing Spark SQL binary version")?;
-            expected.push('_');
-            expected.push_str(scala);
-        }
-        assert_eq!(reader.artifact, expected);
     }
     Ok(())
 }
@@ -218,6 +270,8 @@ fn pom(module: &str, version: &str, artifact: Option<&str>) -> Result<()> {
     let doc = roxmltree::Document::parse(&text)?;
     let project = doc.root_element();
     if let Some(id) = artifact {
+        let expected = reader_artifact(module, project)?;
+        ensure!(id == expected, "{module} must use artifact ID {expected}");
         ensure!(
             project
                 .children()
@@ -250,12 +304,7 @@ pub fn version() -> Result<String> {
     let v = manifest["package"]["version"]
         .as_str()
         .context("Missing version")?;
-    ensure!(
-        v.split('.').count() == 3
-            && v.split('.')
-                .all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())),
-        "Expected a numeric release version"
-    );
+    ensure!(numeric_version(v), "Expected a numeric release version");
     let lock = fs::read_to_string("Cargo.lock")?.parse::<toml::Table>()?;
     ensure!(
         lock["package"]

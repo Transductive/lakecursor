@@ -24,7 +24,7 @@ services:
     profiles: [test]
     image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
     depends_on: [lakecursor]
-    working_dir: /suite/apache-spark/apache-iceberg/v3.5
+    working_dir: /suite/apache-spark/apache-iceberg/v3.5.x
     environment: &spark-environment
       SPARK_LOCAL_IP: 127.0.0.1
       LAKECURSOR_BASIC_USER:
@@ -39,8 +39,8 @@ services:
       - ./java/core:/suite/java/core:ro
       - ./apache-spark/common:/suite/apache-spark/common:ro
       - ./apache-spark/apache-iceberg/common:/suite/apache-spark/apache-iceberg/common:ro
-      - ./apache-spark/apache-iceberg/v3.5/pom.xml:/suite/apache-spark/apache-iceberg/v3.5/pom.xml:ro
-      - ./apache-spark/apache-iceberg/v3.5/src:/suite/apache-spark/apache-iceberg/v3.5/src:ro
+      - ./apache-spark/apache-iceberg/v3.5.x/pom.xml:/suite/apache-spark/apache-iceberg/v3.5.x/pom.xml:ro
+      - ./apache-spark/apache-iceberg/v3.5.x/src:/suite/apache-spark/apache-iceberg/v3.5.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - spark-maven:/root/.m2
@@ -54,15 +54,15 @@ services:
 
   spark-4.1-smoke:
     <<: *spark-smoke
-    working_dir: /suite/apache-spark/apache-iceberg/v4.1
+    working_dir: /suite/apache-spark/apache-iceberg/v4.1.x
     volumes:
-      - spark41-module:/suite/apache-spark/apache-iceberg/v4.1
+      - spark41-module:/suite/apache-spark/apache-iceberg/v4.1.x
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
       - ./apache-spark/common:/suite/apache-spark/common:ro
       - ./apache-spark/apache-iceberg/common:/suite/apache-spark/apache-iceberg/common:ro
-      - ./apache-spark/apache-iceberg/v4.1/pom.xml:/suite/apache-spark/apache-iceberg/v4.1/pom.xml:ro
-      - ./apache-spark/apache-iceberg/v4.1/src:/suite/apache-spark/apache-iceberg/v4.1/src:ro
+      - ./apache-spark/apache-iceberg/v4.1.x/pom.xml:/suite/apache-spark/apache-iceberg/v4.1.x/pom.xml:ro
+      - ./apache-spark/apache-iceberg/v4.1.x/src:/suite/apache-spark/apache-iceberg/v4.1.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - spark41-maven:/root/.m2
@@ -104,7 +104,7 @@ services:
     profiles: [test]
     image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
     depends_on: [lakecursor]
-    working_dir: /suite/apache-flink/apache-iceberg/v1.20
+    working_dir: /suite/apache-flink/apache-iceberg/v1.20.x
     environment:
       LAKECURSOR_BASIC_USER:
       LAKECURSOR_BASIC_PASSWORD:
@@ -118,8 +118,8 @@ services:
       - ./java/core:/suite/java/core:ro
       - ./apache-flink/common:/suite/apache-flink/common:ro
       - ./apache-flink/apache-iceberg/common:/suite/apache-flink/apache-iceberg/common:ro
-      - ./apache-flink/apache-iceberg/v1.20/pom.xml:/suite/apache-flink/apache-iceberg/v1.20/pom.xml:ro
-      - ./apache-flink/apache-iceberg/v1.20/src:/suite/apache-flink/apache-iceberg/v1.20/src:ro
+      - ./apache-flink/apache-iceberg/v1.20.x/pom.xml:/suite/apache-flink/apache-iceberg/v1.20.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v1.20.x/src:/suite/apache-flink/apache-iceberg/v1.20.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - flink-maven:/root/.m2
@@ -135,14 +135,14 @@ services:
 
   hudi-spark-smoke:
     <<: *spark-smoke
-    working_dir: /suite/apache-spark/apache-hudi/v3.5
+    working_dir: /suite/apache-spark/apache-hudi/v3.5.x
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
       - ./apache-spark/common:/suite/apache-spark/common:ro
       - ./apache-spark/apache-hudi/common:/suite/apache-spark/apache-hudi/common:ro
-      - ./apache-spark/apache-hudi/v3.5/pom.xml:/suite/apache-spark/apache-hudi/v3.5/pom.xml:ro
-      - ./apache-spark/apache-hudi/v3.5/src:/suite/apache-spark/apache-hudi/v3.5/src:ro
+      - ./apache-spark/apache-hudi/v3.5.x/pom.xml:/suite/apache-spark/apache-hudi/v3.5.x/pom.xml:ro
+      - ./apache-spark/apache-hudi/v3.5.x/src:/suite/apache-spark/apache-hudi/v3.5.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - ./java/hudi:/suite/java/hudi:ro
@@ -150,14 +150,14 @@ services:
 
   hudi-spark-4.1-smoke:
     <<: *spark-smoke
-    working_dir: /suite/apache-spark/apache-hudi/v4.1
+    working_dir: /suite/apache-spark/apache-hudi/v4.1.x
     volumes:
       - ./java/pom.xml:/suite/java/pom.xml:ro
       - ./java/core:/suite/java/core:ro
       - ./apache-spark/common:/suite/apache-spark/common:ro
       - ./apache-spark/apache-hudi/common:/suite/apache-spark/apache-hudi/common:ro
-      - ./apache-spark/apache-hudi/v4.1/pom.xml:/suite/apache-spark/apache-hudi/v4.1/pom.xml:ro
-      - ./apache-spark/apache-hudi/v4.1/src:/suite/apache-spark/apache-hudi/v4.1/src:ro
+      - ./apache-spark/apache-hudi/v4.1.x/pom.xml:/suite/apache-spark/apache-hudi/v4.1.x/pom.xml:ro
+      - ./apache-spark/apache-hudi/v4.1.x/src:/suite/apache-spark/apache-hudi/v4.1.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - ./java/hudi:/suite/java/hudi:ro
@@ -167,7 +167,7 @@ services:
     profiles: [test]
     image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
     depends_on: [lakecursor]
-    working_dir: /suite/apache-flink/apache-hudi/v1.20
+    working_dir: /suite/apache-flink/apache-hudi/v1.20.x
     environment:
       LAKECURSOR_BASIC_USER:
       LAKECURSOR_BASIC_PASSWORD:
@@ -181,8 +181,8 @@ services:
       - ./java/core:/suite/java/core:ro
       - ./apache-flink/common:/suite/apache-flink/common:ro
       - ./apache-flink/apache-hudi/common:/suite/apache-flink/apache-hudi/common:ro
-      - ./apache-flink/apache-hudi/v1.20/pom.xml:/suite/apache-flink/apache-hudi/v1.20/pom.xml:ro
-      - ./apache-flink/apache-hudi/v1.20/src:/suite/apache-flink/apache-hudi/v1.20/src:ro
+      - ./apache-flink/apache-hudi/v1.20.x/pom.xml:/suite/apache-flink/apache-hudi/v1.20.x/pom.xml:ro
+      - ./apache-flink/apache-hudi/v1.20.x/src:/suite/apache-flink/apache-hudi/v1.20.x/src:ro
       - ./LICENSE:/suite/LICENSE:ro
       - ./NOTICE:/suite/NOTICE:ro
       - ./java/hudi:/suite/java/hudi:ro
@@ -207,27 +207,27 @@ services:
       - ./apache-spark/common:/suite/apache-spark/common:ro
       - ./apache-flink/common:/suite/apache-flink/common:ro
       - ./apache-flink/apache-iceberg/common:/suite/apache-flink/apache-iceberg/common:ro
-      - ./apache-flink/apache-iceberg/v1.20/pom.xml:/suite/apache-flink/apache-iceberg/v1.20/pom.xml:ro
-      - ./apache-flink/apache-iceberg/v1.20/src:/suite/apache-flink/apache-iceberg/v1.20/src:ro
-      - ./apache-flink/apache-iceberg/v1.20/README.md:/suite/apache-flink/apache-iceberg/v1.20/README.md:ro
+      - ./apache-flink/apache-iceberg/v1.20.x/pom.xml:/suite/apache-flink/apache-iceberg/v1.20.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v1.20.x/src:/suite/apache-flink/apache-iceberg/v1.20.x/src:ro
+      - ./apache-flink/apache-iceberg/v1.20.x/README.md:/suite/apache-flink/apache-iceberg/v1.20.x/README.md:ro
       - ./apache-spark/apache-iceberg/common:/suite/apache-spark/apache-iceberg/common:ro
-      - ./apache-spark/apache-iceberg/v3.5/pom.xml:/suite/apache-spark/apache-iceberg/v3.5/pom.xml:ro
-      - ./apache-spark/apache-iceberg/v3.5/src:/suite/apache-spark/apache-iceberg/v3.5/src:ro
-      - ./apache-spark/apache-iceberg/v3.5/README.md:/suite/apache-spark/apache-iceberg/v3.5/README.md:ro
-      - ./apache-spark/apache-iceberg/v4.1/pom.xml:/suite/apache-spark/apache-iceberg/v4.1/pom.xml:ro
-      - ./apache-spark/apache-iceberg/v4.1/src:/suite/apache-spark/apache-iceberg/v4.1/src:ro
-      - ./apache-spark/apache-iceberg/v4.1/README.md:/suite/apache-spark/apache-iceberg/v4.1/README.md:ro
+      - ./apache-spark/apache-iceberg/v3.5.x/pom.xml:/suite/apache-spark/apache-iceberg/v3.5.x/pom.xml:ro
+      - ./apache-spark/apache-iceberg/v3.5.x/src:/suite/apache-spark/apache-iceberg/v3.5.x/src:ro
+      - ./apache-spark/apache-iceberg/v3.5.x/README.md:/suite/apache-spark/apache-iceberg/v3.5.x/README.md:ro
+      - ./apache-spark/apache-iceberg/v4.1.x/pom.xml:/suite/apache-spark/apache-iceberg/v4.1.x/pom.xml:ro
+      - ./apache-spark/apache-iceberg/v4.1.x/src:/suite/apache-spark/apache-iceberg/v4.1.x/src:ro
+      - ./apache-spark/apache-iceberg/v4.1.x/README.md:/suite/apache-spark/apache-iceberg/v4.1.x/README.md:ro
       - ./apache-flink/apache-hudi/common:/suite/apache-flink/apache-hudi/common:ro
-      - ./apache-flink/apache-hudi/v1.20/pom.xml:/suite/apache-flink/apache-hudi/v1.20/pom.xml:ro
-      - ./apache-flink/apache-hudi/v1.20/src:/suite/apache-flink/apache-hudi/v1.20/src:ro
-      - ./apache-flink/apache-hudi/v1.20/README.md:/suite/apache-flink/apache-hudi/v1.20/README.md:ro
+      - ./apache-flink/apache-hudi/v1.20.x/pom.xml:/suite/apache-flink/apache-hudi/v1.20.x/pom.xml:ro
+      - ./apache-flink/apache-hudi/v1.20.x/src:/suite/apache-flink/apache-hudi/v1.20.x/src:ro
+      - ./apache-flink/apache-hudi/v1.20.x/README.md:/suite/apache-flink/apache-hudi/v1.20.x/README.md:ro
       - ./apache-spark/apache-hudi/common:/suite/apache-spark/apache-hudi/common:ro
-      - ./apache-spark/apache-hudi/v3.5/pom.xml:/suite/apache-spark/apache-hudi/v3.5/pom.xml:ro
-      - ./apache-spark/apache-hudi/v3.5/src:/suite/apache-spark/apache-hudi/v3.5/src:ro
-      - ./apache-spark/apache-hudi/v3.5/README.md:/suite/apache-spark/apache-hudi/v3.5/README.md:ro
-      - ./apache-spark/apache-hudi/v4.1/pom.xml:/suite/apache-spark/apache-hudi/v4.1/pom.xml:ro
-      - ./apache-spark/apache-hudi/v4.1/src:/suite/apache-spark/apache-hudi/v4.1/src:ro
-      - ./apache-spark/apache-hudi/v4.1/README.md:/suite/apache-spark/apache-hudi/v4.1/README.md:ro
+      - ./apache-spark/apache-hudi/v3.5.x/pom.xml:/suite/apache-spark/apache-hudi/v3.5.x/pom.xml:ro
+      - ./apache-spark/apache-hudi/v3.5.x/src:/suite/apache-spark/apache-hudi/v3.5.x/src:ro
+      - ./apache-spark/apache-hudi/v3.5.x/README.md:/suite/apache-spark/apache-hudi/v3.5.x/README.md:ro
+      - ./apache-spark/apache-hudi/v4.1.x/pom.xml:/suite/apache-spark/apache-hudi/v4.1.x/pom.xml:ro
+      - ./apache-spark/apache-hudi/v4.1.x/src:/suite/apache-spark/apache-hudi/v4.1.x/src:ro
+      - ./apache-spark/apache-hudi/v4.1.x/README.md:/suite/apache-spark/apache-hudi/v4.1.x/README.md:ro
       - flink-maven:/cache/flink
       - spark-maven:/cache/spark
       - spark41-maven:/cache/spark-4.1

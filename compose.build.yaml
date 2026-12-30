@@ -15,7 +15,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.pipeline
-      args: {ENGINE: flink, LINE: v1.20}
+      args: {ENGINE: flink, LINE: v1.20.x}
       labels: *image_labels
 
   spark:
@@ -24,5 +24,5 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.pipeline
-      args: {ENGINE: spark, LINE: v3.5}
+      args: {ENGINE: spark, LINE: v3.5.x}
       labels: *image_labels

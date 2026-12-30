@@ -4,7 +4,7 @@ Wrap the streaming Iceberg source on the way into Flink. All workers use Iceberg
 
 ## Attach to a pipeline
 
-Use Java 17, Flink 1.20.6 and the Iceberg 1.10.2 runtime for Flink 1.20. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v1.20/`, run `mvn package` and include `target/lakecursor-flink-iceberg-1.20-0.0.2.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-1.20:0.0.2` locally.
+Use Java 17, Flink 1.20.6 and the Iceberg 1.10.2 runtime for Flink 1.20. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v1.20.x/`, run `mvn package` and include `target/lakecursor-flink-iceberg-1.20-0.0.2.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-1.20:0.0.2` locally.
 
 For an existing `env.fromSource(...)` call, replace its first argument with `LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-rollup")`. Keep the existing source UID stable for restores, including when adding or removing Lakecursor. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
 
@@ -69,7 +69,7 @@ mise run smoke:rescale 300
 
 The duration accepts whole seconds from 30 to 1,200 per job. For a single 20-minute run with checkpoints, set `LAKECURSOR_FLINK_MODE=on` and `LAKECURSOR_FLINK_SECONDS=1200`. The clock starts at RUNNING, after the optional rescale. Build time, cluster startup, savepoint preparation and cancellation are additional. The initial Maven download is cached in a Compose volume. JUnit removes the temporary table. Lakecursor retains the reports under normal retention.
 
-With Maven and JDK 17, run from `apache-flink/apache-iceberg/v1.20/`. Ordinary unit tests use a local HTTP receiver and require no server. The streaming smoke tests require a running Lakecursor instance. The standalone restore test uses a local HTTP receiver.
+With Maven and JDK 17, run from `apache-flink/apache-iceberg/v1.20.x/`. Ordinary unit tests use a local HTTP receiver and require no server. The streaming smoke tests require a running Lakecursor instance. The standalone restore test uses a local HTTP receiver.
 
 ```sh
 mvn test
