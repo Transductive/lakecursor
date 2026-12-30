@@ -100,6 +100,14 @@ run = "docker compose -f compose.tools.yaml run --rm flink-smoke"
 description = "Iceberg on Flink 2.1 with checkpoints off and on"
 run = "docker compose -f compose.tools.yaml run --rm flink-2.1-smoke"
 
+[tasks."smoke:flink-2.2"]
+description = "Iceberg on Flink 2.2 with checkpoints off and on"
+run = "docker compose -f compose.tools.yaml run --rm flink-2.2-smoke"
+
+[tasks."smoke:flink-2.3"]
+description = "Iceberg on Flink 2.3 with checkpoints off and on"
+run = "docker compose -f compose.tools.yaml run --rm flink-2.3-smoke"
+
 [tasks."smoke:spark"]
 description = "Iceberg on Spark including listener removal"
 run = "docker compose -f compose.tools.yaml run --rm spark-smoke"

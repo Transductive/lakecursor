@@ -11,6 +11,7 @@
   <version>0.0.2</version>
   <properties>
     <flink.version>2.0.2</flink.version>
+    <iceberg.version>1.11.0</iceberg.version>
     <jvm.args>--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED</jvm.args>
   </properties>
   <dependencies>

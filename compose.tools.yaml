@@ -147,6 +147,34 @@ services:
       - ./NOTICE:/suite/NOTICE:ro
       - flink21-maven:/root/.m2
 
+  flink-2.2-smoke:
+    <<: *flink-smoke
+    working_dir: /suite/apache-flink/apache-iceberg/v2.2.x
+    volumes:
+      - ./java/pom.xml:/suite/java/pom.xml:ro
+      - ./java/core:/suite/java/core:ro
+      - ./apache-flink/common:/suite/apache-flink/common:ro
+      - ./apache-flink/apache-iceberg/common:/suite/apache-flink/apache-iceberg/common:ro
+      - ./apache-flink/apache-iceberg/v2.2.x/pom.xml:/suite/apache-flink/apache-iceberg/v2.2.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v2.2.x/src:/suite/apache-flink/apache-iceberg/v2.2.x/src:ro
+      - ./LICENSE:/suite/LICENSE:ro
+      - ./NOTICE:/suite/NOTICE:ro
+      - flink22-maven:/root/.m2
+
+  flink-2.3-smoke:
+    <<: *flink-smoke
+    working_dir: /suite/apache-flink/apache-iceberg/v2.3.x
+    volumes:
+      - ./java/pom.xml:/suite/java/pom.xml:ro
+      - ./java/core:/suite/java/core:ro
+      - ./apache-flink/common:/suite/apache-flink/common:ro
+      - ./apache-flink/apache-iceberg/common:/suite/apache-flink/apache-iceberg/common:ro
+      - ./apache-flink/apache-iceberg/v2.3.x/pom.xml:/suite/apache-flink/apache-iceberg/v2.3.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v2.3.x/src:/suite/apache-flink/apache-iceberg/v2.3.x/src:ro
+      - ./LICENSE:/suite/LICENSE:ro
+      - ./NOTICE:/suite/NOTICE:ro
+      - flink23-maven:/root/.m2
+
   hudi-spark-smoke:
     <<: *spark-smoke
     working_dir: /suite/apache-spark/apache-hudi/v3.5.x
@@ -242,6 +270,12 @@ services:
       - ./apache-flink/apache-iceberg/v2.1.x/pom.xml:/suite/apache-flink/apache-iceberg/v2.1.x/pom.xml:ro
       - ./apache-flink/apache-iceberg/v2.1.x/src:/suite/apache-flink/apache-iceberg/v2.1.x/src:ro
       - ./apache-flink/apache-iceberg/v2.1.x/README.md:/suite/apache-flink/apache-iceberg/v2.1.x/README.md:ro
+      - ./apache-flink/apache-iceberg/v2.2.x/pom.xml:/suite/apache-flink/apache-iceberg/v2.2.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v2.2.x/src:/suite/apache-flink/apache-iceberg/v2.2.x/src:ro
+      - ./apache-flink/apache-iceberg/v2.2.x/README.md:/suite/apache-flink/apache-iceberg/v2.2.x/README.md:ro
+      - ./apache-flink/apache-iceberg/v2.3.x/pom.xml:/suite/apache-flink/apache-iceberg/v2.3.x/pom.xml:ro
+      - ./apache-flink/apache-iceberg/v2.3.x/src:/suite/apache-flink/apache-iceberg/v2.3.x/src:ro
+      - ./apache-flink/apache-iceberg/v2.3.x/README.md:/suite/apache-flink/apache-iceberg/v2.3.x/README.md:ro
       - ./apache-spark/apache-iceberg/common:/suite/apache-spark/apache-iceberg/common:ro
       - ./apache-spark/apache-iceberg/v3.5.x/pom.xml:/suite/apache-spark/apache-iceberg/v3.5.x/pom.xml:ro
       - ./apache-spark/apache-iceberg/v3.5.x/src:/suite/apache-spark/apache-iceberg/v3.5.x/src:ro
@@ -265,6 +299,8 @@ services:
       - ./apache-spark/apache-hudi/v4.1.x/README.md:/suite/apache-spark/apache-hudi/v4.1.x/README.md:ro
       - flink-maven:/cache/flink
       - flink21-maven:/cache/flink-2.1
+      - flink22-maven:/cache/flink-2.2
+      - flink23-maven:/cache/flink-2.3
       - spark-maven:/cache/spark
       - spark41-maven:/cache/spark-4.1
       - hudi-flink-maven:/cache/hudi-flink
@@ -276,6 +312,8 @@ services:
 
 volumes:
   flink21-maven:
+  flink22-maven:
+  flink23-maven:
   hudi-flink21-maven:
   spark41-module:
   spark41-maven:

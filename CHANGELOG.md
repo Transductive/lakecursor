@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Replace Flink 1.20 with Flink 2.0.2 and 2.1.3 readers for Iceberg and Hudi. The default mixed and Table Topic pipelines use Flink 2.0.2.
+- Replace Flink 1.20 with Iceberg 1.11.0 readers for Flink 2.0.2 and 2.1.3 and Iceberg 1.12.0 readers for Flink 2.2.2 and 2.3.1. Hudi supports Flink 2.0.2 and 2.1.3. The default mixed and Table Topic pipelines use Flink 2.0.2.
 - Organize Flink and Spark wrappers by engine, table format and shared release line. Pin the exact tested dependencies in each POM.
 - Add Scala 2.13 reader JARs for Iceberg 1.12.0 on Spark 4.1.4 and Hudi 1.2.1 on Spark 4.1.1. Keep the existing Spark 3.5 JARs and listener APIs.
 - Show the running Spark version in reader details and the revision graph when the listener reports it.

@@ -22,7 +22,7 @@ pub(crate) struct Reader {
     pub artifact: &'static str,
 }
 
-pub(crate) const READERS: [Reader; 8] = [
+pub(crate) const READERS: [Reader; 10] = [
     Reader {
         slug: "flink",
         dir: "apache-flink/apache-iceberg/v2.0.x",
@@ -32,6 +32,16 @@ pub(crate) const READERS: [Reader; 8] = [
         slug: "flink-2.1",
         dir: "apache-flink/apache-iceberg/v2.1.x",
         artifact: "lakecursor-flink-iceberg-2.1",
+    },
+    Reader {
+        slug: "flink-2.2",
+        dir: "apache-flink/apache-iceberg/v2.2.x",
+        artifact: "lakecursor-flink-iceberg-2.2",
+    },
+    Reader {
+        slug: "flink-2.3",
+        dir: "apache-flink/apache-iceberg/v2.3.x",
+        artifact: "lakecursor-flink-iceberg-2.3",
     },
     Reader {
         slug: "spark",

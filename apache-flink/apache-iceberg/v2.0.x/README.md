@@ -4,7 +4,7 @@ Wrap the streaming Iceberg source on the way into Flink. All workers use Iceberg
 
 ## Attach to a pipeline
 
-Use Java 17, Flink 2.0.2 and the Iceberg 1.10.2 runtime for Flink 2.0. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v2.0.x/`, run `mvn package` and include `target/lakecursor-flink-iceberg-2.0-0.0.2.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-2.0:0.0.2` locally.
+Use Java 17, Flink 2.0.2 and the Iceberg 1.11.0 runtime for Flink 2.0. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v2.0.x/`, run `mvn package` and include `target/lakecursor-flink-iceberg-2.0-0.0.2.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-2.0:0.0.2` locally.
 
 For an existing `env.fromSource(...)` call, replace its first argument with `LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-rollup")`. Keep the existing source UID stable for restores, including when adding or removing Lakecursor. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
 
@@ -105,7 +105,7 @@ Each coordinator includes its start time in reports to Lakecursor. The first rep
 
 [IcebergPlans](../common/src/main/java/io/transductive/lakecursor/IcebergPlans.java) uses read-only reflection against the pinned connector's internal streaming planner to obtain scan boundaries and cached table metadata. No extra scan is issued. The adapter caches field lookups for the lifetime of the coordinator. If it cannot establish the source identity or split boundaries, Lakecursor suspends reporting and the connector keeps reading. If only head lookup fails, confirmed plans can still report progress. The reader never substitutes a plan end for the observed head. Bounded sources are outside this integration.
 
-[IcebergSplitIds](../common/src/main/java/io/transductive/lakecursor/IcebergSplitIds.java) matches worker acknowledgements by file path, start and length in the original order. Iceberg can change the task class in a split ID during serialization. Both release lines test the match against the native serializer for single-file and multi-file splits.
+[IcebergSplitIds](../common/src/main/java/io/transductive/lakecursor/IcebergSplitIds.java) matches worker acknowledgements by file path, start and length in the original order. Iceberg can change the task class in a split ID during serialization. All four release lines test the match against the native serializer for single-file and multi-file splits.
 
 [LakecursorFlink](../common/src/main/java/io/transductive/lakecursor/LakecursorFlink.java) is a separate optional flat-map operator for applications that already supply custom completion boundaries. It observes checkpoint callbacks without persisting state. Prefer the source wrapper to keep the pipeline topology unchanged. Use only one reporting path per logical source.
 

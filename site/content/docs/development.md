@@ -59,6 +59,8 @@ The PostgreSQL tests use three separate empty disposable databases. Set `LAKECUR
 mise run up
 mise run smoke:flink
 mise run smoke:flink-2.1
+mise run smoke:flink-2.2
+mise run smoke:flink-2.3
 mise run smoke:spark
 mise run smoke:spark-4.1
 mise run smoke:mixed
@@ -79,12 +81,16 @@ mise run sdk
 
 Flink and Spark readers live under `apache-<engine>/apache-<format>/v<major>.<minor>.x/`. The `x` means the patches share an implementation. The POM pins the exact engine and connector versions used in tests. The table lists the combinations we verify.
 
-For example, both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2.1 needs the Jackson version shipped with Spark 4.1.1. Keep dependency constraints in the POM and document them in the reader guide. Only create an exact patch directory when that patch needs different Lakecursor code.
+Flink builds follow the [Apache Iceberg support matrix](https://iceberg.apache.org/multi-engine-support/#apache-flink). Use Iceberg 1.11.0 with Flink 2.0 and 2.1, and Iceberg 1.12.0 with Flink 2.2 and 2.3.
+
+Both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2.1 needs the Jackson version shipped with Spark 4.1.1. Keep dependency constraints in the POM and document them in the reader guide. Only create an exact patch directory when that patch needs different Lakecursor code.
 
 | Source project | Tested dependencies | Artifact ID |
 | --- | --- | --- |
-| [Iceberg on Flink 2.0](../../../apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.10.2 | `lakecursor-flink-iceberg-2.0` |
-| [Iceberg on Flink 2.1](../../../apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.1` |
+| [Iceberg on Flink 2.0](../../../apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.11.0 | `lakecursor-flink-iceberg-2.0` |
+| [Iceberg on Flink 2.1](../../../apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.11.0 | `lakecursor-flink-iceberg-2.1` |
+| [Iceberg on Flink 2.2](../../../apache-flink/apache-iceberg/v2.2.x/README.md) | Flink 2.2.2, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.2` |
+| [Iceberg on Flink 2.3](../../../apache-flink/apache-iceberg/v2.3.x/README.md) | Flink 2.3.1, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.3` |
 | [Hudi on Flink 2.0](../../../apache-flink/apache-hudi/v2.0.x/README.md) | Flink 2.0.2, Hudi 1.2.1 | `lakecursor-flink-hudi-2.0` |
 | [Hudi on Flink 2.1](../../../apache-flink/apache-hudi/v2.1.x/README.md) | Flink 2.1.3, Hudi 1.2.1 | `lakecursor-flink-hudi-2.1` |
 | [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
@@ -93,7 +99,7 @@ For example, both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, w
 | [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1 | `lakecursor-spark-hudi-4.1_2.13` |
 
 - `java/core` supplies transport and identity. `java/hudi` reads completion timelines for both engines. `java/grpc` builds the optional transport plugin.
-- `apache-flink/common` observes native assignments, worker acknowledgements and checkpoint barriers. Each format shares its adapter and tests across `v2.0.x` and `v2.1.x`. Iceberg matches worker acknowledgements by ordered file ranges because task class names can change during serialization. Hudi uses its native split IDs. An unsupported plan stops observation for that execution. Missing optional detail does not invalidate confirmed processing.
+- `apache-flink/common` observes native assignments, worker acknowledgements and checkpoint barriers. Iceberg shares its adapter and tests across Flink 2.0 through 2.3. Hudi covers Flink 2.0 and 2.1. Iceberg matches worker acknowledgements by ordered file ranges because task class names can change during serialization. Hudi uses its native split IDs. An unsupported plan stops observation for that execution. Missing optional detail does not invalidate confirmed processing.
 - `apache-spark/common` filters query runs and queues advancing batches on the driver. The shared format adapter recognizes the connector source and interprets its offsets. A new execution gets a new adapter.
 - Each format's `common` directory holds reporting code shared by that format's engine versions. Maven compiles these sources directly into each reader.
 

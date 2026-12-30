@@ -4,7 +4,7 @@ Wrap an existing Flink source or Spark streaming reader. All readers send the sa
 
 ## Iceberg on Apache Flink
 
-- [Flink 2.0 Javadoc](api/flink/index.html) and [Flink 2.1 Javadoc](api/flink-2.1/index.html)
+- [Flink 2.0 Javadoc](api/flink/index.html), [Flink 2.1 Javadoc](api/flink-2.1/index.html), [Flink 2.2 Javadoc](api/flink-2.2/index.html) and [Flink 2.3 Javadoc](api/flink-2.3/index.html)
 - [LakecursorIceberg](api/flink/io/transductive/lakecursor/LakecursorIceberg.html) wraps an existing source and observes the coordinator.
 - [LakecursorClient.Config](api/flink/io/transductive/lakecursor/LakecursorClient.Config.html) identifies a dataset, branch and reader.
 - [LakecursorFlink](api/flink/io/transductive/lakecursor/LakecursorFlink.html) handles ordered streams with explicit application boundaries.

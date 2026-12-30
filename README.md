@@ -120,6 +120,8 @@ The `x` in source directories such as `v4.1.x` means the wrapper code is shared 
 | --- | --- | --- |
 | Flink 2.0 | Iceberg | `lakecursor-flink-iceberg-2.0` |
 | Flink 2.1 | Iceberg | `lakecursor-flink-iceberg-2.1` |
+| Flink 2.2 | Iceberg | `lakecursor-flink-iceberg-2.2` |
+| Flink 2.3 | Iceberg | `lakecursor-flink-iceberg-2.3` |
 | Flink 2.0 | Hudi | `lakecursor-flink-hudi-2.0` |
 | Flink 2.1 | Hudi | `lakecursor-flink-hudi-2.1` |
 | Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
@@ -127,7 +129,7 @@ The `x` in source directories such as `v4.1.x` means the wrapper code is shared 
 | Spark 4.1, Scala 2.13 | Iceberg | `lakecursor-spark-iceberg-4.1_2.13` |
 | Spark 4.1, Scala 2.13 | Hudi | `lakecursor-spark-hudi-4.1_2.13` |
 
-Build the Flink 2.0, Flink 2.1 and Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
+Build the Flink 2.x and Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
@@ -184,8 +186,10 @@ in instants even when byte counts are unknown.
 | Component | Current support |
 | --- | --- |
 | [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
-| [Iceberg on Flink 2.0](apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.10.2, streaming sources |
-| [Iceberg on Flink 2.1](apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.12.0, streaming sources |
+| [Iceberg on Flink 2.0](apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.11.0, streaming sources |
+| [Iceberg on Flink 2.1](apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.11.0, streaming sources |
+| [Iceberg on Flink 2.2](apache-flink/apache-iceberg/v2.2.x/README.md) | Flink 2.2.2, Iceberg 1.12.0, streaming sources |
+| [Iceberg on Flink 2.3](apache-flink/apache-iceberg/v2.3.x/README.md) | Flink 2.3.1, Iceberg 1.12.0, streaming sources |
 | [Iceberg on Spark](apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
 | [Hudi on Spark](apache-spark/apache-hudi/v3.5.x/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
 | [Iceberg on Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0, single-source micro-batches on main |
@@ -216,6 +220,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 | `mise run smoke:flink` / `mise run smoke:spark` | Run the Iceberg reader suites against the local server |
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
 | `mise run smoke:flink-2.1` / `mise run smoke:hudi-flink-2.1` | Exercise both Flink 2.1 readers |
+| `mise run smoke:flink-2.2` / `mise run smoke:flink-2.3` | Exercise Iceberg on Flink 2.2 or 2.3 |
 | `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise both Spark 4.1 readers |
 | `mise run smoke:upsert` | [Verify open-lake-upsert](docs/testing.md) across a restart |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
