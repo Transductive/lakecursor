@@ -4,7 +4,7 @@ Wrap an existing Flink source or Spark streaming reader. All readers send the sa
 
 ## Iceberg on Apache Flink
 
-- [Flink Javadoc](api/flink/index.html)
+- [Flink 2.0 Javadoc](api/flink/index.html) and [Flink 2.1 Javadoc](api/flink-2.1/index.html)
 - [LakecursorIceberg](api/flink/io/transductive/lakecursor/LakecursorIceberg.html) wraps an existing source and observes the coordinator.
 - [LakecursorClient.Config](api/flink/io/transductive/lakecursor/LakecursorClient.Config.html) identifies a dataset, branch and reader.
 - [LakecursorFlink](api/flink/io/transductive/lakecursor/LakecursorFlink.html) handles ordered streams with explicit application boundaries.
@@ -17,7 +17,7 @@ Wrap an existing Flink source or Spark streaming reader. All readers send the sa
 
 ## Hudi on Apache Flink
 
-- [Flink Javadoc](api/hudi-flink/index.html)
+- [Flink 2.0 Javadoc](api/hudi-flink/index.html) and [Flink 2.1 Javadoc](api/hudi-flink-2.1/index.html)
 - [LakecursorHudiFlink](api/hudi-flink/io/transductive/lakecursor/LakecursorHudiFlink.html) wraps an existing Hudi Source V2 and observes split acknowledgements.
 - [LakecursorHudiFlink.Config](api/hudi-flink/io/transductive/lakecursor/LakecursorHudiFlink.Config.html) sets a shared dataset alias, reader name and reporting endpoint.
 

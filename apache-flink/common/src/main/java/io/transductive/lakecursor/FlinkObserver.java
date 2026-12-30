@@ -18,7 +18,7 @@ final class FlinkObserver<S extends SourceSplit, C> implements SplitEnumerator<S
     private final SplitEnumeratorContext<S> context;
     private final CheckpointBarriers barriers = new CheckpointBarriers();
     private SplitEnumerator<S, C> delegate;
-    private SourceAdapter<C> adapter;
+    private SourceAdapter<S, C> adapter;
     private final SplitTracker tracker = new SplitTracker(p -> adapter.processed(p));
     private boolean enabled;
     private boolean progressEnabled = true;
@@ -31,7 +31,7 @@ final class FlinkObserver<S extends SourceSplit, C> implements SplitEnumerator<S
     // The connector needs this context to construct its enumerator. Only then can
     // we inspect the native planner. On setup failure return the original enumerator.
     SplitEnumerator<S, C> attach(SplitEnumerator<S, C> delegate, C restored,
-                                  Callable<SourceAdapter<C>> factory) {
+                                  Callable<SourceAdapter<S, C>> factory) {
         this.delegate = delegate;
         enabled = true;
         observe(() -> {
@@ -101,11 +101,11 @@ final class FlinkObserver<S extends SourceSplit, C> implements SplitEnumerator<S
     @Override public void assignSplits(SplitsAssignment<S> assignment) {
         context.assignSplits(assignment);
         observe(() -> assignment.assignment().forEach((worker, splits) ->
-                splits.forEach(split -> tracker.assign(worker, split.splitId()))));
+                splits.forEach(split -> tracker.assign(worker, adapter.workerId(split)))));
     }
 
     @Override public void addSplitsBack(List<S> splits, int worker) {
-        observe(() -> splits.forEach(split -> tracker.returned(worker, split.splitId())));
+        observe(() -> splits.forEach(split -> tracker.returned(worker, adapter.workerId(split))));
         delegate.addSplitsBack(splits, worker);
     }
 

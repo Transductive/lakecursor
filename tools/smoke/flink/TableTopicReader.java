@@ -4,7 +4,7 @@ import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.RestartStrategyOptions;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
-import org.apache.flink.streaming.api.functions.sink.PrintSinkFunction;
+import org.apache.flink.api.common.functions.MapFunction;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.iceberg.flink.CatalogLoader;
@@ -14,7 +14,6 @@ import org.apache.iceberg.flink.source.IcebergSource;
 import org.apache.iceberg.flink.source.StreamingStartingStrategy;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -47,8 +46,8 @@ final class TableTopicReader {
             int amountIndex = table.schema().columns().indexOf(table.schema().findField("amount"));
             env.fromSource(watched, WatermarkStrategy.noWatermarks(), NAME,
                             InternalTypeInfo.of(FlinkSchemaUtil.convert(table.schema())))
-                    .uid("table-topic-source").addSink(new OrdersSink(output.toString(), idIndex, amountIndex))
-                    .uid("table-topic-print");
+                    .uid("table-topic-source").map(new VerifyOrder(output.toString(), idIndex, amountIndex))
+                    .uid("table-topic-verify").print(NAME).uid("table-topic-print");
             var job = env.executeAsync(NAME);
             var deadline = TableTopicScenario.deadline();
             try {
@@ -73,28 +72,23 @@ final class TableTopicReader {
         try (var rows = Files.list(output)) { return rows.count(); }
     }
 
-    private static final class OrdersSink extends PrintSinkFunction<RowData> {
+    private static final class VerifyOrder implements MapFunction<RowData, String> {
         private final String output;
         private final int idIndex;
         private final int amountIndex;
 
-        OrdersSink(String output, int idIndex, int amountIndex) {
-            super(NAME, false);
+        VerifyOrder(String output, int idIndex, int amountIndex) {
             this.output = output;
             this.idIndex = idIndex;
             this.amountIndex = amountIndex;
         }
 
-        @Override public void invoke(RowData row) {
+        @Override public String map(RowData row) throws IOException {
             long id = row.getLong(idIndex);
             TableTopicScenario.verifyOrder(id, row.getInt(amountIndex));
-            try {
-                // Exclusive creation gives the fixture an exact distinct-record check.
-                Files.createFile(Path.of(output, Long.toString(id)));
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
-            }
-            super.invoke(row);
+            // Exclusive creation gives the fixture an exact distinct-record check.
+            Files.createFile(Path.of(output, Long.toString(id)));
+            return row.toString();
         }
     }
 }

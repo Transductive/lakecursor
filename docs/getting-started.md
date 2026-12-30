@@ -79,7 +79,7 @@ Run `mise run smoke:mixed` to start Lakecursor and both pipeline containers agai
 
 ## Watch a Flink reader
 
-With Lakecursor running locally, run `docker compose -f compose.tools.yaml run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKECURSOR_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](../apache-flink/apache-iceberg/v1.20.x/README.md) for the client contract, individual modes and runs up to 20 minutes.
+With Lakecursor running locally, run `docker compose -f compose.tools.yaml run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKECURSOR_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. For Flink 2.1, run `mise run smoke:flink-2.1`. See [Flink 2.0](../apache-flink/apache-iceberg/v2.0.x/README.md) or [Flink 2.1](../apache-flink/apache-iceberg/v2.1.x/README.md) for the client contract, individual modes and runs up to 20 minutes.
 
 ## Watch a Spark reader
 
@@ -98,7 +98,7 @@ docker compose -f compose.tools.yaml run --rm hudi-spark-smoke
 docker compose -f compose.tools.yaml run --rm hudi-flink-smoke
 ```
 
-See Hudi on [Spark 3.5](../apache-spark/apache-hudi/v3.5.x/README.md) or [Spark 4.1.1](../apache-spark/apache-hudi/v4.1.x/README.md) for the query listener and [Hudi on Flink](../apache-flink/apache-hudi/v1.20.x/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
+See Hudi on [Spark 3.5](../apache-spark/apache-hudi/v3.5.x/README.md) or [Spark 4.1.1](../apache-spark/apache-hudi/v4.1.x/README.md) for the query listener and Hudi on [Flink 2.0](../apache-flink/apache-hudi/v2.0.x/README.md) or [Flink 2.1](../apache-flink/apache-hudi/v2.1.x/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
 
 ## Send two reports
 

@@ -93,8 +93,12 @@ description = "Pull release images and verify AutoMQ table topics with Kafka, Fl
 run = "cargo xtask smoke:table-topic:published"
 
 [tasks."smoke:flink"]
-description = "Iceberg on Flink with checkpoints off and on"
+description = "Iceberg on Flink 2.0 with checkpoints off and on"
 run = "docker compose -f compose.tools.yaml run --rm flink-smoke"
+
+[tasks."smoke:flink-2.1"]
+description = "Iceberg on Flink 2.1 with checkpoints off and on"
+run = "docker compose -f compose.tools.yaml run --rm flink-2.1-smoke"
 
 [tasks."smoke:spark"]
 description = "Iceberg on Spark including listener removal"
@@ -116,8 +120,12 @@ description = "Run parallel Flink and Spark pipelines against Iceberg on RustFS"
 run = "cargo xtask smoke:mixed"
 
 [tasks."smoke:hudi-flink"]
-description = "Hudi Source V2 including Parquet writes and reads"
+description = "Hudi Source V2 on Flink 2.0 including Parquet writes and reads"
 run = "docker compose -f compose.tools.yaml run --rm hudi-flink-smoke"
+
+[tasks."smoke:hudi-flink-2.1"]
+description = "Hudi Source V2 on Flink 2.1 with Parquet writes and reads"
+run = "docker compose -f compose.tools.yaml run --rm hudi-flink-2.1-smoke"
 
 [tasks."smoke:hudi-spark"]
 description = "Hudi streaming with Spark checkpoint restore"

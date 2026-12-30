@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Organize Flink and Spark wrappers by engine, table format and shared release line (`v1.20.x`, `v3.5.x`, `v4.1.x`). Keep existing JAR names and exact dependency pins.
+- Replace Flink 1.20 with Flink 2.0.2 and 2.1.3 readers for Iceberg and Hudi. The default mixed and Table Topic pipelines use Flink 2.0.2.
+- Organize Flink and Spark wrappers by engine, table format and shared release line. Pin the exact tested dependencies in each POM.
 - Add Scala 2.13 reader JARs for Iceberg 1.12.0 on Spark 4.1.4 and Hudi 1.2.1 on Spark 4.1.1. Keep the existing Spark 3.5 JARs and listener APIs.
 - Show the running Spark version in reader details and the revision graph when the listener reports it.
 - Exercise real Iceberg merges, restart and reader positions with `mise run smoke:upsert` and a local open-lake-upsert checkout.

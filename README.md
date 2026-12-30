@@ -50,7 +50,7 @@ curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compo
 docker compose --profile smoke up
 ```
 
-Compose pulls the public Linux images for AMD64 or ARM64. The [Compose file](compose.yaml) is the only file you need.
+Compose pulls the public Linux images for AMD64 or ARM64. The [Compose file](compose.yaml) is the only file you need. The published v0.0.2 stack predates Flink 2. For Flink 2.0.2, run `mise run smoke:mixed` from this checkout.
 Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` table and choose **Go live**.
 Three Flink jobs and two Spark queries read Iceberg from RustFS. Watch one Flink job restore an earlier savepoint and catch up.
 
@@ -118,14 +118,16 @@ The `x` in source directories such as `v4.1.x` means the wrapper code is shared 
 
 | Engine | Table | Artifact ID for source builds |
 | --- | --- | --- |
-| Flink 1.20 | Iceberg | `lakecursor-flink-iceberg-1.20` |
-| Flink 1.20 | Hudi | `lakecursor-flink-hudi-1.20` |
+| Flink 2.0 | Iceberg | `lakecursor-flink-iceberg-2.0` |
+| Flink 2.1 | Iceberg | `lakecursor-flink-iceberg-2.1` |
+| Flink 2.0 | Hudi | `lakecursor-flink-hudi-2.0` |
+| Flink 2.1 | Hudi | `lakecursor-flink-hudi-2.1` |
 | Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
 | Spark 3.5, Scala 2.12 | Hudi | `lakecursor-spark-hudi-3.5_2.12` |
 | Spark 4.1, Scala 2.13 | Iceberg | `lakecursor-spark-iceberg-4.1_2.13` |
 | Spark 4.1, Scala 2.13 | Hudi | `lakecursor-spark-hudi-4.1_2.13` |
 
-Build the Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
+Build the Flink 2.0, Flink 2.1 and Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
@@ -144,7 +146,7 @@ var source = LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-audit");
 ```
 
 The coordinator derives the table and branch from Iceberg. It reports split assignments and consecutive completed plans.
-Iceberg owns the checkpoint format. See the [Flink guide](apache-flink/apache-iceberg/v1.20.x/README.md)
+Iceberg owns the checkpoint format. See the [Flink guide](apache-flink/apache-iceberg/v2.0.x/README.md)
 for parallelism, restore behavior and connector compatibility.
 
 ### Iceberg on Apache Spark
@@ -172,7 +174,7 @@ and [Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) guides for setup a
 ### Apache Hudi
 
 For a Hudi table at version 8 or later, start with the Spark listener for [3.5](apache-spark/apache-hudi/v3.5.x/README.md) or [4.1](apache-spark/apache-hudi/v4.1.x/README.md)
-or the [Flink Source V2 wrapper](apache-flink/apache-hudi/v1.20.x/README.md). Both use completed write
+or the [Flink Source V2 wrapper](apache-flink/apache-hudi/v2.0.x/README.md). Both use completed write
 instants. A Spark batch reports rows and duration when available. Flink advances
 after the workers acknowledge the splits. The dashboard can show the distance
 in instants even when byte counts are unknown.
@@ -182,12 +184,14 @@ in instants even when byte counts are unknown.
 | Component | Current support |
 | --- | --- |
 | [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
-| [Iceberg on Flink](apache-flink/apache-iceberg/v1.20.x/README.md) | Flink 1.20.6, Iceberg 1.10.2, streaming sources |
+| [Iceberg on Flink 2.0](apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.10.2, streaming sources |
+| [Iceberg on Flink 2.1](apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.12.0, streaming sources |
 | [Iceberg on Spark](apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
 | [Hudi on Spark](apache-spark/apache-hudi/v3.5.x/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
 | [Iceberg on Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0, single-source micro-batches on main |
 | [Hudi on Spark 4.1](apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1, single-source micro-batches |
-| [Hudi on Flink](apache-flink/apache-hudi/v1.20.x/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
+| [Hudi on Flink 2.0](apache-flink/apache-hudi/v2.0.x/README.md) | Hudi 1.2.1, Flink 2.0.2, streaming Source V2 |
+| [Hudi on Flink 2.1](apache-flink/apache-hudi/v2.1.x/README.md) | Hudi 1.2.1, Flink 2.1.3, streaming Source V2 |
 | [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON, HTTP Protobuf and optional gRPC, retries, optional engine-specific details |
 | [Storage](docs/storage.md) | Arrow, PostgreSQL and SQLite, seven days and 50 MB by default |
 | [OpenTelemetry](docs/observability.md) | Processing lag, optional checkpoint lag and observed work |
@@ -211,6 +215,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 | `mise run demo` / `mise run up` | Start the isolated simulator on 7879 or the server on 7878 |
 | `mise run smoke:flink` / `mise run smoke:spark` | Run the Iceberg reader suites against the local server |
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
+| `mise run smoke:flink-2.1` / `mise run smoke:hudi-flink-2.1` | Exercise both Flink 2.1 readers |
 | `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise both Spark 4.1 readers |
 | `mise run smoke:upsert` | [Verify open-lake-upsert](docs/testing.md) across a restart |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
@@ -226,7 +231,7 @@ Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `m
 
 The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five lakehouse smoke suites and both AutoMQ scenarios run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
 
-Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v1.20.x/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
+Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v2.0.x/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
 For persistent storage, use one server per database. SQLite takes an exclusive lock and PostgreSQL uses a session advisory lock. Startup loads the last saved state and replays subsequent reports. Back up all five tables together. There is no multi-replica coordination. Restart the service after a database write failure to rebuild its view.
 
