@@ -50,7 +50,7 @@ curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compo
 docker compose --profile smoke up
 ```
 
-Compose pulls the public Linux images for AMD64 or ARM64. The [Compose file](compose.yaml) is the only file you need. The published v0.0.2 stack predates Flink 2. For Flink 2.0.2, run `mise run smoke:mixed` from this checkout.
+Compose pulls the public Linux images for AMD64 or ARM64. The [Compose file](compose.yaml) is the only file you need. The smoke profile runs Flink 2.0.2 and Spark 3.5.7 on the same Iceberg table.
 Open [Datasets](http://127.0.0.1:7878/?page=datasets), select the printed `smoke.mixed_*` table and choose **Go live**.
 Three Flink jobs and two Spark queries read Iceberg from RustFS. Watch one Flink job restore an earlier savepoint and catch up.
 
@@ -84,7 +84,7 @@ AutoMQ and Confluent Schema Registry materialize schema-encoded orders in an Ice
 To explore Lakecursor with synthetic reports in a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.2 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
@@ -129,7 +129,7 @@ The `x` in source directories such as `v4.1.x` means the wrapper code is shared 
 | Spark 4.1, Scala 2.13 | Iceberg | `lakecursor-spark-iceberg-4.1_2.13` |
 | Spark 4.1, Scala 2.13 | Hudi | `lakecursor-spark-hudi-4.1_2.13` |
 
-Build the Flink 2.x and Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
+For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 

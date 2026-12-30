@@ -13,7 +13,7 @@ docker compose --profile smoke up --no-build
 | Service | Public image |
 | --- | --- |
 | `lakecursor` | `ghcr.io/transductive/lakecursor` |
-| `flink` | `ghcr.io/transductive/lakecursor-flink-1.20.6` |
+| `flink` | `ghcr.io/transductive/lakecursor-flink-2.0.2` |
 | `spark` | `ghcr.io/transductive/lakecursor-spark-3.5.7` |
 
 Open [Datasets](http://127.0.0.1:7878/?page=datasets) and choose the `smoke.mixed_*` table. Press Ctrl+C and run `docker compose --profile smoke down` before switching to a local build.

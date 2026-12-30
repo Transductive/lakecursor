@@ -61,7 +61,7 @@ Compose downloads the images automatically. You can also run `docker compose --p
 | Image | Role |
 | --- | --- |
 | `ghcr.io/transductive/lakecursor` | Rust service and UI. Only receives metadata over the Compose network. |
-| `ghcr.io/transductive/lakecursor-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `ghcr.io/transductive/lakecursor-flink-2.0.2` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
 | `ghcr.io/transductive/lakecursor-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
 | `rustfs/rustfs` | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 

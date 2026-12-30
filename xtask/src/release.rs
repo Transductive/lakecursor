@@ -229,15 +229,8 @@ fn public_compose_has_matching_images_and_no_local_builds() -> Result<()> {
         .as_str()
         .context("Missing version")?;
     for name in image_names(&root)? {
-        // The standalone file follows the last published release. The first
-        // release after v0.0.2 must pin the new Flink image alongside the SDK.
-        let published = match (version, name.as_str()) {
-            ("0.0.2", "lakecursor-flink-2.0.2") => "lakecursor-flink-1.20.6",
-            (_, name) => name,
-        };
-        let image = format!(
-            "image: ghcr.io/transductive/{published}:${{LAKECURSOR_IMAGE_TAG:-v{version}}}"
-        );
+        let image =
+            format!("image: ghcr.io/transductive/{name}:${{LAKECURSOR_IMAGE_TAG:-v{version}}}");
         ensure!(
             public.lines().any(|line| line.trim() == image),
             "Missing release image {image}"
