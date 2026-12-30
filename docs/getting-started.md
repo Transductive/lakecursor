@@ -85,7 +85,7 @@ With Lakecursor running locally, run `docker compose -f compose.tools.yaml run -
 
 The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v3.5/README.md) or [4.1](../apache-spark/apache-iceberg/v4.1/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `mise run smoke:spark` or `mise run smoke:spark-4.1` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
 
-Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
+Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the runtime Spark version (`engine_version`), batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
 ## Follow Hudi readers
 

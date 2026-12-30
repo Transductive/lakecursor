@@ -5,7 +5,7 @@
 <p>{{ r.dataset }} · {{ r.reference }}</p>
 <dl>
 {% if !r.format.is_empty() %}<dt>Format</dt><dd>{% include "format_mark.html" %}{{ r.format }}</dd>{% endif %}
-<dt>Engine</dt><dd>{{ self.value(r.engine) }}</dd>
+<dt>Engine</dt><dd>{{ self.value(r.engine) }}{% if let Some(batch)=r.spark_batch %}{% if let Some(version)=batch.engine_version %} {{ version }}{% endif %}{% endif %}</dd>
 {% if !r.instance.is_empty() %}<dt>Instance</dt><dd>{{ r.instance }}</dd>{% endif %}
 <dt>Head seen</dt><dd>{{ self.timestamp(*r.head_observed_ms) }}</dd>
 <dt>Processed at</dt><dd>{{ self.timestamp(*r.processed_ms) }}</dd>

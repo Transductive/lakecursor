@@ -22,6 +22,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
     }
 
     private SparkSession spark;
+    private String engineVersion;
     private final String queryName;
     private final boolean singleRun;
     private final String sourcePrefix;
@@ -43,6 +44,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
     final void register(SparkSession spark) {
         this.spark = spark;
         try {
+            engineVersion = spark.version();
             spark.streams().addListener(this);
         } catch (RuntimeException | LinkageError failure) {
             worker.shutdown();
@@ -75,6 +77,7 @@ class SparkObserver extends StreamingQueryListener implements AutoCloseable {
             long time = System.currentTimeMillis();
             Map<String, Object> metrics = new LinkedHashMap<>();
             metrics.put("batch_id", batch);
+            if (engineVersion != null && !engineVersion.isBlank()) metrics.put("engine_version", engineVersion);
             if (source.numInputRows() >= 0) metrics.put("input_rows", source.numInputRows());
             if (progress.batchDuration() >= 0) metrics.put("duration_ms", progress.batchDuration());
             addRate(metrics, "input_rows_per_second", source.inputRowsPerSecond());

@@ -68,6 +68,7 @@ class SparkIcebergIT {
             var partial = reports.stream().filter(e -> middle.equals(e.path("current").asText()))
                     .findFirst().orElseThrow();
             var batch = partial.required("spark_batch");
+            assertEquals(spark.version(), batch.required("engine_version").asText());
             assertEquals(1, batch.required("file_position").asInt());
             assertEquals(3, batch.required("added_files").asInt());
             assertEquals(2, batch.required("input_rows").asLong());
@@ -97,6 +98,7 @@ class SparkIcebergIT {
                 JsonNode row = null;
                 for (var r : view.required("consumers")) if (r.path("dataset").asText().equals(dataset)) row = r;
                 assertNotNull(row);
+                assertEquals(spark.version(), row.at("/spark_batch/engine_version").asText());
                 assertEquals(head, row.required("processed").asText());
                 assertEquals(checkpoints ? head : "", row.required("checkpoint").asText());
                 assertEquals(!checkpoints, row.required("checkpoint_lag").isNull());

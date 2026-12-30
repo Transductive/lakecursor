@@ -79,6 +79,7 @@ class SparkHudiIT {
             assertEquals("consumer.processed", processed.required("type").asText());
             assertEquals(head, processed.required("revision").asText());
             var batch = processed.required("spark_batch");
+            assertEquals(spark.version(), batch.required("engine_version").asText());
             assertEquals(head, batch.required("revision").asText());
             assertEquals(12, batch.required("input_rows").asLong());
             assertFalse(batch.has("file_position"));
@@ -95,6 +96,7 @@ class SparkHudiIT {
                 JsonNode reader = null;
                 for (var r : view.required("consumers")) if (dataset.equals(r.path("dataset").asText())) reader = r;
                 assertNotNull(reader);
+                assertEquals(spark.version(), reader.at("/spark_batch/engine_version").asText());
                 assertEquals(head, reader.required("processed").asText());
                 assertEquals(checkpoints ? head : "", reader.required("checkpoint").asText());
                 assertEquals(0, reader.at("/lag/revisions").asInt(-1));

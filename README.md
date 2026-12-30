@@ -127,7 +127,7 @@ Build the Spark 4.1 readers from this checkout with `mise run sdk`. The publishe
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
-For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
+For gRPC, add `lakecursor-grpc-<version>.jar` from the same SDK build as the reader so the plugin recognizes all report fields. Use `grpc://lakecursor:50051` or `grpcs://metrics.example.org` (TLS, port 443). With the optional JAR, HTTP(S) starts with JSON and uses binary Protobuf for later reports when the server advertises `application/protobuf` in `Accept-Post`. The URL and TLS settings stay the same. An HTTP 415 response switches the sender back to JSON for that registration.
 The server limits each report to 1 MiB by default. Set `LAKECURSOR_MAX_REPORT_BYTES` to adjust this independently of the storage budget.
 
 ### Iceberg on Apache Flink

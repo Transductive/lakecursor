@@ -884,7 +884,11 @@ function start() {
         el(
           "p",
           null,
-          [c.engine, c.instance, c.reference].filter(Boolean).join(" · "),
+          [
+            [c.engine, c.spark_batch?.engine_version].filter(Boolean).join(" "),
+            c.instance,
+            c.reference,
+          ].filter(Boolean).join(" · "),
         ),
       );
       facts(box, [

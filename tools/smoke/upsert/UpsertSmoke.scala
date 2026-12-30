@@ -69,6 +69,7 @@ object UpsertSmoke {
         reader.path("checkpoint").asText() == snapshot &&
         reader.at("/lag/revisions").asInt(-1) == 0 &&
         reader.at("/checkpoint_lag/revisions").asInt(-1) == 0 &&
+        reader.at("/spark_batch/engine_version").asText() == spark.version &&
         reader.at("/spark_batch/revision").asText() == snapshot &&
         reader.at("/spark_batch/batch_id").asLong(-1) == batch, reader.toString)
       println(s"Verified batch $batch, source snapshot $snapshot, processed and checkpoint lag 0, rows $rows")
