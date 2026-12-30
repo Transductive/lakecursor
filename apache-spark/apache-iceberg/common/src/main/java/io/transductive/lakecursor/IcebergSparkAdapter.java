@@ -5,15 +5,15 @@ import org.apache.spark.sql.SparkSession;
 
 import java.util.Map;
 
-/** Connector-specific offsets and metadata for one Spark 3.5 query run. */
-final class Iceberg35Adapter implements SparkObserver.BatchAdapter {
+/** Connector-specific offsets and metadata for one Spark query run. */
+final class IcebergSparkAdapter implements SparkObserver.BatchAdapter {
     static final String SOURCE = "org.apache.iceberg.spark.source.SparkMicroBatchStream@";
     private final SparkSession spark;
     private final LakecursorSpark.Config config;
     private final SparkReports reports;
     private IcebergProgress tracker;
 
-    Iceberg35Adapter(SparkSession spark, LakecursorSpark.Config config, long started, ReportTransport transport) {
+    IcebergSparkAdapter(SparkSession spark, LakecursorSpark.Config config, long started, ReportTransport transport) {
         this.spark = spark;
         this.config = config;
         reports = new SparkReports(config, started, transport);

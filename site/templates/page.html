@@ -11,7 +11,7 @@
 <p class="eyebrow">{{ page.extra.category }}</p>
 <h1>{{ page.title }}</h1>
 <p class="lead">{{ page.description }}</p>
-{% if page.extra.api %}<a class="api" href="{{ get_url(path='api/' ~ page.slug ~ '/index.html') }}">Open {{ page.title }} Javadoc ↗</a>{% endif %}
+{% if page.extra.api %}<a class="api" href="{{ get_url(path='api/' ~ page.extra.api ~ '/index.html') }}">Open {{ page.title }} Javadoc ↗</a>{% endif %}
 {{ page.content | safe }}
 <div class="links pager">
 {% if page.lower %}<a href="{{ page.lower.permalink }}">← {{ page.lower.title }}</a>{% endif %}

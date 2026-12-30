@@ -43,7 +43,7 @@ description = "Verify package versions and the release tag when present"
 run = "cargo xtask release:check"
 
 [tasks.sdk]
-description = "Test and package all four readers, Javadocs and optional gRPC"
+description = "Test and package all reader JARs, Javadocs and optional gRPC"
 run = "cargo xtask sdk"
 
 [tasks."sdk:verify"]
@@ -100,6 +100,17 @@ run = "docker compose -f compose.tools.yaml run --rm flink-smoke"
 description = "Iceberg on Spark including listener removal"
 run = "docker compose -f compose.tools.yaml run --rm spark-smoke"
 
+[tasks."smoke:spark-4.1"]
+description = "Iceberg on Spark 4.1 with Scala 2.13"
+run = "docker compose -f compose.tools.yaml run --rm spark-4.1-smoke"
+
+[tasks."smoke:upsert"]
+description = "Verify the packaged Spark 4.1 reader with open-lake-upsert"
+run = [
+  "docker compose -f compose.tools.yaml run --rm --no-deps spark-4.1-smoke mvn -B -ntp clean package",
+  "docker compose -f compose.tools.yaml run --rm upsert-smoke",
+]
+
 [tasks."smoke:mixed"]
 description = "Run parallel Flink and Spark pipelines against Iceberg on RustFS"
 run = "cargo xtask smoke:mixed"
@@ -111,6 +122,10 @@ run = "docker compose -f compose.tools.yaml run --rm hudi-flink-smoke"
 [tasks."smoke:hudi-spark"]
 description = "Hudi streaming with Spark checkpoint restore"
 run = "docker compose -f compose.tools.yaml run --rm hudi-spark-smoke"
+
+[tasks."smoke:hudi-spark-4.1"]
+description = "Hudi on Spark 4.1 with Scala 2.13"
+run = "docker compose -f compose.tools.yaml run --rm hudi-spark-4.1-smoke"
 
 [tasks."smoke:catchup"]
 description = "Flink catching up to 100 snapshots, configurable with LAKECURSOR_FLINK_BACKLOG"
@@ -131,7 +146,7 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml -f compose.table-topic.yaml --profile kafka --profile table-topic config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile package config --quiet"]
+run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml -f compose.table-topic.yaml --profile kafka --profile table-topic config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile upsert --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with four disposable PostgreSQL databases"

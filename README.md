@@ -120,6 +120,10 @@ For a source build, match the engine line and table format below. Spark also nee
 | Flink 1.20 | Hudi | `lakecursor-flink-hudi-1.20` |
 | Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
 | Spark 3.5, Scala 2.12 | Hudi | `lakecursor-spark-hudi-3.5_2.12` |
+| Spark 4.1, Scala 2.13 | Iceberg | `lakecursor-spark-iceberg-4.1_2.13` |
+| Spark 4.1, Scala 2.13 | Hudi | `lakecursor-spark-hudi-4.1_2.13` |
+
+Build the Spark 4.1 readers from this checkout with `mise run sdk`. The published v0.0.2 archive predates these builds. For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
@@ -160,12 +164,12 @@ query.awaitTermination();
 ```
 
 A partial batch shows its file position while processing lag stays at the last
-completed snapshot. The [Spark guide](apache-spark/apache-iceberg/v3.5/README.md) covers offsets, durable
-checkpoint reporting and the extra metadata refresh per advancing batch.
+completed snapshot. See the [Spark 3.5](apache-spark/apache-iceberg/v3.5/README.md)
+and [Spark 4.1](apache-spark/apache-iceberg/v4.1/README.md) guides for setup and checkpoint reporting.
 
 ### Apache Hudi
 
-For a Hudi table at version 8 or later, start with the [Spark listener](apache-spark/apache-hudi/v3.5/README.md)
+For a Hudi table at version 8 or later, start with the Spark listener for [3.5](apache-spark/apache-hudi/v3.5/README.md) or [4.1](apache-spark/apache-hudi/v4.1/README.md)
 or the [Flink Source V2 wrapper](apache-flink/apache-hudi/v1.20/README.md). Both use completed write
 instants. A Spark batch reports rows and duration when available. Flink advances
 after the workers acknowledge the splits. The dashboard can show the distance
@@ -179,6 +183,8 @@ in instants even when byte counts are unknown.
 | [Iceberg on Flink](apache-flink/apache-iceberg/v1.20/README.md) | Flink 1.20.6, Iceberg 1.10.2, streaming sources |
 | [Iceberg on Spark](apache-spark/apache-iceberg/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
 | [Hudi on Spark](apache-spark/apache-hudi/v3.5/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
+| [Iceberg on Spark 4.1](apache-spark/apache-iceberg/v4.1/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0, single-source micro-batches on main |
+| [Hudi on Spark 4.1](apache-spark/apache-hudi/v4.1/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1, single-source micro-batches |
 | [Hudi on Flink](apache-flink/apache-hudi/v1.20/README.md) | Hudi 1.2.1, Flink 1.20.6, streaming Source V2 |
 | [Reader SDK v1](proto/SDK-v1.md) | HTTP JSON, HTTP Protobuf and optional gRPC, retries, optional engine-specific details |
 | [Storage](docs/storage.md) | Arrow, PostgreSQL and SQLite, seven days and 50 MB by default |
@@ -203,6 +209,8 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 | `mise run demo` / `mise run up` | Start the isolated simulator on 7879 or the server on 7878 |
 | `mise run smoke:flink` / `mise run smoke:spark` | Run the Iceberg reader suites against the local server |
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
+| `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise both Spark 4.1 readers |
+| `mise run smoke:upsert` | [Verify open-lake-upsert](docs/testing.md) across a restart |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
 | `mise run stop` | Stop the two local services and preserve volumes |
 | `mise run example` / `mise run example:catchup` | Send sample reports to the local server and advance the reader |
@@ -229,7 +237,7 @@ cargo test --locked
 cargo test --locked -- --include-ignored
 ```
 
-The [Actions workflows](.github/workflows) verify the server, all four connectors
+The [Actions workflows](.github/workflows) verify the server, all reader builds
 and the static documentation. Version tags publish the tested multi-platform images, SDK, field guide and checksums as GitHub Releases, then deploy the guide to GitHub Pages.
 
 ## Project information

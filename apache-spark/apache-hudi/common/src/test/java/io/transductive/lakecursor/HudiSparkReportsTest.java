@@ -25,11 +25,11 @@ class HudiSparkReportsTest {
 
     @Test
     void onlyReadHudiCompletionOffsetStrings() throws Exception {
-        assertEquals(FIRST, Hudi35Adapter.offset("{\"offsetCommitTime\":\"" + FIRST + "\"}"));
-        assertNull(Hudi35Adapter.offset("{\"offsetCommitTime\":" + FIRST + "}"));
-        assertNull(Hudi35Adapter.offset("{\"offsetCommitTime\":\"00000000000000\"}"));
-        assertNull(Hudi35Adapter.offset("{\"snapshot_id\":123}"));
-        assertNull(Hudi35Adapter.offset(null));
+        assertEquals(FIRST, HudiSparkAdapter.offset("{\"offsetCommitTime\":\"" + FIRST + "\"}"));
+        assertNull(HudiSparkAdapter.offset("{\"offsetCommitTime\":" + FIRST + "}"));
+        assertNull(HudiSparkAdapter.offset("{\"offsetCommitTime\":\"00000000000000\"}"));
+        assertNull(HudiSparkAdapter.offset("{\"snapshot_id\":123}"));
+        assertNull(HudiSparkAdapter.offset(null));
     }
 
     @Test

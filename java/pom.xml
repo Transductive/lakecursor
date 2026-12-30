@@ -67,6 +67,7 @@
             <configuration>
               <compileSourceRoots>
                 <compileSourceRoot>${project.basedir}/src/test/java</compileSourceRoot>
+                <compileSourceRoot>${project.basedir}/../common/src/test/java</compileSourceRoot>
                 <compileSourceRoot>${project.basedir}/../../common/src/test/java</compileSourceRoot>
               </compileSourceRoots>
             </configuration>

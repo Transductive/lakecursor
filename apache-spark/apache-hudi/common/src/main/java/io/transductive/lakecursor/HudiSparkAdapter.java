@@ -7,8 +7,8 @@ import org.apache.spark.sql.SparkSession;
 import java.io.IOException;
 import java.util.Map;
 
-/** Connector-specific offsets and metadata for one Spark 3.5 query run. */
-final class Hudi35Adapter implements SparkObserver.BatchAdapter {
+/** Connector-specific offsets and metadata for one Spark query run. */
+final class HudiSparkAdapter implements SparkObserver.BatchAdapter {
     static final String SOURCE = "org.apache.spark.sql.hudi.streaming.HoodieStreamSourceV2@";
     private final SparkSession spark;
     private final LakecursorHudiSpark.Config config;
@@ -17,7 +17,7 @@ final class Hudi35Adapter implements SparkObserver.BatchAdapter {
     private HudiSparkReports reports;
     private HoodieTableMetaClient client;
 
-    Hudi35Adapter(SparkSession spark, LakecursorHudiSpark.Config config, long started, ReportTransport transport) {
+    HudiSparkAdapter(SparkSession spark, LakecursorHudiSpark.Config config, long started, ReportTransport transport) {
         this.spark = spark;
         this.config = config;
         this.started = started;

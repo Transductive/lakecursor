@@ -83,7 +83,7 @@ With Lakecursor running locally, run `docker compose -f compose.tools.yaml run -
 
 ## Watch a Spark reader
 
-The [Spark Structured Streaming add-on](../apache-spark/apache-iceberg/v3.5/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `docker compose -f compose.tools.yaml run --rm spark-smoke` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
+The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v3.5/README.md) or [4.1](../apache-spark/apache-iceberg/v4.1/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `mise run smoke:spark` or `mise run smoke:spark-4.1` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
 
 Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
@@ -98,7 +98,7 @@ docker compose -f compose.tools.yaml run --rm hudi-spark-smoke
 docker compose -f compose.tools.yaml run --rm hudi-flink-smoke
 ```
 
-See [Hudi on Spark](../apache-spark/apache-hudi/v3.5/README.md) for the query listener and [Hudi on Flink](../apache-flink/apache-hudi/v1.20/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
+See Hudi on [Spark 3.5](../apache-spark/apache-hudi/v3.5/README.md) or [Spark 4.1.1](../apache-spark/apache-hudi/v4.1/README.md) for the query listener and [Hudi on Flink](../apache-flink/apache-hudi/v1.20/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
 
 ## Send two reports
 

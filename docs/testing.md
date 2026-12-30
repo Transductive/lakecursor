@@ -4,17 +4,34 @@
 
 From the checkout, run `mise run check` with a Rust toolchain with a linker and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
 
-To follow the five separate CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
+To follow the CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
 
 ```sh
 mise run up
 mise run smoke:flink
 mise run smoke:spark
+mise run smoke:spark-4.1
 mise run smoke:hudi-flink
 mise run smoke:hudi-spark
+mise run smoke:hudi-spark-4.1
 mise run smoke:mixed
 mise run stop
 ```
+
+## Spark 4.1 with open-lake-upsert
+
+This optional local test needs the `open-lake-upsert` checkout and its Spark 4.1.4 runtime image. The example assumes sibling repositories. Set `OPEN_LAKE_UPSERT_DIR` to the absolute checkout path and `LAKECURSOR_UPSERT_IMAGE` to a different local image tag if needed.
+
+```sh
+docker build -f ../open-lake-upsert/apache-spark/streaming-upsert/Dockerfile -t open-lake-upsert:4.1.4 ../open-lake-upsert
+mise run up
+mise run smoke:upsert
+mise run stop
+```
+
+The task packages the Iceberg reader, then compiles the sidecar's Scala sources against that JAR inside its Spark image. The image's prebuilt application includes an older reader, so the test excludes that application JAR and verifies where Spark loaded the listener. Neither checkout needs a local Spark installation.
+
+The test runs the sidecar's `Main` twice on a local Iceberg warehouse. The first merge keeps the newest of two rows for key 1 and inserts key 2. After a Spark restart, the next merge updates key 1 and inserts key 3. Both runs must preserve the query checkpoint and report the input table's snapshot, batch ID and zero processing and checkpoint lag to the server. The warehouse disappears with the test container. The reader remains visible in Lakecursor.
 
 ## Kafka consumer groups on AutoMQ
 

@@ -1,6 +1,6 @@
 # API Reference
 
-Wrap an existing Flink source or Spark streaming reader. All four integrations send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
+Wrap an existing Flink source or Spark streaming reader. All readers send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
 
 ## Iceberg on Apache Flink
 
@@ -11,7 +11,7 @@ Wrap an existing Flink source or Spark streaming reader. All four integrations s
 
 ## Iceberg on Apache Spark
 
-- [Spark Javadoc](api/spark/index.html)
+- [Spark 3.5 Javadoc](api/spark/index.html) and [Spark 4.1 Javadoc](api/spark-4.1/index.html)
 - [LakecursorSpark](api/spark/io/transductive/lakecursor/LakecursorSpark.html) intercepts one load and returns Spark's own DataFrame through [WatchedStream](api/spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorSpark.Config](api/spark/io/transductive/lakecursor/LakecursorSpark.Config.html) chooses the query, catalog table, shared dataset and checkpoint policy.
 
@@ -23,7 +23,7 @@ Wrap an existing Flink source or Spark streaming reader. All four integrations s
 
 ## Hudi on Apache Spark
 
-- [Spark Javadoc](api/hudi-spark/index.html)
+- [Spark 3.5 Javadoc](api/hudi-spark/index.html) and [Spark 4.1 Javadoc](api/hudi-spark-4.1/index.html)
 - [LakecursorHudiSpark](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.html) observes one Hudi stream and returns Spark's own DataFrame through [WatchedStream](api/hudi-spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorHudiSpark.Config](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.Config.html) chooses the query, Hudi table root, dataset alias and checkpoint policy.
 
