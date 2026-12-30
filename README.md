@@ -3,9 +3,9 @@
 **Where are your streaming readers across Kafka and open table formats?**
 
 Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
-Follow consumer groups on Kafka and AutoMQ alongside Flink and Spark readers of
-Iceberg, Delta Lake and Hudi. See where each reader is positioned, how far it is behind,
-and where it could resume.
+Follow Kafka and AutoMQ consumer groups alongside Flink and Spark readers of
+Iceberg and Hudi. Spark 4.1 readers can also track Delta Lake change feeds.
+See each reader's position, lag and resume point.
 
 When an AutoMQ Table Topic materializes Kafka records into Iceberg, Lakecursor
 lets you observe a Kafka reader of that topic and direct Flink and Spark readers
