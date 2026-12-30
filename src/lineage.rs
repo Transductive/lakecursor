@@ -154,6 +154,8 @@ pub async fn get(
                 "snapshot"
             } else if dataset.format.eq_ignore_ascii_case("hudi") {
                 "instant"
+            } else if dataset.format.eq_ignore_ascii_case("delta lake") {
+                "version"
             } else {
                 "revision"
             };

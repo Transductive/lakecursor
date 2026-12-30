@@ -33,7 +33,7 @@ type Guide = (
 );
 #[rustfmt::skip]
 const GUIDES:&[Guide]=&[
-    ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg or Hudi.", "docs/getting-started.md"),
+    ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg, Delta Lake or Hudi.", "docs/getting-started.md"),
     ("Start here", "readers", "Reading the graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
     ("Iceberg", "flink", "Iceberg on Flink 2.0", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.0.x/README.md"),
     ("Iceberg", "flink-2.1", "Iceberg on Flink 2.1", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.1.x/README.md"),
@@ -41,6 +41,7 @@ const GUIDES:&[Guide]=&[
     ("Iceberg", "flink-2.3", "Iceberg on Flink 2.3", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.3.x/README.md"),
     ("Iceberg", "spark", "Iceberg on Spark 3.5", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5.x/README.md"),
     ("Iceberg", "spark-4.1", "Iceberg on Spark 4.1", "Track snapshot progress across a streaming upsert with Scala 2.13.", "apache-spark/apache-iceberg/v4.1.x/README.md"),
+    ("Delta Lake", "delta-spark-4.1", "Delta Lake on Spark 4.1", "Track complete change feed versions and optional durable checkpoints.", "apache-spark/delta-lake/v4.1.x/README.md"),
     ("Hudi", "hudi-spark", "Hudi on Spark 3.5", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5.x/README.md"),
     ("Hudi", "hudi-spark-4.1", "Hudi on Spark 4.1", "Follow a Hudi completion timeline with Spark 4.1.1 and Scala 2.13.", "apache-spark/apache-hudi/v4.1.x/README.md"),
     ("Hudi", "hudi-flink", "Hudi on Flink 2.0", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v2.0.x/README.md"),

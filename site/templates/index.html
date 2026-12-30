@@ -5,7 +5,7 @@
 <div>
 <p class="eyebrow">Apache Iceberg, Hudi &amp; Kafka · by Transductive</p>
 <h1>Where are your <span>streaming readers?</span></h1>
-<p class="lead">See consumer group offsets on Kafka and AutoMQ alongside Flink and Spark readers of Iceberg and Hudi. Follow the same data from an AutoMQ Table Topic to its materialized Iceberg table, with each reader's own position and lag.</p>
+<p class="lead">See consumer group offsets on Kafka and AutoMQ alongside Flink and Spark readers of Iceberg, Delta Lake and Hudi. Follow the same data from an AutoMQ Table Topic to its materialized Iceberg table, with each reader's own position and lag.</p>
 <div class="links"><a class="primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started <span>→</span></a>
 <a href="{{ get_url(path='@/docs/_index.md') }}">Read the field guide</a></div>
 </div>
@@ -39,7 +39,7 @@
 </section>
 <section class="wrap learn">
 <p class="eyebrow">The field guide</p><h2>Follow a streaming reader</h2>
-<div class="grid">{% for slug in ["flink","flink-2.1","flink-2.2","flink-2.3","spark","spark-4.1","readers","hudi-flink","hudi-flink-2.1","hudi-spark","hudi-spark-4.1","kafka","api","storage","observability","deployment"] %}
+<div class="grid">{% for slug in ["flink","flink-2.1","flink-2.2","flink-2.3","spark","spark-4.1","delta-spark-4.1","readers","hudi-flink","hudi-flink-2.1","hudi-spark","hudi-spark-4.1","kafka","api","storage","observability","deployment"] %}
 {% set doc = get_page(path="docs/" ~ slug ~ ".md") %}
 <a class="item" href="{{ doc.permalink }}"><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
 {% endfor %}</div>

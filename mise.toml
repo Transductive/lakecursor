@@ -112,6 +112,10 @@ run = "docker compose -f compose.tools.yaml run --rm flink-2.3-smoke"
 description = "Iceberg on Spark including listener removal"
 run = "docker compose -f compose.tools.yaml run --rm spark-smoke"
 
+[tasks."smoke:delta-spark-4.1"]
+description = "Read Delta Lake changes on Spark 4.1 and restore a native checkpoint"
+run = "docker compose -f compose.tools.yaml run --rm delta-spark-4.1-smoke"
+
 [tasks."smoke:spark-4.1"]
 description = "Iceberg on Spark 4.1 with Scala 2.13"
 run = "docker compose -f compose.tools.yaml run --rm spark-4.1-smoke"

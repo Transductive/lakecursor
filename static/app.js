@@ -99,10 +99,27 @@ const hudi = [
     revision: "20261219144522983",
   },
 ].map(event => JSON.stringify(event, null, 2));
+const delta = [
+  {
+    event_id: "delta-observation-001", type: "revision.observed",
+    dataset: "sales.orders_delta", format: "Delta Lake", consumer: "orders-rollup",
+    observed_head: true, revision_type: "version", revision: "42", parent: "41",
+  },
+  {
+    event_id: "delta-read-001", type: "consumer.processed",
+    dataset: "sales.orders_delta", format: "Delta Lake", consumer: "orders-rollup",
+    engine: "Spark", revision: "41", spark_batch: { revision: "41", batch_id: 7 },
+  },
+].map(event => JSON.stringify(event, null, 2));
 $("#sample-format").onchange = e => {
-  const useHudi = e.target.value === "Hudi";
-  $("#sample-kind").textContent = useHudi ? "Observed write instant" : "Observed snapshot";
-  example.forEach((pre, i) => { pre.textContent = (useHudi ? hudi : iceberg)[i]; });
+  const samples = {
+    Iceberg: ["Observed snapshot", iceberg],
+    Hudi: ["Observed write instant", hudi],
+    "Delta Lake": ["Observed commit version", delta],
+  };
+  const [label, events] = samples[e.target.value];
+  $("#sample-kind").textContent = label;
+  example.forEach((pre, i) => { pre.textContent = events[i]; });
 };
 $("#endpoint").textContent = new URL("./api/v1/events", location.href).href;
 $("body").addEventListener("click", async (event) => {

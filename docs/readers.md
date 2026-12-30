@@ -11,6 +11,10 @@ An orders reader has finished snapshot **41**. Snapshot **42** rewrites existing
 
 The first step crosses a compaction. The snapshot count drops while the byte count stays the same. If the durable checkpoint still points to **41**, a restart may have to cover all three steps again. The numbers here are short labels for opaque IDs. In a real table the parent links determine the order.
 
+## Reading Delta Lake commit versions
+
+With a [Spark change feed](../apache-spark/delta-lake/v4.1.x/README.md), version **0** is a valid first position. Suppose an update produces a preimage and a postimage at version **8**. The reader advances to 8 after Spark finishes that version. If the log head is 10, the reader is two versions behind. Version distance measures commits, which can include metadata changes. **Seen** is the observation time. The graph does not guarantee old change rows are still readable.
+
 ## Reading a Hudi timeline
 
 Select **analytics.clickstream** in the demo and use **Consumer** to follow either engine. Each node is a completed write boundary on the active timeline. The 17-digit identifier is the completion instant. Multiple writes that finish in the same millisecond share a boundary. The timeline uses `main` as its single reference.

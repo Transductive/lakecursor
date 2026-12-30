@@ -26,7 +26,7 @@ public final class WatchedStream implements AutoCloseable {
 
     /**
      * Calls Spark's load once, then registers the listener on the returned DataFrame's session.
-     * @param source Iceberg catalog identifier or Hudi table root
+     * @param source Iceberg catalog identifier, Delta Lake path or Hudi table root
      * @return the exact streaming DataFrame Spark returned
      * @throws IllegalStateException if this handle has already loaded a stream or been closed
      */

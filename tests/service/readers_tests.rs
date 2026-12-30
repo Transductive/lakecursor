@@ -264,6 +264,48 @@ async fn savepoint_restart_discards_previous_run_but_preserves_real_lag() {
 }
 
 #[tokio::test]
+async fn delta_versions_order_numerically_and_accept_zero_without_file_offsets() {
+    let s = memory().await;
+    for (v, parent) in [("10", "9"), ("9", "8"), ("0", "")] {
+        post(
+            &s,
+            &json!({"event_id":v,"dataset":"sales.orders","format":"Delta Lake",
+            "type":"revision.observed","revision":v,"parent":parent,"observed_head":v=="10"}),
+            200,
+        )
+        .await;
+    }
+    let mut batch = json!({"event_id":"initial","dataset":"sales.orders","format":"Delta Lake",
+        "consumer":"audit","engine":"Spark","type":"consumer.processed","revision":"0",
+        "spark_batch":{"revision":"0","batch_id":0,"input_rows":4,"engine_version":"4.1.4"}});
+    post(&s, &batch, 200).await;
+    assert_eq!(overview(&s).await["consumers"][0]["processed"], "0");
+    batch["event_id"] = json!("nine");
+    batch["revision"] = json!("9");
+    batch["spark_batch"]["revision"] = json!("9");
+    batch["spark_batch"]["batch_id"] = json!(1);
+    post(&s, &batch, 200).await;
+    let row = &overview(&s).await["consumers"][0];
+    assert_eq!(row["lag"]["revisions"], 1);
+    assert!(row["checkpoint_lag"].is_null());
+    assert!(row["lag"]["bytes"].is_null());
+    let latest: Value =
+        serde_json::from_str(&get(&s, "/api/v1/lineage?dataset=sales.orders&limit=1").await)
+            .unwrap();
+    assert_eq!(latest["revisions"][0]["id"], "10");
+    assert_eq!(latest["revisions"][0]["kind"], "version");
+    let html = get(&s, "/?page=consumers").await;
+    assert!(html.contains("Through _commit_version") && !html.contains("File position"));
+    batch["event_id"] = json!("file");
+    batch["spark_batch"]["file_position"] = json!(1);
+    post(&s, &batch, 400).await;
+    batch["event_id"] = json!("negative");
+    batch["spark_batch"] = json!({"revision":"-1","batch_id":2});
+    batch["revision"] = json!("-1");
+    post(&s, &batch, 400).await;
+}
+
+#[tokio::test]
 async fn hudi_offsets_use_completed_instants_without_iceberg_file_counts() {
     let s = memory().await;
     let done = "20261219130523704";

@@ -63,6 +63,7 @@ mise run smoke:flink-2.2
 mise run smoke:flink-2.3
 mise run smoke:spark
 mise run smoke:spark-4.1
+mise run smoke:delta-spark-4.1
 mise run smoke:mixed
 mise run smoke:hudi-spark
 mise run smoke:hudi-spark-4.1
@@ -96,6 +97,7 @@ Both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2
 | [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
 | [Hudi on Spark](../../../apache-spark/apache-hudi/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakecursor-spark-hudi-3.5_2.12` |
 | [Iceberg on Spark 4.1](../../../apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0 | `lakecursor-spark-iceberg-4.1_2.13` |
+| [Delta Lake on Spark 4.1](../../../apache-spark/delta-lake/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13.17, Delta Lake 4.5.0 | `lakecursor-spark-delta-4.1_2.13` |
 | [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1 | `lakecursor-spark-hudi-4.1_2.13` |
 
 - `java/core` supplies transport and identity. `java/hudi` reads completion timelines for both engines. `java/grpc` builds the optional transport plugin.

@@ -14,6 +14,7 @@ mise run smoke:flink-2.2
 mise run smoke:flink-2.3
 mise run smoke:spark
 mise run smoke:spark-4.1
+mise run smoke:delta-spark-4.1
 mise run smoke:hudi-flink
 mise run smoke:hudi-flink-2.1
 mise run smoke:hudi-spark
@@ -21,6 +22,10 @@ mise run smoke:hudi-spark-4.1
 mise run smoke:mixed
 mise run stop
 ```
+
+## Delta Lake change feed
+
+Run `mise run smoke:delta-spark-4.1` against the local server. The [Spark 4.1 test](../apache-spark/delta-lake/v4.1.x/README.md) compares emitted `_commit_version` values with observed micro-batches, including a partial initial snapshot and a restart with the listener removed. Set `LAKECURSOR_SPARK_CHECKPOINTS=false` to exercise processing-only reports.
 
 ## Spark 4.1 with open-lake-upsert
 

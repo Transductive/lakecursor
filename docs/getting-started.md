@@ -87,6 +87,10 @@ The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v
 
 Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the runtime Spark version (`engine_version`), batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
+## Follow a Delta Lake change feed
+
+On [Spark 4.1](../apache-spark/delta-lake/v4.1.x/README.md), configure `readChangeFeed=true` and call `LakecursorDeltaSpark.watch(reader, endpoint, queryName).load(path)`. Give the writer the same name. Run `mise run smoke:delta-spark-4.1` to see `spark-delta` follow commits through an update and delete.
+
 ## Follow Hudi readers
 
 Select **analytics.clickstream** in the demo on port 7879. This simulated Hudi table shows Flink and Spark at different points on one timeline. The demo supplies illustrative sizes. Real Hudi readers can report a distance in instants with unknown byte lag.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Track Delta Lake 4.5.0 change feeds on Spark 4.1.4 with Scala 2.13.17. Report complete commit versions and optional durable positions, with a native restart smoke test.
+
 ## 0.0.3
 
 **Breaking change for Flink 1.20 users.** Keep the v0.0.2 SDK for jobs on Flink 1.20. For Flink 2.x, choose the JAR that matches both the engine line and the table format. The reader protocol stays at v1.

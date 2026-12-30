@@ -16,6 +16,8 @@ Set `LAKECURSOR_MAX_REPORT_BYTES` or `--max-report-bytes` on the server to limit
 
 Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs and Hudi completion instants as strings to preserve precision.
 
+For Delta Lake, use `format: "Delta Lake"` and `revision_type: "version"`. Send canonical decimal strings for versions including `"0"`. Link version N to N−1 and mark 0 as the root. A Spark completion carries the fully processed version in both `revision` and `spark_batch.revision`. Omit file offsets. A checkpoint report is optional.
+
 For a Hudi table, use `format: "Hudi"`, `revision_type: "instant"` on observations and a 17-digit completion time as the revision. Link adjacent completed write boundaries through `parent`. Omit the parent when the preceding boundary is unknown. Include `committed_at_ms` only when the UTC time is known. A Spark Hudi completion can include `spark_batch` with the matching revision, batch ID and measured batch counters. Omit Iceberg file offsets.
 
 | Type | Required additional fields | Effect |

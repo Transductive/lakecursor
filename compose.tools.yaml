@@ -67,6 +67,20 @@ services:
       - ./NOTICE:/suite/NOTICE:ro
       - spark41-maven:/root/.m2
 
+  delta-spark-4.1-smoke:
+    <<: *spark-smoke
+    working_dir: /suite/apache-spark/delta-lake/v4.1.x
+    volumes:
+      - ./java/pom.xml:/suite/java/pom.xml:ro
+      - ./java/core:/suite/java/core:ro
+      - ./apache-spark/common:/suite/apache-spark/common:ro
+      - ./apache-spark/delta-lake/common:/suite/apache-spark/delta-lake/common:ro
+      - ./apache-spark/delta-lake/v4.1.x/pom.xml:/suite/apache-spark/delta-lake/v4.1.x/pom.xml:ro
+      - ./apache-spark/delta-lake/v4.1.x/src:/suite/apache-spark/delta-lake/v4.1.x/src:ro
+      - ./LICENSE:/suite/LICENSE:ro
+      - ./NOTICE:/suite/NOTICE:ro
+      - delta-spark41-maven:/root/.m2
+
   upsert-smoke:
     profiles: [upsert]
     image: ${LAKECURSOR_UPSERT_IMAGE:-open-lake-upsert:4.1.4}
@@ -283,6 +297,10 @@ services:
       - ./apache-spark/apache-iceberg/v4.1.x/pom.xml:/suite/apache-spark/apache-iceberg/v4.1.x/pom.xml:ro
       - ./apache-spark/apache-iceberg/v4.1.x/src:/suite/apache-spark/apache-iceberg/v4.1.x/src:ro
       - ./apache-spark/apache-iceberg/v4.1.x/README.md:/suite/apache-spark/apache-iceberg/v4.1.x/README.md:ro
+      - ./apache-spark/delta-lake/common:/suite/apache-spark/delta-lake/common:ro
+      - ./apache-spark/delta-lake/v4.1.x/pom.xml:/suite/apache-spark/delta-lake/v4.1.x/pom.xml:ro
+      - ./apache-spark/delta-lake/v4.1.x/src:/suite/apache-spark/delta-lake/v4.1.x/src:ro
+      - ./apache-spark/delta-lake/v4.1.x/README.md:/suite/apache-spark/delta-lake/v4.1.x/README.md:ro
       - ./apache-flink/apache-hudi/common:/suite/apache-flink/apache-hudi/common:ro
       - ./apache-flink/apache-hudi/v2.0.x/pom.xml:/suite/apache-flink/apache-hudi/v2.0.x/pom.xml:ro
       - ./apache-flink/apache-hudi/v2.0.x/src:/suite/apache-flink/apache-hudi/v2.0.x/src:ro
@@ -303,6 +321,7 @@ services:
       - flink23-maven:/cache/flink-2.3
       - spark-maven:/cache/spark
       - spark41-maven:/cache/spark-4.1
+      - delta-spark41-maven:/cache/delta-spark-4.1
       - hudi-flink-maven:/cache/hudi-flink
       - hudi-flink21-maven:/cache/hudi-flink-2.1
       - hudi-spark-maven:/cache/hudi-spark
@@ -317,6 +336,7 @@ volumes:
   hudi-flink21-maven:
   spark41-module:
   spark41-maven:
+  delta-spark41-maven:
   hudi-spark41-maven:
   hudi-spark-maven:
   hudi-flink-maven:

@@ -137,8 +137,29 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                 if !instance.is_empty() {
                     attrs.push(attr("instance", instance));
                 }
-                let hudi = d.format.eq_ignore_ascii_case("hudi");
-                let distance_unit = if hudi { "{instant}" } else { "{snapshot}" };
+                let (distance_unit, distance, checkpoint_distance, duration) =
+                    if d.format.eq_ignore_ascii_case("hudi") {
+                        (
+                            "{instant}",
+                            "lag.instants",
+                            "checkpoint.lag.instants",
+                            "instant.duration",
+                        )
+                    } else if d.format.eq_ignore_ascii_case("delta lake") {
+                        (
+                            "{version}",
+                            "lag.versions",
+                            "checkpoint.lag.versions",
+                            "version.duration",
+                        )
+                    } else {
+                        (
+                            "{snapshot}",
+                            "lag.snapshots",
+                            "checkpoint.lag.snapshots",
+                            "snapshot.duration",
+                        )
+                    };
                 let mut emit =
                     |name: &'static str, unit: &str, value: Option<Value>, start: Option<i64>| {
                         let Some(value) = value else {
@@ -227,11 +248,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                     None,
                 );
                 emit(
-                    if hudi {
-                        "lag.instants"
-                    } else {
-                        "lag.snapshots"
-                    },
+                    distance,
                     distance_unit,
                     lag.revisions.map(|n| Value::AsInt(n as i64)),
                     None,
@@ -251,11 +268,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                         None,
                     );
                     emit(
-                        if hudi {
-                            "checkpoint.lag.instants"
-                        } else {
-                            "checkpoint.lag.snapshots"
-                        },
+                        checkpoint_distance,
                         distance_unit,
                         durable.revisions.map(|n| Value::AsInt(n as i64)),
                         None,
@@ -285,16 +298,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                     (r.completed > 0).then(|| seconds(now - r.completed)),
                     None,
                 );
-                emit(
-                    if hudi {
-                        "instant.duration"
-                    } else {
-                        "snapshot.duration"
-                    },
-                    "s",
-                    r.work.duration_ms.map(seconds),
-                    None,
-                );
+                emit(duration, "s", r.work.duration_ms.map(seconds), None);
                 emit(
                     "processed.bytes",
                     "By",
@@ -575,6 +579,51 @@ mod tests {
             !values
                 .keys()
                 .any(|k| k.contains("snapshot") || k.contains("file"))
+        );
+    }
+
+    #[test]
+    fn delta_reports_version_lag_without_snapshot_metrics() {
+        let mut model = Model::default();
+        let event = Event {
+            dataset: "orders".into(),
+            format: "Delta Lake".into(),
+            consumer: "rollup".into(),
+            engine: "Spark".into(),
+            revision: "0".into(),
+            ..Default::default()
+        };
+        model.apply(
+            Event {
+                kind: OBSERVE.into(),
+                observed_head: true,
+                revision: "1".into(),
+                parent: "0".into(),
+                ..event.clone()
+            },
+            100,
+        );
+        model.apply(
+            Event {
+                kind: PROCESSED.into(),
+                ..event.clone()
+            },
+            200,
+        );
+        let values = gauges(&model, true);
+        assert_eq!(values["lakecursor.reader.lag.versions"], Value::AsInt(1));
+        assert!(!values.contains_key("lakecursor.reader.checkpoint.lag.versions"));
+        assert!(!values.keys().any(|k| k.contains("snapshot")));
+        model.apply(
+            Event {
+                kind: CHECKPOINT.into(),
+                ..event
+            },
+            300,
+        );
+        assert_eq!(
+            gauges(&model, true)["lakecursor.reader.checkpoint.lag.versions"],
+            Value::AsInt(1)
         );
     }
 

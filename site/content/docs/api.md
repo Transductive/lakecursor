@@ -15,6 +15,12 @@ Wrap an existing Flink source or Spark streaming reader. All readers send the sa
 - [LakecursorSpark](api/spark/io/transductive/lakecursor/LakecursorSpark.html) intercepts one load and returns Spark's own DataFrame through [WatchedStream](api/spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorSpark.Config](api/spark/io/transductive/lakecursor/LakecursorSpark.Config.html) chooses the query, catalog table, shared dataset and checkpoint policy.
 
+## Delta Lake on Apache Spark
+
+- [Spark 4.1 Javadoc](api/delta-spark-4.1/index.html)
+- [LakecursorDeltaSpark](api/delta-spark-4.1/io/transductive/lakecursor/LakecursorDeltaSpark.html) observes a named change data feed through Spark's native source offsets.
+- [LakecursorDeltaSpark.Config](api/delta-spark-4.1/io/transductive/lakecursor/LakecursorDeltaSpark.Config.html) selects the query, table path, optional dataset alias and checkpoint policy.
+
 ## Hudi on Apache Flink
 
 - [Flink 2.0 Javadoc](api/hudi-flink/index.html) and [Flink 2.1 Javadoc](api/hudi-flink-2.1/index.html)
