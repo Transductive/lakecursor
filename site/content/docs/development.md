@@ -13,14 +13,14 @@ docker compose --profile smoke up --no-build
 | Service | Public image |
 | --- | --- |
 | `lakecursor` | `ghcr.io/transductive/lakecursor` |
-| `flink` | `ghcr.io/transductive/lakecursor-flink-1.20.6` |
+| `flink` | `ghcr.io/transductive/lakecursor-flink-2.0.2` |
 | `spark` | `ghcr.io/transductive/lakecursor-spark-3.5.7` |
 
 Open [Datasets](http://127.0.0.1:7878/?page=datasets) and choose the `smoke.mixed_*` table. Press Ctrl+C and run `docker compose --profile smoke down` before switching to a local build.
 
 ## Build from source
 
-From the repository root, build and run the same five readers with Docker Compose. The [build override](../../../compose.build.yaml) selects the three local images tagged `:local`.
+From the repository root, run the five readers with Docker Compose. Source builds use Flink 2.0.2 for the mixed and Table Topic jobs. The [build override](../../../compose.build.yaml) selects the three local images tagged `:local`.
 
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build
@@ -58,42 +58,58 @@ The PostgreSQL tests use three separate empty disposable databases. Set `LAKECUR
 ```sh
 mise run up
 mise run smoke:flink
+mise run smoke:flink-2.1
+mise run smoke:flink-2.2
+mise run smoke:flink-2.3
 mise run smoke:spark
+mise run smoke:spark-4.1
 mise run smoke:mixed
 mise run smoke:hudi-spark
+mise run smoke:hudi-spark-4.1
 mise run smoke:hudi-flink
+mise run smoke:hudi-flink-2.1
 ```
 
 The [integration guide](@/docs/testing.md) describes the expected positions and output checks. Run `mvn package` inside the version directory of a reader to build its runtime and Javadoc JARs. For example, from the repository root run
 
 ```sh
-mvn -f apache-flink/apache-iceberg/v1.20/pom.xml package
+mvn -f apache-flink/apache-iceberg/v2.0.x/pom.xml package
 mise run sdk
 ```
 
 ## Reader compatibility
 
-Maven selects one adapter when building the JAR. The directory names follow the engine major and minor version. The POM pins the engine patch and connector release. The support table lists the combinations we test.
+Flink and Spark readers live under `apache-<engine>/apache-<format>/v<major>.<minor>.x/`. The `x` means the patches share an implementation. The POM pins the exact engine and connector versions used in tests. The table lists the combinations we verify.
+
+Flink builds follow the [Apache Iceberg support matrix](https://iceberg.apache.org/multi-engine-support/#apache-flink). Use Iceberg 1.11.0 with Flink 2.0 and 2.1, and Iceberg 1.12.0 with Flink 2.2 and 2.3.
+
+Both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2.1 needs the Jackson version shipped with Spark 4.1.1. Keep dependency constraints in the POM and document them in the reader guide. Only create an exact patch directory when that patch needs different Lakecursor code.
 
 | Source project | Tested dependencies | Artifact ID |
 | --- | --- | --- |
-| [Iceberg on Flink](../../../apache-flink/apache-iceberg/v1.20/README.md) | Flink 1.20.6, Iceberg 1.10.2 | `lakecursor-flink-iceberg-1.20` |
-| [Hudi on Flink](../../../apache-flink/apache-hudi/v1.20/README.md) | Flink 1.20.6, Hudi 1.2.1 | `lakecursor-flink-hudi-1.20` |
-| [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
-| [Hudi on Spark](../../../apache-spark/apache-hudi/v3.5/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakecursor-spark-hudi-3.5_2.12` |
+| [Iceberg on Flink 2.0](../../../apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.11.0 | `lakecursor-flink-iceberg-2.0` |
+| [Iceberg on Flink 2.1](../../../apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.11.0 | `lakecursor-flink-iceberg-2.1` |
+| [Iceberg on Flink 2.2](../../../apache-flink/apache-iceberg/v2.2.x/README.md) | Flink 2.2.2, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.2` |
+| [Iceberg on Flink 2.3](../../../apache-flink/apache-iceberg/v2.3.x/README.md) | Flink 2.3.1, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.3` |
+| [Hudi on Flink 2.0](../../../apache-flink/apache-hudi/v2.0.x/README.md) | Flink 2.0.2, Hudi 1.2.1 | `lakecursor-flink-hudi-2.0` |
+| [Hudi on Flink 2.1](../../../apache-flink/apache-hudi/v2.1.x/README.md) | Flink 2.1.3, Hudi 1.2.1 | `lakecursor-flink-hudi-2.1` |
+| [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
+| [Hudi on Spark](../../../apache-spark/apache-hudi/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakecursor-spark-hudi-3.5_2.12` |
+| [Iceberg on Spark 4.1](../../../apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0 | `lakecursor-spark-iceberg-4.1_2.13` |
+| [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1 | `lakecursor-spark-hudi-4.1_2.13` |
 
 - `java/core` supplies transport and identity. `java/hudi` reads completion timelines for both engines. `java/grpc` builds the optional transport plugin.
-- `apache-flink/common` observes native assignments, worker acknowledgements and checkpoint barriers. Each versioned adapter interprets connector plans, split requests and pending work on restore. An unsupported plan stops observation for that execution. Missing optional detail does not invalidate confirmed processing.
-- `apache-spark/common` filters query runs and queues advancing batches on the driver. The versioned adapter recognizes the connector source and interprets its offsets. A new execution gets a new adapter.
+- `apache-flink/common` observes native assignments, worker acknowledgements and checkpoint barriers. Iceberg shares its adapter and tests across Flink 2.0 through 2.3. Hudi covers Flink 2.0 and 2.1. Iceberg matches worker acknowledgements by ordered file ranges because task class names can change during serialization. Hudi uses its native split IDs. An unsupported plan stops observation for that execution. Missing optional detail does not invalidate confirmed processing.
+- `apache-spark/common` filters query runs and queues advancing batches on the driver. The shared format adapter recognizes the connector source and interprets its offsets. A new execution gets a new adapter.
 - Each format's `common` directory holds reporting code shared by that format's engine versions. Maven compiles these sources directly into each reader.
 
-When adding a new line, keep private field access and offset assumptions in the version directory. Register the module in `xtask/src/java.rs`, add its Compose mounts, guide and CI matrix entry, and run the common contract tests with the connector's native restore tests. Add a new adapter only when compatibility requires different code or a different binary dependency.
+Keep version-specific field access and offset handling in the version directory. Register a new module in `xtask/src/java.rs` to include it in the CI matrix and SDK. Add its Compose mounts and guide, then run the shared contract tests and the connector's native restore tests. Shared artifact IDs use the major and minor numbers. A patch-specific implementation includes all three numbers in its artifact ID. `mise run release:check` verifies these names against the directory and POM.
 
 ## Publish containers
 
 Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes `latest` and `sha-<full commit SHA>` for each image on GHCR.
 
-Update all three commit tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Update the simulator tag in the README and getting-started guide to match. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+Update the Flink image name to match the default reader POM and update all three tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Update the simulator tag in the README and getting-started guide to match. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
 
 ## Check the website
 

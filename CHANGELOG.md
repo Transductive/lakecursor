@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.3
+
+**Breaking change for Flink 1.20 users.** Keep the v0.0.2 SDK for jobs on Flink 1.20. For Flink 2.x, choose the JAR that matches both the engine line and the table format. The reader protocol stays at v1.
+
+- Replace Flink 1.20 with Iceberg 1.11.0 readers for Flink 2.0.2 and 2.1.3 and Iceberg 1.12.0 readers for Flink 2.2.2 and 2.3.1. Hudi supports Flink 2.0.2 and 2.1.3. The default mixed and Table Topic pipelines use Flink 2.0.2.
+- Organize Flink and Spark wrappers by engine, table format and shared release line. Pin the exact tested dependencies in each POM.
+- Add Scala 2.13 reader JARs for Iceberg 1.12.0 on Spark 4.1.4 and Hudi 1.2.1 on Spark 4.1.1. Keep the existing Spark 3.5 JARs and listener APIs.
+- Show the running Spark version in reader details and the revision graph when the listener reports it.
+- Exercise real Iceberg merges, restart and reader positions with `mise run smoke:upsert` and a local open-lake-upsert checkout.
+- Link AutoMQ Table Topic offset batches to their Iceberg snapshots in the revision graph. Inspect Kafka group offsets and table reader positions side by side.
+
 ## 0.0.2
 
 Architecture, build reliability and optional Kafka consumer-group observation. The reader v1 protocol and existing Flink and Spark integration entry points remain compatible.

@@ -1,29 +1,29 @@
 # API Reference
 
-Wrap an existing Flink source or Spark streaming reader. All four integrations send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
+Wrap an existing Flink source or Spark streaming reader. All readers send the same [reader events](@/docs/sdk.md). The Java 17 references below come from the same build as the runtime JARs.
 
 ## Iceberg on Apache Flink
 
-- [Flink Javadoc](api/flink/index.html)
+- [Flink 2.0 Javadoc](api/flink/index.html), [Flink 2.1 Javadoc](api/flink-2.1/index.html), [Flink 2.2 Javadoc](api/flink-2.2/index.html) and [Flink 2.3 Javadoc](api/flink-2.3/index.html)
 - [LakecursorIceberg](api/flink/io/transductive/lakecursor/LakecursorIceberg.html) wraps an existing source and observes the coordinator.
 - [LakecursorClient.Config](api/flink/io/transductive/lakecursor/LakecursorClient.Config.html) identifies a dataset, branch and reader.
 - [LakecursorFlink](api/flink/io/transductive/lakecursor/LakecursorFlink.html) handles ordered streams with explicit application boundaries.
 
 ## Iceberg on Apache Spark
 
-- [Spark Javadoc](api/spark/index.html)
+- [Spark 3.5 Javadoc](api/spark/index.html) and [Spark 4.1 Javadoc](api/spark-4.1/index.html)
 - [LakecursorSpark](api/spark/io/transductive/lakecursor/LakecursorSpark.html) intercepts one load and returns Spark's own DataFrame through [WatchedStream](api/spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorSpark.Config](api/spark/io/transductive/lakecursor/LakecursorSpark.Config.html) chooses the query, catalog table, shared dataset and checkpoint policy.
 
 ## Hudi on Apache Flink
 
-- [Flink Javadoc](api/hudi-flink/index.html)
+- [Flink 2.0 Javadoc](api/hudi-flink/index.html) and [Flink 2.1 Javadoc](api/hudi-flink-2.1/index.html)
 - [LakecursorHudiFlink](api/hudi-flink/io/transductive/lakecursor/LakecursorHudiFlink.html) wraps an existing Hudi Source V2 and observes split acknowledgements.
 - [LakecursorHudiFlink.Config](api/hudi-flink/io/transductive/lakecursor/LakecursorHudiFlink.Config.html) sets a shared dataset alias, reader name and reporting endpoint.
 
 ## Hudi on Apache Spark
 
-- [Spark Javadoc](api/hudi-spark/index.html)
+- [Spark 3.5 Javadoc](api/hudi-spark/index.html) and [Spark 4.1 Javadoc](api/hudi-spark-4.1/index.html)
 - [LakecursorHudiSpark](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.html) observes one Hudi stream and returns Spark's own DataFrame through [WatchedStream](api/hudi-spark/io/transductive/lakecursor/WatchedStream.html).
 - [LakecursorHudiSpark.Config](api/hudi-spark/io/transductive/lakecursor/LakecursorHudiSpark.Config.html) chooses the query, Hudi table root, dataset alias and checkpoint policy.
 

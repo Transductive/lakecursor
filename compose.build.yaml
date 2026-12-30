@@ -10,12 +10,12 @@ services:
         org.opencontainers.image.version: ${LAKECURSOR_BUILD_REVISION:-local}
 
   flink:
-    image: lakecursor-flink-1.20.6:local
+    image: lakecursor-flink-2.0.2:local
     pull_policy: never
     build:
       context: .
       dockerfile: Dockerfile.pipeline
-      args: {ENGINE: flink, LINE: v1.20}
+      args: {ENGINE: flink, LINE: v2.0.x}
       labels: *image_labels
 
   spark:
@@ -24,5 +24,5 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.pipeline
-      args: {ENGINE: spark, LINE: v3.5}
+      args: {ENGINE: spark, LINE: v3.5.x}
       labels: *image_labels

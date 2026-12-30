@@ -150,6 +150,14 @@ impl Event {
             return Err("current and next belong to consumer.progress");
         }
         if let Some(p) = &self.spark_batch {
+            if let Some(version) = &p.engine_version
+                && (version.is_empty()
+                    || version.len() > 128
+                    || version.trim() != version
+                    || version.chars().any(char::is_control))
+            {
+                return Err("invalid Spark engine version");
+            }
             let matches_position = match (self.format.eq_ignore_ascii_case("hudi"), kind) {
                 (true, ReaderProcessed) => {
                     p.revision == self.revision

@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.transductive</groupId>
   <artifactId>lakecursor-java</artifactId>
-  <version>0.0.2</version>
+  <version>0.0.3</version>
   <packaging>pom</packaging>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -67,6 +67,7 @@
             <configuration>
               <compileSourceRoots>
                 <compileSourceRoot>${project.basedir}/src/test/java</compileSourceRoot>
+                <compileSourceRoot>${project.basedir}/../common/src/test/java</compileSourceRoot>
                 <compileSourceRoot>${project.basedir}/../../common/src/test/java</compileSourceRoot>
               </compileSourceRoots>
             </configuration>

@@ -35,10 +35,16 @@ type Guide = (
 const GUIDES:&[Guide]=&[
     ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg or Hudi.", "docs/getting-started.md"),
     ("Start here", "readers", "Reading the graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
-    ("Iceberg", "flink", "Iceberg on Flink", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v1.20/README.md"),
-    ("Iceberg", "spark", "Iceberg on Spark", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5/README.md"),
-    ("Hudi", "hudi-spark", "Hudi on Spark", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5/README.md"),
-    ("Hudi", "hudi-flink", "Hudi on Flink", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v1.20/README.md"),
+    ("Iceberg", "flink", "Iceberg on Flink 2.0", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.0.x/README.md"),
+    ("Iceberg", "flink-2.1", "Iceberg on Flink 2.1", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.1.x/README.md"),
+    ("Iceberg", "flink-2.2", "Iceberg on Flink 2.2", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.2.x/README.md"),
+    ("Iceberg", "flink-2.3", "Iceberg on Flink 2.3", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.3.x/README.md"),
+    ("Iceberg", "spark", "Iceberg on Spark 3.5", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5.x/README.md"),
+    ("Iceberg", "spark-4.1", "Iceberg on Spark 4.1", "Track snapshot progress across a streaming upsert with Scala 2.13.", "apache-spark/apache-iceberg/v4.1.x/README.md"),
+    ("Hudi", "hudi-spark", "Hudi on Spark 3.5", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5.x/README.md"),
+    ("Hudi", "hudi-spark-4.1", "Hudi on Spark 4.1", "Follow a Hudi completion timeline with Spark 4.1.1 and Scala 2.13.", "apache-spark/apache-hudi/v4.1.x/README.md"),
+    ("Hudi", "hudi-flink", "Hudi on Flink 2.0", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v2.0.x/README.md"),
+    ("Hudi", "hudi-flink-2.1", "Hudi on Flink 2.1", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v2.1.x/README.md"),
     ("Integrations", "kafka", "Kafka consumer groups", "Poll Kafka-compatible brokers and observe committed offset lag.", "docs/kafka.md"),
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
@@ -147,10 +153,10 @@ fn guides(root: &Path) -> Result<()> {
         let text = fs::read_to_string(file)?;
         let (_, body) = text.split_once('\n').context("Missing Markdown title")?;
         let mut page = format!(
-            "+++\ntitle = {title:?}\ndescription = {intro:?}\nweight = {}\n[extra]\ncategory = {category:?}\nfirst = {}\napi = {}\n+++\n",
+            "+++\ntitle = {title:?}\ndescription = {intro:?}\nweight = {}\n[extra]\ncategory = {category:?}\nfirst = {}\napi = {:?}\n+++\n",
             index + 1,
             last != category,
-            java::reader(slug).is_some()
+            java::reader(slug).map_or("", |reader| reader.slug)
         );
         let mut start = 0;
         for cap in links.captures_iter(body) {
@@ -256,8 +262,9 @@ fn check(out: &Path) -> Result<()> {
         }
     }
     println!(
-        "Verified {} HTML pages including all four Java APIs",
-        pages.len()
+        "Verified {} HTML pages including {} Java APIs",
+        pages.len(),
+        java::READERS.len()
     );
     Ok(())
 }
@@ -337,7 +344,7 @@ mod tests {
         assert_eq!(
             link(
                 "docs/testing.md",
-                "../apache-flink/apache-iceberg/v1.20/README.md"
+                "../apache-flink/apache-iceberg/v2.0.x/README.md"
             )?,
             "@/docs/flink.md"
         );

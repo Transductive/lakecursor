@@ -74,7 +74,9 @@ impl Reader {
         .map(|value| value.capacity())
         .sum::<usize>();
         let batch = self.spark_batch.as_ref().map_or(0, |batch| {
-            size_of::<SparkBatch>() + batch.revision.capacity()
+            size_of::<SparkBatch>()
+                + batch.revision.capacity()
+                + batch.engine_version.as_ref().map_or(0, String::capacity)
         });
         let splits = self.split_progress.as_ref().map_or(0, |splits| {
             size_of::<SplitProgress>()

@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Event.spark_batch",
         "Event.kafka_offsets",
         "Event.table_materialization",
+        "SparkBatch.engine_version",
         "SparkBatch.file_position",
         "SparkBatch.added_files",
         "SparkBatch.input_rows",

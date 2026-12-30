@@ -14,7 +14,7 @@ Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datas
 For an empty service, run `docker compose up -d lakecursor`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.2 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
 ```
 
 ## Observe Kafka and a mirrored Iceberg table
@@ -79,13 +79,13 @@ Run `mise run smoke:mixed` to start Lakecursor and both pipeline containers agai
 
 ## Watch a Flink reader
 
-With Lakecursor running locally, run `docker compose -f compose.tools.yaml run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKECURSOR_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. See the [Flink module](../apache-flink/apache-iceberg/v1.20/README.md) for the client contract, individual modes and runs up to 20 minutes.
+With Lakecursor running locally, run `docker compose -f compose.tools.yaml run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKECURSOR_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. For other lines use `mise run smoke:flink-2.1`, `mise run smoke:flink-2.2` or `mise run smoke:flink-2.3`. See the guides for [Flink 2.0](../apache-flink/apache-iceberg/v2.0.x/README.md), [Flink 2.1](../apache-flink/apache-iceberg/v2.1.x/README.md), [Flink 2.2](../apache-flink/apache-iceberg/v2.2.x/README.md) or [Flink 2.3](../apache-flink/apache-iceberg/v2.3.x/README.md) for the client contract, individual modes and runs up to 20 minutes.
 
 ## Watch a Spark reader
 
-The [Spark Structured Streaming add-on](../apache-spark/apache-iceberg/v3.5/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `docker compose -f compose.tools.yaml run --rm spark-smoke` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
+The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v3.5.x/README.md) or [4.1](../apache-spark/apache-iceberg/v4.1.x/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `mise run smoke:spark` or `mise run smoke:spark-4.1` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
 
-Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
+Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the runtime Spark version (`engine_version`), batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
 ## Follow Hudi readers
 
@@ -98,7 +98,7 @@ docker compose -f compose.tools.yaml run --rm hudi-spark-smoke
 docker compose -f compose.tools.yaml run --rm hudi-flink-smoke
 ```
 
-See [Hudi on Spark](../apache-spark/apache-hudi/v3.5/README.md) for the query listener and [Hudi on Flink](../apache-flink/apache-hudi/v1.20/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
+See Hudi on [Spark 3.5](../apache-spark/apache-hudi/v3.5.x/README.md) or [Spark 4.1.1](../apache-spark/apache-hudi/v4.1.x/README.md) for the query listener and Hudi on [Flink 2.0](../apache-flink/apache-hudi/v2.0.x/README.md) or [Flink 2.1](../apache-flink/apache-hudi/v2.1.x/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
 
 ## Send two reports
 

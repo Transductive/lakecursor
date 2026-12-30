@@ -4,17 +4,38 @@
 
 From the checkout, run `mise run check` with a Rust toolchain with a linker and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
 
-To follow the five separate CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
+The default Flink tests run on 2.0.2. The `-2.1` tasks run on 2.1.3. Both lines use Iceberg 1.11.0. The Iceberg-only `-2.2` and `-2.3` tasks run on Flink 2.2.2 and 2.3.1 with Iceberg 1.12.0. To follow the CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
 
 ```sh
 mise run up
 mise run smoke:flink
+mise run smoke:flink-2.1
+mise run smoke:flink-2.2
+mise run smoke:flink-2.3
 mise run smoke:spark
+mise run smoke:spark-4.1
 mise run smoke:hudi-flink
+mise run smoke:hudi-flink-2.1
 mise run smoke:hudi-spark
+mise run smoke:hudi-spark-4.1
 mise run smoke:mixed
 mise run stop
 ```
+
+## Spark 4.1 with open-lake-upsert
+
+This optional local test needs the `open-lake-upsert` checkout and its Spark 4.1.4 runtime image. The example assumes sibling repositories. Set `OPEN_LAKE_UPSERT_DIR` to the absolute checkout path and `LAKECURSOR_UPSERT_IMAGE` to a different local image tag if needed.
+
+```sh
+docker build -f ../open-lake-upsert/apache-spark/streaming-upsert/Dockerfile -t open-lake-upsert:4.1.4 ../open-lake-upsert
+mise run up
+mise run smoke:upsert
+mise run stop
+```
+
+The task packages the Iceberg reader, then compiles the sidecar's Scala sources against that JAR inside its Spark image. The image's prebuilt application includes an older reader, so the test excludes that application JAR and verifies where Spark loaded the listener. Neither checkout needs a local Spark installation.
+
+The test runs the sidecar's `Main` twice on a local Iceberg warehouse. The first merge keeps the newest of two rows for key 1 and inserts key 2. After a Spark restart, the next merge updates key 1 and inserts key 3. Both runs must preserve the query checkpoint and report the input table's snapshot, batch ID and zero processing and checkpoint lag to the server. The warehouse disappears with the test container. The reader remains visible in Lakecursor.
 
 ## Kafka consumer groups on AutoMQ
 
@@ -40,7 +61,7 @@ Compose downloads the images automatically. You can also run `docker compose --p
 | Image | Role |
 | --- | --- |
 | `ghcr.io/transductive/lakecursor` | Rust service and UI. Only receives metadata over the Compose network. |
-| `ghcr.io/transductive/lakecursor-flink-1.20.6` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
+| `ghcr.io/transductive/lakecursor-flink-2.0.2` | Creates a fresh bucket and Iceberg table, appends synthetic rows and runs three readers. |
 | `ghcr.io/transductive/lakecursor-spark-3.5.7` | Runs two streaming queries on the same table and checks their output. |
 | `rustfs/rustfs` | Serves Iceberg data, manifests and table metadata over the S3 API on a private network. |
 
@@ -48,7 +69,7 @@ Both pipeline images include Java 17 and their own connector dependencies. Maven
 
 Run `docker compose --profile smoke ps -a` in a second terminal. Both pipelines should exit with code 0. The server and RustFS stay up until you press Ctrl+C. Use `docker compose --profile smoke down` to remove the stack. To run just the service, use `docker compose up -d lakecursor`.
 
-From a checkout, `mise run smoke:mixed` builds the local images, checks both exit codes, stops RustFS and leaves Lakecursor running. The Docker-only source build is `docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
+From a checkout, `mise run smoke:mixed` builds the local images with Flink 2.0.2, checks both exit codes, stops RustFS and leaves Lakecursor running. The Docker-only source build is `docker compose -f compose.yaml -f compose.build.yaml --profile smoke up --build`. The individual connector tests below also require the checkout.
 
 - Three Flink MiniCluster jobs use one, two and three workers. Two Spark Structured Streaming queries admit two and six files per trigger. The audit readers omit checkpoint reports. The Spark audit query still uses a native checkpoint directory.
 - Once all five readers finish snapshot one, the test saves the two-worker Flink job, lets it advance through at least snapshot five and restores the earlier savepoint. It verifies that the position moves backward and that observed lag matches the snapshot chain during catch-up.
@@ -58,9 +79,9 @@ Use `docker compose -f compose.tools.yaml run --rm spark-smoke` for the listener
 
 ## Hudi reader checks
 
-Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../apache-spark/apache-hudi/v3.5/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKECURSOR_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
+Start the main service, then run `docker compose -f compose.tools.yaml run --rm hudi-spark-smoke`. The [Spark test](../apache-spark/apache-hudi/v3.5.x/README.md) uses a local copy-on-write table and a single Spark checkpoint across runs with the listener absent, attached and removed. The output should contain 24 distinct rows. Set `LAKECURSOR_SPARK_CHECKPOINTS=false` to omit the recovery pointer while continuing to use the Spark checkpoint.
 
-Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../apache-flink/apache-hudi/v1.20/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline. After removing the wrapper, the same job restores a native savepoint and reads the next two rows.
+Run `docker compose -f compose.tools.yaml run --rm hudi-flink-smoke` to start a separate [Flink MiniCluster test](../apache-flink/apache-hudi/v2.0.x/README.md). The Hudi Source V2 enumerator and two workers read deterministic splits and records against a local timeline. The test checks that both processing and checkpoint lag fall from one instant to zero. A second MiniCluster test writes two distinct rows with the Hudi Flink sink, reads the resulting Parquet through the wrapped native source and verifies both positions against the active timeline. After removing the wrapper, the same job restores a native savepoint and reads the next two rows.
 
 ## Memory benchmark
 

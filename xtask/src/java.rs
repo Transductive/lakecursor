@@ -22,26 +22,56 @@ pub(crate) struct Reader {
     pub artifact: &'static str,
 }
 
-pub(crate) const READERS: [Reader; 4] = [
+pub(crate) const READERS: [Reader; 10] = [
     Reader {
         slug: "flink",
-        dir: "apache-flink/apache-iceberg/v1.20",
-        artifact: "lakecursor-flink-iceberg-1.20",
+        dir: "apache-flink/apache-iceberg/v2.0.x",
+        artifact: "lakecursor-flink-iceberg-2.0",
+    },
+    Reader {
+        slug: "flink-2.1",
+        dir: "apache-flink/apache-iceberg/v2.1.x",
+        artifact: "lakecursor-flink-iceberg-2.1",
+    },
+    Reader {
+        slug: "flink-2.2",
+        dir: "apache-flink/apache-iceberg/v2.2.x",
+        artifact: "lakecursor-flink-iceberg-2.2",
+    },
+    Reader {
+        slug: "flink-2.3",
+        dir: "apache-flink/apache-iceberg/v2.3.x",
+        artifact: "lakecursor-flink-iceberg-2.3",
     },
     Reader {
         slug: "spark",
-        dir: "apache-spark/apache-iceberg/v3.5",
+        dir: "apache-spark/apache-iceberg/v3.5.x",
         artifact: "lakecursor-spark-iceberg-3.5_2.12",
     },
     Reader {
+        slug: "spark-4.1",
+        dir: "apache-spark/apache-iceberg/v4.1.x",
+        artifact: "lakecursor-spark-iceberg-4.1_2.13",
+    },
+    Reader {
         slug: "hudi-flink",
-        dir: "apache-flink/apache-hudi/v1.20",
-        artifact: "lakecursor-flink-hudi-1.20",
+        dir: "apache-flink/apache-hudi/v2.0.x",
+        artifact: "lakecursor-flink-hudi-2.0",
+    },
+    Reader {
+        slug: "hudi-flink-2.1",
+        dir: "apache-flink/apache-hudi/v2.1.x",
+        artifact: "lakecursor-flink-hudi-2.1",
     },
     Reader {
         slug: "hudi-spark",
-        dir: "apache-spark/apache-hudi/v3.5",
+        dir: "apache-spark/apache-hudi/v3.5.x",
         artifact: "lakecursor-spark-hudi-3.5_2.12",
+    },
+    Reader {
+        slug: "hudi-spark-4.1",
+        dir: "apache-spark/apache-hudi/v4.1.x",
+        artifact: "lakecursor-spark-hudi-4.1_2.13",
     },
 ];
 

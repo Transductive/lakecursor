@@ -34,7 +34,7 @@ class FlinkObserverTest {
         @Override public void close() { closed = true; }
     }
 
-    private static final class Adapter implements SourceAdapter<Object> {
+    private static final class Adapter implements SourceAdapter<Split, Object> {
         final List<String> processed = new ArrayList<>();
         final List<String> checkpoints = new ArrayList<>();
         int progress;

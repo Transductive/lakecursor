@@ -337,7 +337,8 @@ async fn spark_batches_are_scoped_to_spark_and_optional_fields_stay_absent() {
     report["event_id"] = json!("batch");
     report["timestamp_ms"] = json!(200);
     report["spark_batch"] = json!({
-        "batch_id":0,"revision":"1","file_position":1,"added_files":3,"input_rows":0
+        "batch_id":0,"revision":"1","file_position":1,"added_files":3,"input_rows":0,
+        "engine_version":"4.1.4"
     });
     post(&store, &report, 400).await;
     report["engine"] = json!("Spark");
@@ -352,6 +353,7 @@ async fn spark_batches_are_scoped_to_spark_and_optional_fields_stay_absent() {
     assert!(row["processed_ms"].is_null());
     assert!(row["checkpoint_lag"].is_null());
     let html = get(&store, "/?page=consumers").await;
+    assert!(html.contains("Engine</dt><dd>Spark 4.1.4</dd>"));
     assert!(html.contains("Spark micro-batch 0") && html.contains("Input rows</dt><dd>0"));
     assert!(!html.contains("Trigger duration") && !html.contains("Source workers"));
     for (field, value) in [
@@ -359,6 +361,9 @@ async fn spark_batches_are_scoped_to_spark_and_optional_fields_stay_absent() {
         ("file_position", json!(3)),
         ("duration_ms", json!(-1)),
         ("processed_rows_per_second", json!(-0.5)),
+        ("engine_version", json!("")),
+        ("engine_version", json!("4.1\n4")),
+        ("engine_version", json!("x".repeat(129))),
     ] {
         let mut invalid = report.clone();
         invalid["event_id"] = json!(field);
@@ -372,16 +377,18 @@ async fn spark_batches_are_scoped_to_spark_and_optional_fields_stay_absent() {
     post(&store, &report, 400).await;
     report["spark_batch"]["file_position"] = json!(3);
     report["spark_batch"]["batch_id"] = json!(1);
+    report["spark_batch"]
+        .as_object_mut()
+        .unwrap()
+        .remove("engine_version");
     report["spark_batch"]["processed_rows_per_second"] = json!(9.75);
     post(&store, &report, 200).await;
     let row = &overview(&store).await["consumers"][0];
     assert_eq!(row["processed"], "1");
     assert_eq!(row["spark_batch"], report["spark_batch"]);
-    assert!(
-        get(&store, "/?page=consumers")
-            .await
-            .contains("9.75 rows/s")
-    );
+    let html = get(&store, "/?page=consumers").await;
+    assert!(html.contains("9.75 rows/s"));
+    assert!(html.contains("Engine</dt><dd>Spark</dd>"));
     let mut flink = checkpoint("switched", "1");
     flink.consumer = "orders".into();
     flink.engine = "Flink".into();
