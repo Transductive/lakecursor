@@ -988,7 +988,7 @@ function start() {
           el(
             "p",
             null,
-            "Last processed snapshot expired. Processing lag is unknown.",
+            "Last processed revision expired. Processing lag is unknown.",
           ),
         );
       if (

@@ -4,11 +4,11 @@
   <parent>
     <groupId>io.transductive</groupId>
     <artifactId>lakecursor-java</artifactId>
-    <version>0.0.3</version>
+    <version>0.0.4</version>
     <relativePath>../../../java/pom.xml</relativePath>
   </parent>
   <artifactId>lakecursor-spark-delta-4.1_2.13</artifactId>
-  <version>0.0.3</version>
+  <version>0.0.4</version>
   <properties>
     <spark.version>4.1.4</spark.version>
     <scala.version>2.13.17</scala.version>

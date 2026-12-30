@@ -14,7 +14,7 @@ Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datas
 For an empty service, run `docker compose up -d lakecursor`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
 ```
 
 ## Observe Kafka and a mirrored Iceberg table

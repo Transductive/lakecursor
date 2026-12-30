@@ -14,7 +14,7 @@ All three paths use the same generated Rust `Event` and the same validation, ded
 
 Set `LAKECURSOR_MAX_REPORT_BYTES` or `--max-report-bytes` on the server to limit each gRPC message or HTTP request body. The default is 1 MiB (1,048,576 bytes). This is independent of the retained storage budget. When Lakecursor rejects a large worker list with gRPC OUT_OF_RANGE or HTTP 413, Flink retries with the same event ID, reader position and split totals, omitting individual workers. If you set the same byte limit on the JobManager, Flink can send the summary directly. More than 1,024 workers always use aggregate counts.
 
-Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs and Hudi completion instants as strings to preserve precision.
+Every report needs a globally unique `event_id`, a `dataset` qualified across catalogs, and an event type. The `reference` defaults to `main`. The optional `format` is a consistent string per dataset. IDs are opaque, trimmed strings up to 256 bytes. Send Iceberg snapshot IDs, Delta Lake versions and Hudi completion instants as strings to preserve precision.
 
 For Delta Lake, use `format: "Delta Lake"` and `revision_type: "version"`. Send canonical decimal strings for versions including `"0"`. Link version N to N−1 and mark 0 as the root. A Spark completion carries the fully processed version in both `revision` and `spark_batch.revision`. Omit file offsets. A checkpoint report is optional.
 
@@ -29,7 +29,7 @@ For a Hudi table, use `format: "Hudi"`, `revision_type: "instant"` on observatio
 | `consumer.checkpoint` | `consumer`, `revision` | Record the position covered by a completed checkpoint, when available |
 | `consumer.progress` | `consumer`, `current` | Report processing and optional `next` without advancing either completed position |
 
-Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the snapshot commit time. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient.
+Readers can include their `consumer` on metadata reports. Metadata alone creates no reader position. Set `timestamp_ms` to the discovery time and `committed_at_ms` to the revision's commit time when known. For backfill, omit `observed_head`. Only send `revision.expired` when the source confirms expiration. Disappearance from a limited history window is insufficient.
 
 
 - Include optional `instance` and `engine` on consumer reports. Keep the instance stable across its reports. Omit the instance to represent a group-level position.

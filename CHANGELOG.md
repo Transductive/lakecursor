@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.0.4
 
-- Track Delta Lake 4.5.0 change feeds on Spark 4.1.4 with Scala 2.13.17. Report complete commit versions and optional durable positions, with a native restart smoke test.
+Lakecursor now tracks Delta Lake change data feeds on Spark 4.1. The listener uses Spark's source offsets to report the last fully processed commit version. You can keep the original DataFrame, query and checkpoint.
+
+- Use `lakecursor-spark-delta-4.1_2.13-0.0.4.jar` from the SDK with Delta Lake 4.5.0, Spark 4.1.4 and Scala 2.13.17. Upgrade the server before attaching the reader. Delta Lake support is Spark-only.
+- Compare the processed version with the observed log head in the revision graph and OpenTelemetry. Enable checkpoint reporting to track the durable position separately. Missing history leaves lag unknown.
+- Run `mise run up` and `mise run smoke:delta-spark-4.1` from the checkout to test inserts, updates, deletes and a restart without the listener.
+
+See the [Delta Lake setup guide](https://github.com/Transductive/lakecursor/blob/v0.0.4/apache-spark/delta-lake/v4.1.x/README.md) for a Java example and supported source options.
 
 ## 0.0.3
 

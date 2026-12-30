@@ -6,7 +6,7 @@ Use this driver listener for a single path-based Delta change data feed (CDF) in
 
 Tested with Java 17, Apache Spark 4.1.4, Scala 2.13.17 and [`io.delta:delta-spark_4.1_2.13:4.5.0`](https://repo.maven.apache.org/maven2/io/delta/delta-spark_4.1_2.13/4.5.0/). Supply Spark and Delta in your job, including the standard Delta session extension and catalog. The Lakecursor JAR contains only the observer and shared reporting code.
 
-Build this checkout with `mise run sdk` or run `mvn -f apache-spark/delta-lake/v4.1.x/pom.xml package`. Include `lakecursor-spark-delta-4.1_2.13-<version>.jar` with `--jars`. Use a Lakecursor server from the same checkout. The v0.0.3 release predates Delta support.
+Use a Lakecursor server and [reader SDK](https://github.com/Transductive/lakecursor/releases/latest/download/lakecursor-sdk-v1.tar.gz) from v0.0.4 or later. Pass `lakecursor-spark-delta-4.1_2.13-<version>.jar` to Spark with `--jars`. To build the JAR from source, run `mvn -f apache-spark/delta-lake/v4.1.x/pom.xml package` from the repository root.
 
 ## Attach to a feed
 
@@ -36,7 +36,7 @@ The reader reports the transaction log version **through which Spark has finishe
 
 The adapter reads Spark's Delta source offsets on the driver. It does not scan the stream or compute a row maximum. A batch can cover multiple commits, including versions with no row changes. Downstream filtering can also change the maximum version in the output. The version pointer describes source progress.
 
-The graph shows up to 100 recent consecutive version numbers derived from the cached Delta log head plus the reader position. The links describe log order. They do not imply that historical files or CDF rows are still available. The head refreshes on completed batches. Gaps leave lag unknown. The listener sends no estimated file counts, bytes or commit timestamps. Other Spark batch metrics describe the whole trigger.
+On each head advance, the listener reports missing versions from the latest 100 commits in the cached Delta log, plus the reader position. The graph can retain earlier reports. The links describe log order. They do not imply that historical files or CDF rows are still available. The head refreshes on completed batches. Gaps leave lag unknown. The listener sends no estimated file counts, bytes or commit timestamps. Other Spark batch metrics describe the whole trigger.
 
 ## Run the smoke
 

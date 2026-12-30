@@ -2,7 +2,7 @@
 
 ## Local release checks
 
-From the checkout, run `mise run check` with a Rust toolchain with a linker and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
+Install Docker Compose, Rust and a linker, then run `mise run check` from the checkout. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
 
 The default Flink tests run on 2.0.2. The `-2.1` tasks run on 2.1.3. Both lines use Iceberg 1.11.0. The Iceberg-only `-2.2` and `-2.3` tasks run on Flink 2.2.2 and 2.3.1 with Iceberg 1.12.0. To follow the CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
 

@@ -4,11 +4,11 @@
   <parent>
     <groupId>io.transductive</groupId>
     <artifactId>lakecursor-java</artifactId>
-    <version>0.0.3</version>
+    <version>0.0.4</version>
     <relativePath>../../../java/pom.xml</relativePath>
   </parent>
   <artifactId>lakecursor-spark-iceberg-3.5_2.12</artifactId>
-  <version>0.0.3</version>
+  <version>0.0.4</version>
   <properties>
     <spark.version>3.5.7</spark.version>
     <jvm.args>-Xmx2g --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED</jvm.args>

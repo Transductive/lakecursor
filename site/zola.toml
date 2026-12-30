@@ -1,6 +1,6 @@
 base_url = "https://transductive.github.io/lakecursor/"
 title = "Lakecursor"
-description = "Follow Apache Flink and Spark readers across Apache Iceberg snapshots and Apache Hudi completion instants."
+description = "Track Kafka consumer offsets alongside Iceberg and Hudi readers on Flink and Spark. Follow Delta Lake change feeds on Spark 4.1."
 author = "Transductive"
 generate_feeds = false
 

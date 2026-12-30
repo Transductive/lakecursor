@@ -5,7 +5,7 @@
 Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
 Follow Kafka and AutoMQ consumer groups alongside Flink and Spark readers of
 Iceberg and Hudi. Spark 4.1 readers can also track Delta Lake change feeds.
-See each reader's position, lag and resume point.
+See each reader's position and lag, plus its resume point when it reports a checkpoint.
 
 When an AutoMQ Table Topic materializes Kafka records into Iceberg, Lakecursor
 lets you observe a Kafka reader of that topic and direct Flink and Spark readers
@@ -21,7 +21,7 @@ PostgreSQL to keep history across restarts.
 
 ## A First Look
 
-A table adds 12 MB, compacts its files, then adds another 8 MB. A reader that
+An Iceberg table adds 12 MB, compacts its files, then adds another 8 MB. A reader that
 finished before all three commits is **three snapshots and 20 MB behind**.
 Once it processes the first append, two snapshots and 8 MB remain. Crossing
 the rewrite leaves one snapshot and the same 8 MB.
@@ -77,14 +77,14 @@ From a checkout, run:
 mise run smoke:table-topic
 ```
 
-AutoMQ and Confluent Schema Registry materialize schema-encoded orders in an Iceberg table on RustFS through an Iceberg REST catalog. Watch one Kafka group on a regular topic, one on the table topic, and native Flink and Spark readers of the materialized table. The smoke verifies independent offset lag, two Iceberg snapshots, and 24 distinct rows consumed by each table reader. See [the table-topic smoke guide](docs/kafka.md#table-topic-smoke).
+AutoMQ reads the order schema from Confluent Schema Registry and writes orders to an Iceberg table on RustFS through an Iceberg REST catalog. Watch one Kafka group on a regular topic, one on the table topic, and native Flink and Spark readers of the materialized table. The smoke verifies independent offset lag, two Iceberg snapshots, and 24 distinct rows consumed by each table reader. See [the table-topic smoke guide](docs/kafka.md#table-topic-smoke).
 
 ### Quick simulator
 
 To explore Lakecursor with synthetic reports in a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
@@ -176,9 +176,11 @@ and [Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) guides for setup a
 
 ### Delta Lake on Apache Spark
 
-Build the [Spark 4.1 reader](apache-spark/delta-lake/v4.1.x/README.md) and server from this checkout. Delta Lake support is new since v0.0.3.
+Use the [Spark 4.1 reader](apache-spark/delta-lake/v4.1.x/README.md) and server from Lakecursor v0.0.4 or later. Enable change data feed on the table before writing the changes you want to track.
 
 ```java
+import io.transductive.lakecursor.LakecursorDeltaSpark;
+
 var reader = spark.readStream().format("delta").option("readChangeFeed", "true");
 var orders = LakecursorDeltaSpark.watch(reader, "lakecursor", "orders-rollup").load(path);
 ```
@@ -197,7 +199,7 @@ in instants even when byte counts are unknown.
 
 | Component | Current support |
 | --- | --- |
-| [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
+| [Revision graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
 | [Iceberg on Flink 2.0](apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.11.0, streaming sources |
 | [Iceberg on Flink 2.1](apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.11.0, streaming sources |
 | [Iceberg on Flink 2.2](apache-flink/apache-iceberg/v2.2.x/README.md) | Flink 2.2.2, Iceberg 1.12.0, streaming sources |
@@ -235,7 +237,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 | `mise run smoke:flink-2.1` / `mise run smoke:hudi-flink-2.1` | Exercise both Flink 2.1 readers |
 | `mise run smoke:flink-2.2` / `mise run smoke:flink-2.3` | Exercise Iceberg on Flink 2.2 or 2.3 |
 | `mise run smoke:delta-spark-4.1` | Verify Delta change versions and native checkpoint restarts |
-| `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise both Spark 4.1 readers |
+| `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise Iceberg and Hudi on Spark 4.1 |
 | `mise run smoke:upsert` | [Verify open-lake-upsert](docs/testing.md) across a restart |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
 | `mise run stop` | Stop the two local services and preserve volumes |
@@ -248,7 +250,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 
 Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `mise run test:xtask` to check the task runner.
 
-The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five lakehouse smoke suites and both AutoMQ scenarios run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
+The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. CI runs each reader suite, the mixed Iceberg test and both AutoMQ scenarios separately from `check`. See [testing](docs/testing.md) for the scenarios.
 
 Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v2.0.x/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
@@ -258,8 +260,9 @@ For persistent storage, use one server per database. SQLite takes an exclusive l
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-# Set LAKECURSOR_TEST_POSTGRES to a disposable PostgreSQL database and
-# LAKECURSOR_TEST_CAP_POSTGRES and LAKECURSOR_TEST_UI_POSTGRES to separate empty disposable databases.
+# Use a separate empty, disposable database for each PostgreSQL test URL.
+# Set LAKECURSOR_TEST_POSTGRES, LAKECURSOR_TEST_CAP_POSTGRES,
+# LAKECURSOR_TEST_UI_POSTGRES and LAKECURSOR_TEST_ATOMIC_POSTGRES.
 cargo test --locked -- --include-ignored
 ```
 

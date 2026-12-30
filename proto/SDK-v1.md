@@ -18,7 +18,7 @@ For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `
 
 The server accepts up to 1 MiB (1,048,576 bytes) per encoded Protobuf message or JSON body by default. Set `LAKECURSOR_MAX_REPORT_BYTES` or `--max-report-bytes` to change it. An oversized report gets gRPC OUT_OF_RANGE or HTTP 413. Flink retries without worker details and keeps the split counts and pointer. Set the same environment variable on the Java reader to skip the oversized upload and send the summary directly. The storage budget is independent.
 
-HTTP JSON uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for all snapshot IDs, including 64-bit Iceberg IDs. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
+HTTP JSON uses snake_case fields, JSON numbers for counts and times, and `type` for the Protobuf `kind` field. Use strings for every revision ID, including Iceberg snapshot IDs, Hudi completion instants and Delta Lake commit versions. Omit unknown optional values. Zero is a measurement. Omitted strings and flags default to empty and false. Unknown top-level JSON fields are rejected. Upgrade servers before using added fields.
 
 With Basic Auth, send `Authorization: Basic <base64(UTF-8(user + ":" + password))>` on HTTPS or lowercase `authorization` metadata on TLS gRPC. Never follow redirects with report credentials. Preserve any path prefix in the HTTP base. gRPC uses its fixed service path.
 
