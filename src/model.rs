@@ -78,7 +78,7 @@ pub struct Dataset {
     #[serde(skip)]
     pub(crate) last_viewed_ms: Option<i64>,
     pub format: String,
-    // Ordered by Hudi completion instant or event time, then first-seen order.
+    // Ordered by Delta version, Hudi completion instant or event time, then first-seen order.
     pub(crate) next_ordinal: usize,
     pub(crate) timeline: BTreeSet<(i64, usize, String)>,
     pub revisions: HashMap<String, Revision>,

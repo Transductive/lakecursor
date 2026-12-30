@@ -30,7 +30,7 @@ message Event {
   string revision_type = 20; // optional display name, e.g. "snapshot" or "manifest"
   // Metadata discovered by a reader, independent of its own progress.
   bool observed_head = 21; // revision.observed also reports the reference head
-  optional int64 committed_at_ms = 22; // snapshot time, not discovery time
+  optional int64 committed_at_ms = 22; // revision commit time when known
   string operation = 23; // append, replace, delete, overwrite
   // Optional deltas on consumer.processed or consumer.checkpoint.
   optional int64 processed_bytes = 24;
@@ -82,7 +82,8 @@ message KafkaPartition {
 }
 
 // A successful Structured Streaming micro-batch. Iceberg reports an exclusive
-// file position. Hudi reports a completed instant. Counts cover the whole batch.
+// file position. Hudi reports a completed instant and Delta Lake reports a
+// fully processed commit version. Counts cover the whole batch.
 message SparkBatch {
   int64 batch_id = 1;
   string revision = 2;

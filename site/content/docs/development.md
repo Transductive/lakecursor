@@ -2,7 +2,7 @@
 
 ## Run the published images
 
-With Docker Compose installed, run the following in an empty directory. The [standalone file](../../../compose.yaml) pins all three Lakecursor images to the same commit. Use `docker compose --profile smoke config --images` to see the exact tags.
+With Docker Compose installed, run the following in an empty directory. The [standalone file](../../../compose.yaml) pins all three Lakecursor images to the same release. Use `docker compose --profile smoke config --images` to see the exact tags.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
@@ -51,7 +51,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The PostgreSQL tests use three separate empty disposable databases. Set `LAKECURSOR_TEST_POSTGRES`, `LAKECURSOR_TEST_CAP_POSTGRES` and `LAKECURSOR_TEST_UI_POSTGRES` to those URLs, then run `cargo test --locked -- --include-ignored`. The tests exercise storage limits, selective deletion and restart recovery. Use only temporary databases.
+Run `mise run test:postgres` to create disposable databases automatically. For a manual run, set `LAKECURSOR_TEST_POSTGRES`, `LAKECURSOR_TEST_CAP_POSTGRES`, `LAKECURSOR_TEST_UI_POSTGRES` and `LAKECURSOR_TEST_ATOMIC_POSTGRES` to four separate empty, disposable databases. Then run `cargo test --locked -- --include-ignored` to exercise storage limits, selective deletion, atomic writes and restart recovery.
 
 ## Check the clients
 
@@ -63,6 +63,7 @@ mise run smoke:flink-2.2
 mise run smoke:flink-2.3
 mise run smoke:spark
 mise run smoke:spark-4.1
+mise run smoke:delta-spark-4.1
 mise run smoke:mixed
 mise run smoke:hudi-spark
 mise run smoke:hudi-spark-4.1
@@ -79,11 +80,11 @@ mise run sdk
 
 ## Reader compatibility
 
-Flink and Spark readers live under `apache-<engine>/apache-<format>/v<major>.<minor>.x/`. The `x` means the patches share an implementation. The POM pins the exact engine and connector versions used in tests. The table lists the combinations we verify.
+Flink and Spark readers live under `apache-<engine>/<format>/v<major>.<minor>.x/`. The format directories are `apache-iceberg`, `apache-hudi` and `delta-lake`. The `x` means the patches share an implementation. The POM pins the exact engine and connector versions used in tests. The table lists the combinations we verify.
 
 Flink builds follow the [Apache Iceberg support matrix](https://iceberg.apache.org/multi-engine-support/#apache-flink). Use Iceberg 1.11.0 with Flink 2.0 and 2.1, and Iceberg 1.12.0 with Flink 2.2 and 2.3.
 
-Both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2.1 needs the Jackson version shipped with Spark 4.1.1. Keep dependency constraints in the POM and document them in the reader guide. Only create an exact patch directory when that patch needs different Lakecursor code.
+The Spark 4.1 readers share the `v4.1.x` convention. We test Iceberg and Delta Lake on Spark 4.1.4. Hudi 1.2.1 needs the Jackson version shipped with Spark 4.1.1. Keep dependency constraints in the POM and document them in the reader guide. Only create an exact patch directory when that patch needs different Lakecursor code.
 
 | Source project | Tested dependencies | Artifact ID |
 | --- | --- | --- |
@@ -93,9 +94,10 @@ Both Spark 4.1 readers use `v4.1.x`. Iceberg runs on Spark 4.1.4, while Hudi 1.2
 | [Iceberg on Flink 2.3](../../../apache-flink/apache-iceberg/v2.3.x/README.md) | Flink 2.3.1, Iceberg 1.12.0 | `lakecursor-flink-iceberg-2.3` |
 | [Hudi on Flink 2.0](../../../apache-flink/apache-hudi/v2.0.x/README.md) | Flink 2.0.2, Hudi 1.2.1 | `lakecursor-flink-hudi-2.0` |
 | [Hudi on Flink 2.1](../../../apache-flink/apache-hudi/v2.1.x/README.md) | Flink 2.1.3, Hudi 1.2.1 | `lakecursor-flink-hudi-2.1` |
-| [Iceberg on Spark](../../../apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
-| [Hudi on Spark](../../../apache-spark/apache-hudi/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakecursor-spark-hudi-3.5_2.12` |
+| [Iceberg on Spark 3.5](../../../apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2 | `lakecursor-spark-iceberg-3.5_2.12` |
+| [Hudi on Spark 3.5](../../../apache-spark/apache-hudi/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Hudi 1.2.1 | `lakecursor-spark-hudi-3.5_2.12` |
 | [Iceberg on Spark 4.1](../../../apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0 | `lakecursor-spark-iceberg-4.1_2.13` |
+| [Delta Lake on Spark 4.1](../../../apache-spark/delta-lake/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13.17, Delta Lake 4.5.0 | `lakecursor-spark-delta-4.1_2.13` |
 | [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1 | `lakecursor-spark-hudi-4.1_2.13` |
 
 - `java/core` supplies transport and identity. `java/hudi` reads completion timelines for both engines. `java/grpc` builds the optional transport plugin.
@@ -107,9 +109,9 @@ Keep version-specific field access and offset handling in the version directory.
 
 ## Publish containers
 
-Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes `latest` and `sha-<full commit SHA>` for each image on GHCR.
+Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes each image to GHCR under `sha-<full commit SHA>`.
 
-Update the Flink image name to match the default reader POM and update all three tags in [compose.yaml](../../../compose.yaml) together in a follow-up pull request. Update the simulator tag in the README and getting-started guide to match. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+Prepare the release in one pull request. Update the changelog, Cargo version and lockfile, Maven modules, all three tags in [compose.yaml](../../../compose.yaml) and the simulator commands in the README and getting-started guide. Match the pipeline image names to the default reader POMs. After merging, push the matching `v<version>` tag. The release workflow verifies the candidate images with Compose and AutoMQ Table Topics before promoting the version and `latest` tags. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
 
 ## Check the website
 
@@ -118,4 +120,4 @@ mise run site:check
 mise run site:serve
 ```
 
-The build reads the repository guides, builds the Javadocs, renders the site with Zola and checks internal links. The local preview listens on port 8788. GitHub Actions deploys the verified site from the public main branch to [GitHub Pages](https://transductive.github.io/lakecursor/).
+The build reads the repository guides, builds the Javadocs, renders the site with Zola and checks internal links. The local preview listens on port 8788. After publication, GitHub Actions deploys the verified site archive from the release to [GitHub Pages](https://transductive.github.io/lakecursor/).

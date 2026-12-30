@@ -3,10 +3,14 @@ use crate::protocol::Event;
 use std::collections::BTreeSet;
 
 impl Event {
+    fn versioned_spark_batch(&self) -> bool {
+        self.format.eq_ignore_ascii_case("hudi") || self.format.eq_ignore_ascii_case("delta lake")
+    }
+
     // Original v1 protobuf senders omitted the scalar at position zero.
     pub(crate) fn restore_proto_defaults(&mut self) {
         if self.kind == PROGRESS
-            && !self.format.eq_ignore_ascii_case("hudi")
+            && !self.versioned_spark_batch()
             && let Some(batch) = &mut self.spark_batch
         {
             batch.file_position.get_or_insert(0);
@@ -158,7 +162,15 @@ impl Event {
             {
                 return Err("invalid Spark engine version");
             }
-            let matches_position = match (self.format.eq_ignore_ascii_case("hudi"), kind) {
+            if self.format.eq_ignore_ascii_case("delta lake")
+                && !p
+                    .revision
+                    .parse::<i64>()
+                    .is_ok_and(|v| v >= 0 && v.to_string() == p.revision)
+            {
+                return Err("invalid Delta commit version");
+            }
+            let matches_position = match (self.versioned_spark_batch(), kind) {
                 (true, ReaderProcessed) => {
                     p.revision == self.revision
                         && p.file_position.is_none()

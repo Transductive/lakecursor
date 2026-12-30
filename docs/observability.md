@@ -1,6 +1,6 @@
 # OpenTelemetry
 
-Start with `lakecursor.reader.lag.bytes` and `lakecursor.reader.lag.snapshots`, grouped by dataset, branch, consumer and instance. Compare the two when the table is being compacted. A reader can cross several rewritten snapshots without processing additional logical bytes.
+For Iceberg, start with `lakecursor.reader.lag.bytes` and `lakecursor.reader.lag.snapshots`, grouped by dataset, branch, consumer and instance. Compare the two when the table is being compacted. A reader can cross several rewritten snapshots without processing additional logical bytes.
 
 ## Connect the collector
 
@@ -16,16 +16,21 @@ Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an OTLP/gRPC collector address such
 
 ## Metric reference
 
+For Delta Lake, `lakecursor.reader.lag.versions` counts transaction log versions between the last complete source position and the observed head. `lakecursor.reader.checkpoint.lag.versions` uses the optional durable position. A gap in the retained links leaves the distance unknown. Commit versions can include changes that produce no CDF rows. Use the Spark micro-batch measurements for row counts and processing rates.
+
 For Hudi the corresponding series are `lag.instants`, `checkpoint.lag.instants` and `instant.duration`. The distance counts completed write boundaries along known links. Spark reports the batch metrics it can measure and omits file position and file count. The reader may be several instants behind with no byte estimate.
 
-The Rust service emits `lakecursor.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. No snapshot IDs are exported. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKECURSOR_OTEL_CHECKPOINT_LAG=false` to suppress the four checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
+The Rust service emits `lakecursor.reader.*` metrics with dataset, branch, consumer and optional stable instance attributes. Revision IDs stay out of the metric labels. Missing measurements are omitted. Readers without a reported checkpoint emit no checkpoint series. Set `LAKECURSOR_OTEL_CHECKPOINT_LAG=false` to suppress checkpoint lag gauges globally. This defaults to true and leaves checkpoint age and expiration reporting independent. Collector failures are logged independently of ingestion.
 
 | Suffix | Meaning |
 | --- | --- |
-| `lag.bytes`, `lag.records`, `lag.snapshots`, `lag.seconds` | Processing lag in logical data, physical distance and commit time gap |
-| `checkpoint.lag.bytes`, `checkpoint.lag.records`, `checkpoint.lag.snapshots`, `checkpoint.lag.seconds` | Optional lag from the last confirmed checkpoint to the head |
+| `lag.snapshots`, `lag.instants`, `lag.versions` | Distance to the head in Iceberg snapshots, Hudi write instants or Delta Lake versions, respectively |
+| `lag.bytes`, `lag.records`, `lag.seconds` | Processing lag in logical data and commit time when measured |
+| `checkpoint.lag.snapshots`, `checkpoint.lag.instants`, `checkpoint.lag.versions` | Distance from the last confirmed checkpoint to the head in the table's unit |
+| `checkpoint.lag.bytes`, `checkpoint.lag.records`, `checkpoint.lag.seconds` | Optional checkpoint lag in logical data and commit time |
 | `processed.bytes`, `processed.records` | Monotonic cumulative sums of reported work |
-| `processed.rate`, `snapshot.duration` | Last measured throughput in bytes/s and completed interval duration in seconds |
+| `processed.rate` | Last measured throughput in bytes/s |
+| `snapshot.duration`, `instant.duration`, `version.duration` | Duration in seconds when the reader reports a completed interval |
 | `advance.rate`, `incoming.rate`, `catch_up.duration` | Logical bytes/s advanced and added, estimated seconds to head |
 | `processed.age`, `checkpoint.age`, `head.age` | Seconds since processing completion, checkpoint report and head observation |
 | `replaying`, `checkpoint.expiration_confirmed` | 1 when observed, otherwise 0. An unconfirmed expiration does not prove availability. |

@@ -14,7 +14,7 @@ Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datas
 For an empty service, run `docker compose up -d lakecursor`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
 ```
 
 ## Observe Kafka and a mirrored Iceberg table
@@ -86,6 +86,10 @@ With Lakecursor running locally, run `docker compose -f compose.tools.yaml run -
 The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v3.5.x/README.md) or [4.1](../apache-spark/apache-iceberg/v4.1.x/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `mise run smoke:spark` or `mise run smoke:spark-4.1` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
 
 Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the runtime Spark version (`engine_version`), batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
+
+## Follow a Delta Lake change feed
+
+On [Spark 4.1](../apache-spark/delta-lake/v4.1.x/README.md), configure `readChangeFeed=true` and call `LakecursorDeltaSpark.watch(reader, endpoint, queryName).load(path)`. Give the writer the same name. Run `mise run smoke:delta-spark-4.1` to see `spark-delta` follow commits through an update and delete.
 
 ## Follow Hudi readers
 

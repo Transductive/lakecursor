@@ -64,10 +64,10 @@ For gRPC, add `lakecursor-grpc-<version>.jar` alongside the reader JAR and use `
 Compose smoke jobs read the dashboard through `LAKECURSOR_URL`. Override `LAKECURSOR_REPORT_ENDPOINT` to send reports to a separate listener. The smoke images use the thin readers. To test the optional transport, extract the SDK and mount its gRPC JAR into the container. Set `LAKECURSOR_GRPC_JAR` to the mounted path for Maven's integration test classpath. For example, with the SDK extracted in the current directory, run
 
 ```sh
-docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.3.jar:/opt/lakecursor-grpc.jar:ro -e LAKECURSOR_GRPC_JAR=/opt/lakecursor-grpc.jar -e LAKECURSOR_REPORT_ENDPOINT=grpc://lakecursor:50051 flink-smoke
+docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.4.jar:/opt/lakecursor-grpc.jar:ro -e LAKECURSOR_GRPC_JAR=/opt/lakecursor-grpc.jar -e LAKECURSOR_REPORT_ENDPOINT=grpc://lakecursor:50051 flink-smoke
 ```
 
-To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. This does not change Iceberg catalog or data connections. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
+To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. The proxy setting applies only to reporting traffic. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
 
 ## Kafka-compatible brokers
 
@@ -77,6 +77,6 @@ The optional server-side [Kafka collector](../docs/kafka.md) uses the configured
 
 Use `mise run build:images` to build the server and two versioned pipeline images. The server uses a stripped, statically linked musl binary with size optimization and thin LTO. Its scratch image runs as UID 10001 and contains no shell or JVM. Use the HTTP health endpoint from outside the container. The Java 17 images contain the connectors and their own classpaths, so they can run without Maven or a source checkout. See the [mixed smoke setup](../docs/testing.md) for the temporary RustFS network and catalog.
 
-Run `mise run sdk` from the checkout to test and build all four Java 17 readers. Run `mise run sdk:verify` to check the archive, then extract `dist/lakecursor-sdk-v1.tar.gz` into an empty directory. Include the JAR for your engine. The archive includes the schema, test vectors and setup guides. Spark, Flink and Iceberg runtimes are supplied by the application.
+Run `mise run sdk` from the checkout to test and build all Java 17 reader modules. Run `mise run sdk:verify` to check the archive, then extract `dist/lakecursor-sdk-v1.tar.gz` into an empty directory. Choose the JAR for your engine version, table format and, for Spark, Scala binary version. The archive includes the schema, test vectors and setup guides. The application supplies its engine and table connector.
 
 Use `docker compose pull lakecursor` to fetch the pinned server or build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.

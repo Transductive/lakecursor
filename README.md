@@ -3,16 +3,16 @@
 **Where are your streaming readers across Kafka and open table formats?**
 
 Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
-Follow consumer groups on Kafka and AutoMQ alongside Flink and Spark readers of
-Iceberg and Hudi. See where each reader is positioned, how far it is behind,
-and where it could resume.
+Follow Kafka and AutoMQ consumer groups alongside Flink and Spark readers of
+Iceberg and Hudi. Spark 4.1 readers can also track Delta Lake change feeds.
+See each reader's position and lag, plus its resume point when it reports a checkpoint.
 
 When an AutoMQ Table Topic materializes Kafka records into Iceberg, Lakecursor
 lets you observe a Kafka reader of that topic and direct Flink and Spark readers
 of the resulting table in one dashboard. Each reports its native position:
 committed Kafka offsets or processed table revisions.
 
-**Rust · Apache Iceberg · Apache Hudi · Apache Flink · Apache Spark · Apache Kafka · OpenTelemetry**
+**Rust · Apache Iceberg · Delta Lake · Apache Hudi · Apache Flink · Apache Spark · Apache Kafka · OpenTelemetry**
 
 The service receives metadata from lakehouse readers and optionally polls Kafka brokers. It needs no table credentials, producer integration or application heartbeats. Run it in memory with Arrow and DataFusion, or connect
 PostgreSQL to keep history across restarts.
@@ -21,7 +21,7 @@ PostgreSQL to keep history across restarts.
 
 ## A First Look
 
-A table adds 12 MB, compacts its files, then adds another 8 MB. A reader that
+An Iceberg table adds 12 MB, compacts its files, then adds another 8 MB. A reader that
 finished before all three commits is **three snapshots and 20 MB behind**.
 Once it processes the first append, two snapshots and 8 MB remain. Crossing
 the rewrite leaves one snapshot and the same 8 MB.
@@ -77,14 +77,14 @@ From a checkout, run:
 mise run smoke:table-topic
 ```
 
-AutoMQ and Confluent Schema Registry materialize schema-encoded orders in an Iceberg table on RustFS through an Iceberg REST catalog. Watch one Kafka group on a regular topic, one on the table topic, and native Flink and Spark readers of the materialized table. The smoke verifies independent offset lag, two Iceberg snapshots, and 24 distinct rows consumed by each table reader. See [the table-topic smoke guide](docs/kafka.md#table-topic-smoke).
+AutoMQ reads the order schema from Confluent Schema Registry and writes orders to an Iceberg table on RustFS through an Iceberg REST catalog. Watch one Kafka group on a regular topic, one on the table topic, and native Flink and Spark readers of the materialized table. The smoke verifies independent offset lag, two Iceberg snapshots, and 24 distinct rows consumed by each table reader. See [the table-topic smoke guide](docs/kafka.md#table-topic-smoke).
 
 ### Quick simulator
 
 To explore Lakecursor with synthetic reports in a single container, run
 
 ```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.3 --demo
+docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
 ```
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) and use **Consumer** to locate a reader.
@@ -127,6 +127,7 @@ The `x` in source directories such as `v4.1.x` means the wrapper code is shared 
 | Spark 3.5, Scala 2.12 | Iceberg | `lakecursor-spark-iceberg-3.5_2.12` |
 | Spark 3.5, Scala 2.12 | Hudi | `lakecursor-spark-hudi-3.5_2.12` |
 | Spark 4.1, Scala 2.13 | Iceberg | `lakecursor-spark-iceberg-4.1_2.13` |
+| Spark 4.1, Scala 2.13 | Delta Lake | `lakecursor-spark-delta-4.1_2.13` |
 | Spark 4.1, Scala 2.13 | Hudi | `lakecursor-spark-hudi-4.1_2.13` |
 
 For Hudi 1.2.1 use Spark 4.1.1 because its bundled Jackson Scala module requires Databind 2.20.x.
@@ -173,6 +174,19 @@ A partial batch shows its file position while processing lag stays at the last
 completed snapshot. See the [Spark 3.5](apache-spark/apache-iceberg/v3.5.x/README.md)
 and [Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) guides for setup and checkpoint reporting.
 
+### Delta Lake on Apache Spark
+
+Use the [Spark 4.1 reader](apache-spark/delta-lake/v4.1.x/README.md) and server from Lakecursor v0.0.4 or later. Enable change data feed on the table before writing the changes you want to track.
+
+```java
+import io.transductive.lakecursor.LakecursorDeltaSpark;
+
+var reader = spark.readStream().format("delta").option("readChangeFeed", "true");
+var orders = LakecursorDeltaSpark.watch(reader, "lakecursor", "orders-rollup").load(path);
+```
+
+Use the same query name on the writer. Lakecursor tracks fully consumed Delta versions using Spark's source offsets. The original DataFrame retains `_commit_version` and the other change columns. Checkpoint reporting is opt-in.
+
 ### Apache Hudi
 
 For a Hudi table at version 8 or later, start with the Spark listener for [3.5](apache-spark/apache-hudi/v3.5.x/README.md) or [4.1](apache-spark/apache-hudi/v4.1.x/README.md)
@@ -185,7 +199,7 @@ in instants even when byte counts are unknown.
 
 | Component | Current support |
 | --- | --- |
-| [Snapshot graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
+| [Revision graph](docs/readers.md) | Branches, tags, forks, compaction and confirmed expiration |
 | [Iceberg on Flink 2.0](apache-flink/apache-iceberg/v2.0.x/README.md) | Flink 2.0.2, Iceberg 1.11.0, streaming sources |
 | [Iceberg on Flink 2.1](apache-flink/apache-iceberg/v2.1.x/README.md) | Flink 2.1.3, Iceberg 1.11.0, streaming sources |
 | [Iceberg on Flink 2.2](apache-flink/apache-iceberg/v2.2.x/README.md) | Flink 2.2.2, Iceberg 1.12.0, streaming sources |
@@ -193,6 +207,7 @@ in instants even when byte counts are unknown.
 | [Iceberg on Spark](apache-spark/apache-iceberg/v3.5.x/README.md) | Spark 3.5.7, Scala 2.12, Iceberg 1.10.2, single-source micro-batches on main |
 | [Hudi on Spark](apache-spark/apache-hudi/v3.5.x/README.md) | Hudi 1.2.1, Spark 3.5.7, single-source micro-batches |
 | [Iceberg on Spark 4.1](apache-spark/apache-iceberg/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13, Iceberg 1.12.0, single-source micro-batches on main |
+| [Delta Lake on Spark 4.1](apache-spark/delta-lake/v4.1.x/README.md) | Spark 4.1.4, Scala 2.13.17, Delta Lake 4.5.0, single-source change feed |
 | [Hudi on Spark 4.1](apache-spark/apache-hudi/v4.1.x/README.md) | Spark 4.1.1, Scala 2.13, Hudi 1.2.1, single-source micro-batches |
 | [Hudi on Flink 2.0](apache-flink/apache-hudi/v2.0.x/README.md) | Hudi 1.2.1, Flink 2.0.2, streaming Source V2 |
 | [Hudi on Flink 2.1](apache-flink/apache-hudi/v2.1.x/README.md) | Hudi 1.2.1, Flink 2.1.3, streaming Source V2 |
@@ -221,7 +236,8 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 | `mise run smoke:hudi-flink` / `mise run smoke:hudi-spark` | Write and consume Hudi tables |
 | `mise run smoke:flink-2.1` / `mise run smoke:hudi-flink-2.1` | Exercise both Flink 2.1 readers |
 | `mise run smoke:flink-2.2` / `mise run smoke:flink-2.3` | Exercise Iceberg on Flink 2.2 or 2.3 |
-| `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise both Spark 4.1 readers |
+| `mise run smoke:delta-spark-4.1` | Verify Delta change versions and native checkpoint restarts |
+| `mise run smoke:spark-4.1` / `mise run smoke:hudi-spark-4.1` | Exercise Iceberg and Hudi on Spark 4.1 |
 | `mise run smoke:upsert` | [Verify open-lake-upsert](docs/testing.md) across a restart |
 | `mise run smoke:catchup` / `mise run smoke:mixed` | Watch a 100-snapshot backlog or five readers on a shared table |
 | `mise run stop` | Stop the two local services and preserve volumes |
@@ -234,7 +250,7 @@ Run `mise tasks` for the full list. Docker provides Maven. Tasks that use `cargo
 
 Mise delegates multi-step automation to [cargo xtask](xtask/src/main.rs). Run `mise run test:xtask` to check the task runner.
 
-The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. The five lakehouse smoke suites and both AutoMQ scenarios run separately from `check` in CI. See [testing](docs/testing.md) for the scenarios.
+The mixed smoke starts its own local service. For the individual connector tests, start the service with `mise run up`. They send test reports to the selected deployment. Use an isolated instance. CI runs each reader suite, the mixed Iceberg test and both AutoMQ scenarios separately from `check`. See [testing](docs/testing.md) for the scenarios.
 
 Basic Auth is optional and configured through deployment. Set `LAKECURSOR_BASIC_USER` and either `LAKECURSOR_BASIC_PASSWORD_FILE` or `LAKECURSOR_BASIC_PASSWORD` on the server and reporters. Keep the default open deployment on loopback. Use a TLS gateway for remote access. The demo simulates reporters. The [Flink source wrapper](apache-flink/apache-iceberg/v2.0.x/README.md) observes streaming Iceberg plans and split acknowledgements on the coordinator. It preserves native Iceberg checkpoint state. Removing the wrapper and JAR stops reporting and leaves the source restorable with the same UID.
 
@@ -244,8 +260,9 @@ For persistent storage, use one server per database. SQLite takes an exclusive l
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-# Set LAKECURSOR_TEST_POSTGRES to a disposable PostgreSQL database and
-# LAKECURSOR_TEST_CAP_POSTGRES and LAKECURSOR_TEST_UI_POSTGRES to separate empty disposable databases.
+# Use a separate empty, disposable database for each PostgreSQL test URL.
+# Set LAKECURSOR_TEST_POSTGRES, LAKECURSOR_TEST_CAP_POSTGRES,
+# LAKECURSOR_TEST_UI_POSTGRES and LAKECURSOR_TEST_ATOMIC_POSTGRES.
 cargo test --locked -- --include-ignored
 ```
 

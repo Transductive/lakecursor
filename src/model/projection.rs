@@ -2,9 +2,15 @@ use super::{Branch, Dataset, EventKind, MINUTE, Model, Reader, Revision};
 use crate::protocol::Event;
 use std::collections::HashMap;
 
-fn completion_order(id: &str, fallback: i64) -> i64 {
+fn revision_order(format: &str, id: &str, fallback: i64) -> i64 {
+    if format.eq_ignore_ascii_case("delta lake") {
+        return id.parse().unwrap_or(fallback);
+    }
     // A Hudi completion instant sorts chronologically but need not be in UTC.
-    if id.len() == 17 && id.bytes().all(|b| b.is_ascii_digit()) {
+    if format.eq_ignore_ascii_case("hudi")
+        && id.len() == 17
+        && id.bytes().all(|b| b.is_ascii_digit())
+    {
         return id.parse().unwrap_or(fallback);
     }
     fallback
@@ -100,13 +106,14 @@ impl Dataset {
     ) -> bool {
         if !e.format.is_empty() {
             if self.format.is_empty()
-                && e.format.eq_ignore_ascii_case("hudi")
+                && (e.format.eq_ignore_ascii_case("hudi")
+                    || e.format.eq_ignore_ascii_case("delta lake"))
                 && !self.timeline.is_empty()
             {
                 // A custom reporter may identify the table format after the first observations.
                 self.timeline = std::mem::take(&mut self.timeline)
                     .into_iter()
-                    .map(|(t, order, id)| (completion_order(&id, t), order, id))
+                    .map(|(t, order, id)| (revision_order(&e.format, &id, t), order, id))
                     .collect();
             }
             self.format.clone_from(&e.format);
@@ -127,13 +134,7 @@ impl Dataset {
             {
                 self.revisions.entry(e.parent.clone()).or_default().children += 1;
             }
-            let order = |t| {
-                if self.format.eq_ignore_ascii_case("hudi") {
-                    completion_order(&e.revision, t)
-                } else {
-                    t
-                }
-            };
+            let order = |t| revision_order(&self.format, &e.revision, t);
             let rev = self.revisions.entry(e.revision.clone()).or_default();
             rev.last_received = received;
             rev.last_seq = seq;

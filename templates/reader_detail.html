@@ -12,7 +12,7 @@
 </dl>
 </section>
 <section>
-<h3>{% if r.format.eq_ignore_ascii_case("hudi") %}Completion instants{% else %}Revision positions{% endif %}</h3>
+<h3>{% if r.format.eq_ignore_ascii_case("hudi") %}Completion instants{% else if r.format.eq_ignore_ascii_case("delta lake") %}Delta commit versions{% else %}Revision positions{% endif %}</h3>
 <dl>
 <dt>Processed</dt><dd><code>{{ self.value(r.processed) }}</code></dd>
 {% if !r.current.is_empty() %}<dt>In flight</dt><dd><code>{{ r.current }}</code></dd>{% endif %}
@@ -46,7 +46,7 @@
 {% if let Some(p)=r.spark_batch %}
 <section class="spark-detail">
 <h3>Spark micro-batch {{ p.batch_id }}</h3>
-<p>{% if r.format.eq_ignore_ascii_case("hudi") %}Through instant{% else %}End offset in snapshot{% endif %} <code>{{ p.revision }}</code></p>
+<p>{% if r.format.eq_ignore_ascii_case("hudi") %}Through instant{% else if r.format.eq_ignore_ascii_case("delta lake") %}Through _commit_version{% else %}End offset in snapshot{% endif %} <code>{{ p.revision }}</code></p>
 <dl>
 {% if let Some(pos)=p.file_position %}<dt>File position</dt><dd>{{ pos }}{% if let Some(n)=p.added_files %} of {{ n }}{% endif %}</dd>{% endif %}
 {% if p.input_rows.is_some() %}<dt>Input rows</dt><dd>{{ self.metric(*p.input_rows) }}</dd>{% endif %}

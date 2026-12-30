@@ -174,14 +174,16 @@ fn shared_and_patch_specific_artifacts() -> Result<()> {
 
 fn reader_artifact(module: &str, project: roxmltree::Node<'_, '_>) -> Result<String> {
     let mut parts = module.split('/');
-    let mut component = || {
-        parts
-            .next()
-            .and_then(|s| s.strip_prefix("apache-"))
-            .context("Expected apache-<name>")
+    let engine = parts
+        .next()
+        .and_then(|s| s.strip_prefix("apache-"))
+        .context("Expected apache-<engine>")?;
+    let format = match parts.next().context("Missing table format")? {
+        "delta-lake" => "delta",
+        name => name
+            .strip_prefix("apache-")
+            .context("Unknown table format")?,
     };
-    let engine = component()?;
-    let format = component()?;
     let directory = parts.next().context("Missing engine directory")?;
     ensure!(parts.next().is_none(), "Unexpected reader path {module}");
     let property = format!("{engine}.version");

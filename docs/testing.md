@@ -2,7 +2,7 @@
 
 ## Local release checks
 
-From the checkout, run `mise run check` with a Rust toolchain with a linker and Docker Compose. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
+Install Docker Compose, Rust and a linker, then run `mise run check` from the checkout. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.
 
 The default Flink tests run on 2.0.2. The `-2.1` tasks run on 2.1.3. Both lines use Iceberg 1.11.0. The Iceberg-only `-2.2` and `-2.3` tasks run on Flink 2.2.2 and 2.3.1 with Iceberg 1.12.0. To follow the CI smoke scenarios locally, start an isolated server first. These jobs write test reports. The local tasks use HTTP by default. The hosted mixed run also tests the optional gRPC transport.
 
@@ -14,6 +14,7 @@ mise run smoke:flink-2.2
 mise run smoke:flink-2.3
 mise run smoke:spark
 mise run smoke:spark-4.1
+mise run smoke:delta-spark-4.1
 mise run smoke:hudi-flink
 mise run smoke:hudi-flink-2.1
 mise run smoke:hudi-spark
@@ -21,6 +22,10 @@ mise run smoke:hudi-spark-4.1
 mise run smoke:mixed
 mise run stop
 ```
+
+## Delta Lake change feed
+
+Run `mise run smoke:delta-spark-4.1` against the local server. The [Spark 4.1 test](../apache-spark/delta-lake/v4.1.x/README.md) compares emitted `_commit_version` values with observed micro-batches, including a partial initial snapshot and a restart with the listener removed. Set `LAKECURSOR_SPARK_CHECKPOINTS=false` to exercise processing-only reports.
 
 ## Spark 4.1 with open-lake-upsert
 

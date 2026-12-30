@@ -15,7 +15,7 @@ The storage budget is a positive integer in decimal MB. The backend determines w
 2. Tables viewed less recently lose history before more recently viewed ones.
 3. Within equal priority, including all never-viewed tables, receipt time and sequence break ties. Arrow batches containing multiple tables are filtered by row.
 
-Opening a dataset explicitly, selecting a snapshot, or expanding a reader updates one server timestamp per table. The dashboard sends only the dataset name to `POST /api/v1/storage/view`. Opening the automatically selected default graph, polling, live refreshes and incoming reports do not update the timestamp. No user identifiers, sessions or click logs are stored. Only enable this on a trusted dashboard because a client able to call that endpoint can influence eviction order. The server rejects view writes when the option is off.
+Opening a dataset explicitly, selecting a revision, or expanding a reader updates one server timestamp per table. The dashboard sends only the dataset name to `POST /api/v1/storage/view`. Opening the automatically selected default graph, polling, live refreshes and incoming reports do not update the timestamp. No user identifiers, sessions or click logs are stored. Only enable this on a trusted dashboard because a client able to call that endpoint can influence eviction order. The server rejects view writes when the option is off.
 
 **Storage** shows **Last viewed** per table when enabled. The API returns `policy.eviction_policy` and `tables[].last_viewed_ms`. PostgreSQL and SQLite preserve these timestamps across restarts. In-memory mode resets them on restart. The configured age limits still apply to every table.
 
@@ -35,7 +35,7 @@ LAKECURSOR_RETENTION_RULES='{"sales.orders":{"days":14,"consumers":{"orders-roll
 LAKECURSOR_STORAGE_BUDGET_MB=50
 ```
 
-- Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned snapshot metadata follows the table rule.
+- Positive days only. Rules match exact dataset and consumer names across instances and references. Raw reports use the consumer override, then table rule, then global default. Age starts at receipt. Unpinned revision metadata follows the table rule.
 - For persistent storage, Lakecursor enforces the size limit on startup and during ingestion and cleanup. When allocation exceeds the limit it first reclaims unused space, then rolls off reports in batches using the selected eviction policy, targeting about 5% free space. The cap takes precedence over all age rules. A rollover cancels outstanding cleanup previews.
 - Age cleanup runs on startup and hourly. Persistent backends save a recovery snapshot and remove eligible reports in one transaction. Latest reader positions, branch/tag heads, cumulative totals and recent activity aggregates survive. Reader positions and pace samples never pin ancestry. Lakecursor retains a boundary marker when a parent link is pruned. If protected state plus one retained report cannot fit in the persistent database, the write fails with HTTP 507 or gRPC RESOURCE_EXHAUSTED. Increase the cap in that case.
 - **Preview cleanup** counts raw reports matching table, consumer, type and age. Confirming clears just those IDs. A newer preview, scheduled cleanup, restart or two-minute timeout invalidates the token. Manual cleanup leaves graph state intact. Freed pages can be reused and allocated size may stay flat or grow when state is first saved.

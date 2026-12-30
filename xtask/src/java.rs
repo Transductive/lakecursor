@@ -22,7 +22,7 @@ pub(crate) struct Reader {
     pub artifact: &'static str,
 }
 
-pub(crate) const READERS: [Reader; 10] = [
+pub(crate) const READERS: [Reader; 11] = [
     Reader {
         slug: "flink",
         dir: "apache-flink/apache-iceberg/v2.0.x",
@@ -52,6 +52,11 @@ pub(crate) const READERS: [Reader; 10] = [
         slug: "spark-4.1",
         dir: "apache-spark/apache-iceberg/v4.1.x",
         artifact: "lakecursor-spark-iceberg-4.1_2.13",
+    },
+    Reader {
+        slug: "delta-spark-4.1",
+        dir: "apache-spark/delta-lake/v4.1.x",
+        artifact: "lakecursor-spark-delta-4.1_2.13",
     },
     Reader {
         slug: "hudi-flink",
@@ -172,6 +177,8 @@ fn thin(name: &str) -> bool {
     ![
         "org/apache/",
         "io/grpc/",
+        "io/delta/",
+        "scala/",
         "com/google/protobuf/",
         "lakecursor/v1/",
     ]
@@ -379,6 +386,8 @@ pub fn ci() -> Result<()> {
 fn rejects_bundled_runtimes_and_transports() {
     assert!(thin("io/transductive/lakecursor/LakecursorSpark.class"));
     for name in [
+        "io/delta/tables/DeltaTable.class",
+        "scala/Option.class",
         "org/apache/iceberg/Table.class",
         "org/apache/flink/Source.class",
         "io/grpc/Channel.class",

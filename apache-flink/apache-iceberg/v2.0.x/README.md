@@ -4,7 +4,7 @@ Wrap the streaming Iceberg source on the way into Flink. All workers use Iceberg
 
 ## Attach to a pipeline
 
-Use Java 17, Flink 2.0.2 and the Iceberg 1.11.0 runtime for Flink 2.0. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v2.0.x/`, run `mvn package` and include `target/lakecursor-flink-iceberg-2.0-0.0.3.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-2.0:0.0.3` locally.
+Use Java 17, Flink 2.0.2 and the Iceberg 1.11.0 runtime for Flink 2.0. Both runtimes are provided by the job. From `apache-flink/apache-iceberg/v2.0.x/`, run `mvn package` and include `target/lakecursor-flink-iceberg-2.0-0.0.4.jar` in your job. For local Maven use, first run `mvn -f ../../../java/pom.xml -N install` in the same directory. Then `mvn install` installs `io.transductive:lakecursor-flink-iceberg-2.0:0.0.4` locally.
 
 For an existing `env.fromSource(...)` call, replace its first argument with `LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-rollup")`. Keep the existing source UID stable for restores, including when adding or removing Lakecursor. If starting from Iceberg's `buildStream(env)`, use `build()` and pass the correct projected output type to Flink.
 

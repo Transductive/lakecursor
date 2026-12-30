@@ -362,7 +362,7 @@ function start() {
         data.revisions.length +
         " of " +
         data.total +
-        (hudi ? " completion instants" : " revisions") +
+        (hudi ? " completion instants" : data.format === "Delta Lake" ? " commit versions" : " revisions") +
         (linked()
           ? ` · ${materialized} Kafka ${materialized === 1 ? "batch" : "batches"}`
           : "") +
@@ -943,7 +943,7 @@ function start() {
           [
             data.format.toLowerCase() === "hudi"
               ? "End instant"
-              : "End snapshot",
+              : data.format === "Delta Lake" ? "Through _commit_version" : "End snapshot",
             b.revision,
             true,
           ],
@@ -988,7 +988,7 @@ function start() {
           el(
             "p",
             null,
-            "Last processed snapshot expired. Processing lag is unknown.",
+            "Last processed revision expired. Processing lag is unknown.",
           ),
         );
       if (
@@ -1161,7 +1161,7 @@ function start() {
       }
     }
     const pointers = section(
-      data.format.toLowerCase() === "hudi" ? "Timeline" : "Branches & tags",
+      data.format.toLowerCase() === "hudi" ? "Timeline" : data.format === "Delta Lake" ? "Transaction log" : "Branches & tags",
       data.references.length,
     );
     for (const r of data.references) {
