@@ -206,10 +206,13 @@ pub fn package(native: bool) -> Result<()> {
         )?;
         let runtime = jar(dir, artifact, false)?;
         let archive = zip::ZipArchive::new(File::open(&runtime)?)?;
-        ensure!(
-            archive.file_names().all(thin),
-            "Unexpected bundled runtime dependency in {engine}"
-        );
+        for name in archive.file_names() {
+            let name = name.with_context(|| format!("Invalid JAR entry in {engine}"))?;
+            ensure!(
+                thin(&name),
+                "Unexpected bundled runtime dependency in {engine}: {name}"
+            );
+        }
         for path in [runtime, jar(dir, artifact, true)?] {
             files.insert(
                 path.file_name().unwrap().to_string_lossy().into_owned(),

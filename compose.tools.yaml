@@ -22,7 +22,7 @@ services:
 
   spark-smoke: &spark-smoke
     profiles: [test]
-    image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
+    image: maven:3.10.2-eclipse-temurin-17@sha256:cb68835291225380732f90c768c79c4e7eec338c8b017e170af9d62c90478e69
     depends_on: [lakecursor]
     working_dir: /suite/apache-spark/apache-iceberg/v3.5.x
     environment: &spark-environment
@@ -116,7 +116,7 @@ services:
 
   flink-smoke: &flink-smoke
     profiles: [test]
-    image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
+    image: maven:3.10.2-eclipse-temurin-17@sha256:cb68835291225380732f90c768c79c4e7eec338c8b017e170af9d62c90478e69
     depends_on: [lakecursor]
     working_dir: /suite/apache-flink/apache-iceberg/v2.0.x
     environment:
@@ -221,7 +221,7 @@ services:
 
   hudi-flink-smoke: &hudi-flink-smoke
     profiles: [test]
-    image: maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
+    image: maven:3.10.2-eclipse-temurin-17@sha256:cb68835291225380732f90c768c79c4e7eec338c8b017e170af9d62c90478e69
     depends_on: [lakecursor]
     working_dir: /suite/apache-flink/apache-hudi/v2.0.x
     environment:

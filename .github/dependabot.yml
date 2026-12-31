@@ -29,22 +29,56 @@ updates:
       - /java
       - /java/grpc
       - /apache-flink/*/*
-      - /apache-spark/*/*
+      - /apache-spark/apache-iceberg/*
+      - /apache-spark/delta-lake/*
+      - /apache-spark/apache-hudi/v3.5.x
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    # A new engine or Scala binary line needs its own compatible reader artifacts.
+    # Group membership alone would still allow individual minor/major PRs.
+    ignore:
+      - dependency-name: "org.apache.flink:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "org.apache.spark:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "org.scala-lang:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
-      readers:
+      engine-patches:
+        patterns: ["org.apache.flink:*", "org.apache.spark:*", "org.scala-lang:*"]
+        update-types: ["patch"]
+      table-connectors:
+        patterns: ["org.apache.iceberg:*", "org.apache.hudi:*", "io.delta:*"]
+      java-build-and-test:
         patterns: ["*"]
         update-types: ["minor", "patch"]
-      readers-security:
+      reader-runtime-security:
+        applies-to: security-updates
+        patterns: ["org.apache.flink:*", "org.apache.spark:*", "org.scala-lang:*", "org.apache.iceberg:*", "org.apache.hudi:*", "io.delta:*"]
+      java-build-and-test-security:
         applies-to: security-updates
         patterns: ["*"]
+  # Hudi 1.2.1 requires Spark 4.1.1's Jackson line. Review this pin with Hudi upgrades.
+  # Leave updates ungrouped here so a Hudi change gets its own PR.
+  - package-ecosystem: maven
+    directory: /apache-spark/apache-hudi/v4.1.x
+    schedule:
+      interval: weekly
+      day: wednesday
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "org.apache.spark:*"
+        update-types: ["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    # Move the Maven tag together with the CI tools and Compose images.
+    ignore:
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"]
     groups:
       base-images:
         patterns: ["*"]
