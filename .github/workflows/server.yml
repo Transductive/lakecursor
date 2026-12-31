@@ -73,6 +73,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         engine: ${{ fromJSON(needs.rust.outputs.engines) }}
     env:
