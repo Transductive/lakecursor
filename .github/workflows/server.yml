@@ -3,7 +3,24 @@ name: Server and streaming tests
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'site/**', '.github/workflows/docs.yml']
+    # A successful main run can be reused on a release. Never issue a
+    # successful docs-only server run on main. Tags without a run re-test.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**/*.png'
+      - '!docs/**/*.svg'
+      - '!site/**/*.css'
+      - '!site/**/*.html'
+      - '!site/**/*.js'
+      - '!site/**/*.png'
+      - '!site/**/*.jpg'
+      - '!site/**/*.svg'
+      - '!site/**/*.txt'
+      - '!site/**/*.woff2'
+      - '!site/**/*.scss'
+      - '!site/zola.toml'
+      - 'proto/**'
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -11,8 +28,31 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lakecursor-server-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        name: Classify changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh"
+
   rust:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
     outputs:
       engines: ${{ steps.readers.outputs.engines }}
     runs-on: ubuntu-24.04
@@ -57,6 +97,8 @@ jobs:
           retention-days: 1
 
   kafka:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -68,7 +110,8 @@ jobs:
       - run: mise run smoke:table-topic
 
   smoke:
-    needs: rust
+    needs: [changes, rust]
+    if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -99,18 +142,24 @@ jobs:
 
   server-checks:
     name: Server checks
-    needs: [rust, kafka, smoke]
+    needs: [changes, rust, kafka, smoke]
     # A skipped required job can permit a merge. Evaluate every dependency explicitly.
     if: always()
     permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require Rust, Kafka and the entire reader matrix
+      - name: Verify the selected checks
         env:
+          CLASSIFIED: ${{ needs.changes.result }}
+          MODE: ${{ needs.changes.outputs.mode }}
           RUST_RESULT: ${{ needs.rust.result }}
           KAFKA_RESULT: ${{ needs.kafka.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
         run: |
-          echo "rust=$RUST_RESULT kafka=$KAFKA_RESULT smoke=$SMOKE_RESULT"
-          [[ "$RUST_RESULT" == success && "$KAFKA_RESULT" == success && "$SMOKE_RESULT" == success ]]
+          echo "mode=$MODE rust=$RUST_RESULT kafka=$KAFKA_RESULT smoke=$SMOKE_RESULT"
+          [[ "$CLASSIFIED" == success ]]
+          case "$MODE:$RUST_RESULT:$KAFKA_RESULT:$SMOKE_RESULT" in
+            full:success:success:success|docs:skipped:skipped:skipped|site:skipped:skipped:skipped) ;;
+            *) exit 1 ;;
+          esac

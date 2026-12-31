@@ -56,6 +56,9 @@ public final class PlainIcebergJob {
             }
             String point = job.stopWithSavepoint(false, dir.resolve("savepoints").toUri().toString(),
                     SavepointFormatType.CANONICAL).get(30, TimeUnit.SECONDS);
+            // Let the old job finish before counting callbacks from the restored job.
+            // A savepoint path alone does not establish that the observer has closed.
+            job.getJobExecutionResult().get(30, TimeUnit.SECONDS);
             Files.writeString(previous, point);
         } catch (Throwable failure) {
             try { job.cancel(); } catch (Exception ignored) {}
