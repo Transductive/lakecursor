@@ -45,9 +45,11 @@ Mise calls [cargo xtask](../../../xtask/src/main.rs) for multi-step automation. 
 
 ## Update reader dependencies
 
-Dependabot proposes Flink, Spark and Scala patches separately from table connectors and build tools. New engine lines need a matching reader directory and connector. [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) stays on Spark 4.1.1 until a compatible Hudi bundle passes the streaming smoke test.
+Dependabot opens pull requests for JUnit, Maven plugins, GitHub Actions and most Rust crates. Maintainers handle the following dependencies manually, including fixes flagged by security alerts.
 
-When changing Maven, update the CI setup action, both Dockerfiles and `compose.tools.yaml` together. Keep the Temurin 17 variant and use the same multi-platform image digest in all three container definitions. Run `mise run site:check` to rebuild the reader JARs and Javadocs.
+- **Flink, Spark, Scala, Iceberg, Hudi and Delta Lake.** Test the engine and connector together, even for a patch. When a default pipeline changes, update its image name in both Compose files and the release docs. [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) stays on Spark 4.1.1 until a compatible Hudi bundle passes the streaming smoke test.
+- **Apache Avro for Rust.** Check the AutoMQ commit decoder and run `mise run smoke:table-topic` to verify offset ranges against Iceberg snapshots.
+- **Maven and Temurin images.** Align the build and runtime JDKs with the CI setup action. Keep the same Maven image digest in both Dockerfiles and `compose.tools.yaml`. Run `mise run site:check` to rebuild the reader JARs and Javadocs.
 
 ## Check the service
 
