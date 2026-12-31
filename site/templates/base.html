@@ -3,20 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% if page %}{{ page.title }} · {% elif section.path != "/" %}{{ section.title }} · {% endif %}Lakecursor</title>
+<title>{% if page %}{{ page.title }} · {% elif section.path != "/" %}{{ section.title }} · {% endif %}Lakecursor · Transductive</title>
 <meta name="description" content="{% if page %}{{ page.description }}{% else %}{{ config.description }}{% endif %}">
 <link rel="icon" href="{{ get_url(path='lakecursor.svg') }}">
 <link rel="stylesheet" href="{{ get_url(path='site.css') }}">
 <script defer src="{{ get_url(path='site.js') }}"></script>
 </head>
 <body>
+{% set guide = get_section(path="docs/_index.md") %}
 <a class="skip" href="#main">Skip to content</a>
-<header><nav class="wrap" aria-label="Main">
-<a class="logo" href="{{ config.base_url }}"><img width="36" height="36" alt="" src="{{ get_url(path='lakecursor.svg') }}">Lakecursor</a>
-<a href="{{ get_url(path='@/docs/_index.md') }}">Field guide</a>
-<a href="{{ get_url(path='@/docs/api.md') }}">API Reference</a>
-<a class="repo" href="https://github.com/Transductive/lakecursor">GitHub <span aria-hidden="true">↗</span></a>
-</nav></header>
+<nav class="site-header" aria-label="Main">
+  <a href="{{ guide.permalink }}" {% if current_path == guide.path %}aria-current="page"{% endif %}>Guides</a>
+  <a href="{{ get_url(path='@/docs/api.md') }}" {% if page and page.slug == "api" %}aria-current="page"{% endif %}>API</a>
+  <a href="https://github.com/Transductive/lakecursor">GitHub</a>
+  <button id="search-open" aria-label="Search guides" aria-keyshortcuts="Control+k Meta+k" hidden>
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="m12 12 6 6"/></svg>
+    <span>Search</span>
+  </button>
+  <a class="wordmark" href="{{ get_url(path='@/_index.md') }}" aria-label="Lakecursor home">lakecursor<span>.</span></a>
+</nav>
 <main id="main">{% block content %}{% endblock content %}</main>
-<footer><div class="wrap"><span>Lakecursor by <a href="https://transductive.github.io/">Transductive OSS</a></span><a href="{{ get_url(path='@/docs/development.md') }}">Build from source</a><a href="#main">Back to top ↑</a></div></footer>
-</body></html>
+<footer>
+  <span>© {{ now() | date(format="%Y") }} <a href="https://transductive.github.io/">Transductive OSS</a></span>
+  <a href="https://github.com/Transductive/lakecursor/blob/main/LICENSE">MIT</a>
+  <a href="{{ get_url(path='@/docs/development.md') }}">Development</a>
+  <a href="https://github.com/Transductive/lakecursor/releases/latest">Latest release ↗</a>
+</footer>
+<dialog id="search" aria-label="Search the field guide">
+  <form method="dialog">
+    <input type="search" aria-label="Search by guide, topic or version" placeholder="Search guides, topics and versions" autocomplete="off" autofocus>
+    <button aria-label="Close search">Esc</button>
+  </form>
+  <div class="results">
+    {% for doc in guide.pages %}
+    <a href="{{ doc.permalink }}" data-terms="{{ doc.description }}">{{ doc.title }}<small>{{ doc.extra.category }}</small></a>
+    {% for h in doc.toc %}<a href="{{ doc.permalink }}#{{ h.id }}" data-section hidden>{{ h.title | striptags }}<small>{{ doc.title }}</small></a>{% endfor %}
+    {% endfor %}
+    <p id="no-results" hidden>No matches. Try an engine, format or version.</p>
+  </div>
+</dialog>
+</body>
+</html>

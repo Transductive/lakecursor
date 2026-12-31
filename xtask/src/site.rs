@@ -7,8 +7,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     env,
-    fs::{self, File, OpenOptions},
-    io::{self, Cursor, Write},
+    fs::{self, File},
+    io::{self, Cursor},
     path::{Component, Path, PathBuf},
     process::Command,
 };
@@ -176,6 +176,7 @@ fn guides(root: &Path) -> Result<()> {
 fn api_docs(out: &Path) -> Result<()> {
     let version = release::version()?;
     let files = release::sdk(&version)?;
+    let theme = fs::read_to_string("site/javadoc.css")?;
     for reader in java::READERS {
         let root = out.join("api").join(reader.slug);
         let jar = &files[&format!("{}-{version}-javadoc.jar", reader.artifact)];
@@ -190,8 +191,17 @@ fn api_docs(out: &Path) -> Result<()> {
             fs::create_dir_all(target.parent().unwrap())?;
             io::copy(&mut entry, &mut File::create(target)?)?;
         }
-        OpenOptions::new().append(true).open(root.join("stylesheet.css"))?.write_all(
-            b"\n.top-nav{background:#214da9} .nav-bar-cell1-rev{background:#dceaff} body{font-family:system-ui,sans-serif;color:#152038} a:link{color:#2459cc}\n")?;
+        // JDK 17 emits a top-level stylesheet. Newer Javadoc uses resource-files.
+        let (stylesheet, prefix) = if root.join("resource-files/stylesheet.css").is_file() {
+            (root.join("resource-files/stylesheet.css"), "../../..")
+        } else {
+            (root.join("stylesheet.css"), "../..")
+        };
+        let generated = fs::read_to_string(&stylesheet)?;
+        fs::write(
+            stylesheet,
+            format!("@import url('{prefix}/fonts.css');\n{generated}\n{theme}"),
+        )?;
     }
     Ok(())
 }
