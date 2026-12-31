@@ -50,7 +50,7 @@ const GUIDES:&[Guide]=&[
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
-    ("Operations", "observability", "OpenTelemetry", "Export reader metrics and understand gaps in a time series.", "docs/observability.md"),
+    ("Operations", "observability", "OpenTelemetry", "Compare consumer lag in Grafana across Iceberg snapshots, logical bytes and Kafka offsets.", "docs/observability.md"),
     ("Operations", "testing", "Tests and benchmarks", "Reproduce the five-reader run and the 10,000-reader memory benchmark.", "docs/testing.md"),
     ("Reference", "api", "API Reference", "Browse the generated Java APIs and the reporting protocol.", "site/content/docs/api.md"),
     ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),
@@ -136,6 +136,12 @@ fn link(file: &str, url: &str) -> Result<String> {
         return Ok(format!("@/docs/{}.md", g.1));
     }
     ensure!(path.is_file(), "Missing link from {file} to {url}");
+    if let Ok(asset) = path.strip_prefix("site/static") {
+        return Ok(format!(
+            "{BASE}{}",
+            asset.to_string_lossy().replace('\\', "/")
+        ));
+    }
     if FILES.iter().any(|f| Path::new(f) == path) {
         return Ok(format!(
             "{BASE}files/{}",
