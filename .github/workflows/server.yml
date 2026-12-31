@@ -144,6 +144,9 @@ jobs:
           name: smoke-bin
           path: bin
       - name: Exercise ${{ matrix.engine }} against a fresh authenticated server
+        env:
+          # The required SDK job builds and validates each reader's Javadoc JAR.
+          MAVEN_ARGS: -Dmaven.javadoc.skip=true
         run: |
           # Artifact downloads strip executable bits. Both binaries come from this run.
           chmod 700 bin/xtask bin/lakecursor
