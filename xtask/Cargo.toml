@@ -21,7 +21,7 @@ tempfile = "3"
 toml = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 walkdir = "2"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [profile.dev]
 debug = 0
