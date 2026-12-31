@@ -2,7 +2,7 @@
 
 **Where are your streaming readers across Kafka and open table formats?**
 
-Lakecursor is a reader observability tool by **[Transductive](https://github.com/Transductive)**.
+Lakecursor is a reader observability tool by **[Transductive OSS](https://transductive.github.io/)**.
 Follow Kafka and AutoMQ consumer groups alongside Flink and Spark readers of
 Iceberg and Hudi. Spark 4.1 readers can also track Delta Lake change feeds.
 See each reader's position and lag, plus its resume point when it reports a checkpoint.
