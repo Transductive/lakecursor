@@ -96,6 +96,7 @@ fn main() -> Result<()> {
     }
     match task.as_str() {
         "release:check" => release::version().map(|_| ()),
+        "release:validation" => release::validation::select(),
         "release:bundle" => release::bundle(false),
         "release:bundle-published" => release::bundle(true),
         "release:publish" => release::publish(),
