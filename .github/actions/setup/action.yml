@@ -2,8 +2,11 @@ name: Lakecursor build tools
 description: Install pinned mise tools and restore the Java dependency cache when requested
 inputs:
   java:
-    description: Install Java and enable the Maven cache
+    description: Install Java and Maven
     default: 'false'
+  cache-maven:
+    description: Restore the shared SDK cache unless the job manages its own Maven repository
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -18,7 +21,7 @@ runs:
       with:
         distribution: temurin
         java-version: '17.0.21'
-        cache: maven
+        cache: ${{ inputs.cache-maven == 'true' && 'maven' || '' }}
         cache-dependency-path: |
           **/pom.xml
           .github/actions/setup/action.yml

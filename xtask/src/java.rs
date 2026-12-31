@@ -85,8 +85,16 @@ pub(crate) fn reader(slug: &str) -> Option<Reader> {
 }
 
 pub(crate) fn ci_matrix() -> Result<()> {
-    let mut engines = READERS.iter().map(|reader| reader.slug).collect::<Vec<_>>();
-    engines.push("mixed");
+    let mut engines = READERS
+        .iter()
+        .map(|reader| {
+            serde_json::json!({
+                "engine": reader.slug,
+                "pom": format!("{}/pom.xml", reader.dir),
+            })
+        })
+        .collect::<Vec<_>>();
+    engines.push(serde_json::json!({ "engine": "mixed" }));
     println!("{}", serde_json::to_string(&engines)?);
     Ok(())
 }

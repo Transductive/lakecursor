@@ -68,13 +68,15 @@ jobs:
       - run: mise run smoke:table-topic
 
   smoke:
+    name: smoke (${{ matrix.engine }})
     needs: rust
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
-        engine: ${{ fromJSON(needs.rust.outputs.engines) }}
+        include: ${{ fromJSON(needs.rust.outputs.engines) }}
     env:
       LAKECURSOR_SMOKE_ENGINE: ${{ matrix.engine }}
     steps:
@@ -84,6 +86,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           java: 'true'
+          cache-maven: 'false'
+      - name: Restore reader dependencies
+        if: matrix.engine != 'mixed'
+        id: maven
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: reader-maven-3.9.16-${{ runner.os }}-${{ runner.arch }}-${{ matrix.engine }}-pom-${{ hashFiles('java/pom.xml', matrix.pom) }}
+          restore-keys: reader-maven-3.9.16-${{ runner.os }}-${{ runner.arch }}-${{ matrix.engine }}-pom-
       - if: matrix.engine == 'mixed'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -95,6 +106,12 @@ jobs:
           path: bin
       - name: Exercise ${{ matrix.engine }} against a fresh authenticated server
         run: mise run ci:smoke
+      - name: Save reader dependencies on main
+        if: github.ref == 'refs/heads/main' && matrix.engine != 'mixed' && steps.maven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven.outputs.cache-primary-key }}
 
   server-checks:
     name: Server checks
