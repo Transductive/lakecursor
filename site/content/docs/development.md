@@ -111,7 +111,9 @@ Keep version-specific field access and offset handling in the version directory.
 
 Maintainers can run [Publish container images](https://github.com/Transductive/lakecursor/actions/workflows/images.yml) on `main`. The workflow runs the mixed Iceberg smoke on native Linux AMD64 and ARM64 runners. Once both pass, it publishes each image to GHCR under `sha-<full commit SHA>`.
 
-Prepare the release in one pull request. Update the changelog, Cargo version and lockfile, Maven modules, all three tags in [compose.yaml](../../../compose.yaml) and the simulator commands in the README and getting-started guide. Match the pipeline image names to the default reader POMs. After merging, push the matching `v<version>` tag. The release workflow verifies the candidate images with Compose and AutoMQ Table Topics before promoting the version and `latest` tags. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
+Prepare the release in one pull request. Update the changelog, Cargo version and lockfile, Maven modules, all three tags in [compose.yaml](../../../compose.yaml) and the simulator commands in the README and getting-started guide. Match the pipeline image names to the default reader POMs.
+
+After merging, wait for the server and SDK workflows on `main` to pass, then push the matching `v<version>` tag at that commit. The release reuses those checks and the SDK and guide archives for the exact commit. It runs any missing checks and rebuilds expired archives. The release workflow verifies the candidate images with Compose and AutoMQ Table Topics before promoting the version and `latest` tags. Test that file in an empty directory with `docker compose --profile smoke pull` and `docker compose --profile smoke up --no-build`. When a new engine version creates a new package, check that it allows anonymous pulls before merging.
 
 ## Check the website
 

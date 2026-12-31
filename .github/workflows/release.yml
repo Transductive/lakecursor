@@ -12,26 +12,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validation:
+    if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      server: ${{ steps.main.outputs.server }}
+      docs: ${{ steps.main.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - uses: ./.github/actions/setup
+      - id: main
+        name: Find successful main checks for the tagged commit
+        run: cargo xtask release:validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   verify:
+    needs: validation
+    if: needs.validation.outputs.server == ''
     uses: ./.github/workflows/server.yml
   docs:
+    needs: validation
+    if: needs.validation.outputs.docs == ''
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/docs.yml
   images:
-    needs: [verify, docs]
+    needs: [validation, verify, docs]
+    # Only an explicit main run ID permits skipping its corresponding fallback.
+    if: >-
+      !cancelled() && needs.validation.result == 'success' &&
+      (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && needs.validation.outputs.server != '')) &&
+      (needs.docs.result == 'success' || (needs.docs.result == 'skipped' && needs.validation.outputs.docs != ''))
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/images.yml
   release:
-    if: github.repository == 'Transductive/lakecursor' && github.event.repository.private == false
-    needs: [verify, docs, images]
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.validation.result == 'success' }}
+    needs: [validation, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
+      actions: read
       contents: write
       packages: write
     steps:
@@ -45,6 +78,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sdk-and-field-guide
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validation.outputs.docs || github.run_id }}
+          digest-mismatch: error
           path: dist
       - name: Pull and test the public versioned Compose images
         run: mise run smoke:published
@@ -64,6 +100,7 @@ jobs:
         run: mise run release:publish
   deploy-guide:
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

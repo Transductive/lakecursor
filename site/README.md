@@ -26,4 +26,6 @@ The [documentation workflow](../.github/workflows/docs.yml) uploads `dist/lakecu
 
 Run `mise run package` to build the SDK, site and Linux amd64 image locally. The task probes a temporary container on an ephemeral loopback port and writes `dist/SHA256SUMS`. Nothing is published.
 
-The [release workflow](../.github/workflows/release.yml) runs on version tags whose commit is on `main`. It reruns the server, streaming and documentation checks, builds and tests Linux images for AMD64 and ARM64, and publishes them to GHCR. Each GitHub Release includes the Linux AMD64 server image, SDK, site and `SHA256SUMS`. The release check requires a matching tag, Rust package, lockfile and Maven versions. The release uses the matching entry in [CHANGELOG.md](../CHANGELOG.md).
+The [release workflow](../.github/workflows/release.yml) runs on version tags whose commit is on `main`. It reuses successful server and SDK checks from a push to `main` at the exact tagged commit. It waits up to 15 minutes for checks in progress, then runs any unverified suite on the tag. A missing or expired SDK and guide artifact also triggers a fresh package build. To avoid waiting, push the tag after both workflows pass on `main`.
+
+Every release checks the tag against the Rust package, lockfile and Maven versions, builds and tests Linux images for AMD64 and ARM64, and publishes them to GHCR. Each GitHub Release includes the Linux AMD64 server image, SDK, site and `SHA256SUMS`. The release uses the matching entry in [CHANGELOG.md](../CHANGELOG.md).

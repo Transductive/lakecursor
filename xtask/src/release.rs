@@ -1,4 +1,5 @@
 use crate::{Container, Run, SDK, SITE, docker, java, wait_ready};
+pub(crate) mod validation;
 use anyhow::{Context, Result, ensure};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sha2::{Digest, Sha256};
