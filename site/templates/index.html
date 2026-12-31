@@ -1,47 +1,61 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="sky">
-<section class="wrap hero">
-<div>
-<p class="eyebrow">Kafka &amp; open table formats · by Transductive</p>
-<h1>Where are your <span>streaming readers?</span></h1>
-<p class="lead">Track Kafka and AutoMQ consumer groups, Flink and Spark readers of Iceberg and Hudi, and Spark 4.1 readers of Delta Lake change feeds. Follow the same data from an AutoMQ Table Topic to its materialized Iceberg table, with each reader's own position and lag.</p>
-<div class="links"><a class="primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started <span>→</span></a>
-<a href="{{ get_url(path='@/docs/_index.md') }}">Read the field guide</a></div>
+<div class="column">
+  <header class="intro">
+    <h1>Lakecursor<span>.</span></h1>
+    <p>Track reader positions and lag across Kafka and open table formats. <a href="#run">Run locally ↓</a></p>
+  </header>
+
+  <section class="example" aria-labelledby="dataset">
+    <div class="heading">
+      <h2 id="dataset">sales.orders <small>/ main</small></h2>
+      <a class="label" href="{{ get_url(path='@/docs/readers.md') }}">Iceberg example ↗</a>
+    </div>
+    <div class="graph" id="graph" role="group" aria-label="Select a snapshot to move the reader">
+      <div class="pointer processed">Processed</div>
+      <div class="rail">
+        <button data-node="0" aria-label="Process through snapshot 41, start">41<small>Start</small></button>
+        <button data-node="1" aria-label="Process through snapshot 42, 12 MB added" aria-pressed="true">42<small>+12 MB</small></button>
+        <button data-node="2" aria-label="Process through snapshot 43, rewrite">43<small>Rewrite</small></button>
+        <button data-node="3" aria-label="Process through snapshot 44, 8 MB added">44<small>+8 MB</small></button>
+      </div>
+      <div class="pointer checkpoint">Checkpoint</div>
+      <div class="pointer head">Head</div>
+    </div>
+    <div class="measures">
+      <div>Processing lag<strong id="lag">8 MB</strong></div>
+      <div>Checkpoint lag<strong>20 MB</strong></div>
+      <button class="step" id="advance">Next snapshot →</button>
+    </div>
+    <p aria-live="polite" id="explain">Snapshot 42 is complete. The next commit rewrites existing files.</p>
+  </section>
+
+  <section class="directory" aria-labelledby="readers">
+    <div class="heading"><h2 id="readers">Readers</h2><span class="label">Supported engines</span></div>
+    {% for format in ["Iceberg", "Hudi", "Delta Lake", "Kafka"] %}
+    <details>
+      <summary><strong>{% if format != "Delta Lake" %}Apache {% endif %}{{ format }}</strong>
+        <span>{% if format == "Kafka" %}Broker polling{% elif format == "Delta Lake" %}Spark 4.1{% else %}Flink · Spark{% endif %}</span>
+        <i aria-hidden="true"></i>
+      </summary>
+      {% if format == "Kafka" %}
+      <a href="{{ get_url(path='@/docs/kafka.md') }}">Consumer groups and partition offsets <span>Kafka · AutoMQ →</span></a>
+      <a href="{{ get_url(path='@/docs/kafka.md') }}#table-topic-smoke">From offsets to Iceberg snapshots <span>AutoMQ Table Topics →</span></a>
+      {% else %}
+      {% for doc in guide.pages %}{% if doc.extra.category == format %}
+      <a href="{{ doc.permalink }}">{{ doc.title }} <span>Guide →</span></a>
+      {% endif %}{% endfor %}
+      {% endif %}
+    </details>
+    {% endfor %}
+  </section>
+
+  <section class="run" aria-labelledby="run">
+    <div class="heading"><h2 id="run">Run locally</h2><span class="label">Docker Compose</span></div>
+    <p>Watch three Flink jobs and two Spark queries catch up on the same Iceberg table. Run these commands in an empty directory.</p>
+    {{ section.content | safe }}
+    <p>Open <a href="http://127.0.0.1:7878/?page=datasets">Datasets</a>, select <code>smoke.mixed_*</code> and choose <strong>Go live</strong>.</p>
+    <a class="more" href="{{ get_url(path='@/docs/getting-started.md') }}">Read the setup guide →</a>
+  </section>
 </div>
-<div class="example" aria-label="Interactive snapshot example">
-<div class="titlebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg><b>sales.orders</b><span>main</span><small>Example</small></div>
-<div class="graph" id="graph">
-<div class="pointer processed">Processed</div>
-<div class="rail">
-<button data-node="0" aria-label="Process through snapshot 41">41<small>Start</small></button>
-<button data-node="1" aria-label="Process through snapshot 42" aria-pressed="true">42<small>+12 MB</small></button>
-<button data-node="2" aria-label="Process through snapshot 43">43<small>Rewrite</small></button>
-<button data-node="3" aria-label="Process through snapshot 44">44<small>+8 MB</small></button>
-</div>
-<div class="pointer checkpoint">Checkpoint</div>
-<div class="pointer head">Head</div>
-</div>
-<div class="measures">
-<div>Processing lag<strong id="lag">8 MB</strong></div>
-<div>Checkpoint lag<strong>20 MB</strong></div>
-<button class="step" id="advance">Next snapshot →</button>
-</div>
-<p class="explain" aria-live="polite" id="explain">Snapshot 42 is complete. The next commit rewrites existing files.</p>
-</div>
-</section></div>
-<section class="wrap start">
-<div><p class="eyebrow">A first look</p>
-<h2>Watch five readers catch up</h2>
-<p>Run Docker Compose in an empty directory to pull the Lakecursor images. Open <a href="http://127.0.0.1:7878/?page=datasets">Datasets</a> and choose <strong>Go live</strong> to follow Flink and Spark on the same Iceberg table.</p>
-<a href="{{ get_url(path='@/docs/testing.md') }}">See how the smoke test works →</a><p>For the Kafka-to-Iceberg path, run <code>mise run smoke:table-topic</code> from a checkout to watch Kafka, Flink and Spark readers of an AutoMQ Table Topic.</p><a href="{{ get_url(path='@/docs/kafka.md') }}#table-topic-smoke">Connect Kafka and try Table Topics →</a></div>
-<div class="sample"><div class="label">Terminal <span>Docker Compose</span></div>{{ section.content | safe }}</div>
-</section>
-<section class="wrap learn">
-<p class="eyebrow">The field guide</p><h2>Follow a streaming reader</h2>
-<div class="grid">{% for slug in ["flink","flink-2.1","flink-2.2","flink-2.3","spark","spark-4.1","delta-spark-4.1","readers","hudi-flink","hudi-flink-2.1","hudi-spark","hudi-spark-4.1","kafka","api","storage","observability","deployment"] %}
-{% set doc = get_page(path="docs/" ~ slug ~ ".md") %}
-<a class="item" href="{{ doc.permalink }}"><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
-{% endfor %}</div>
-</section>
 {% endblock content %}

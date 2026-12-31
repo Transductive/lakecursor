@@ -40,7 +40,58 @@ for (const code of document.querySelectorAll("pre > code")) {
     }
     setTimeout(() => { copy.textContent = "Copy"; }, 1800);
   });
-  const label = code.closest(".sample")?.querySelector(".label");
-  if (label) label.append(copy);
-  else code.before(copy);
+  code.before(copy);
+}
+
+// Keep the search index in the generated HTML so nested and offline links work.
+const search = document.getElementById("search");
+const openSearch = document.getElementById("search-open");
+if (search?.showModal && openSearch) {
+  const input = search.querySelector("input");
+  const items = [...search.querySelectorAll("a")].map(link => ({
+    link,
+    text: [link.firstChild.textContent, link.lastChild.textContent, link.dataset.terms]
+      .join(" ").toLowerCase()
+  }));
+  const results = search.querySelector(".results");
+  function filter() {
+    const terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let count = 0;
+    for (const { link, text } of items) {
+      link.hidden = terms.length ? !terms.every(t => text.includes(t)) : link.hasAttribute("data-section");
+      if (!link.hidden) count++;
+    }
+    document.getElementById("no-results").hidden = count > 0;
+    results.scrollTop = 0;
+  }
+  function open() {
+    input.value = "";
+    filter();
+    search.showModal();
+    input.focus();
+  }
+  openSearch.hidden = false;
+  openSearch.addEventListener("click", open);
+  input.addEventListener("input", filter);
+  results.addEventListener("click", event => {
+    if (event.target.closest("a")) search.close();
+  });
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      open();
+    }
+  });
+  search.addEventListener("keydown", event => {
+    const links = [...results.querySelectorAll("a:not([hidden])")];
+    if (event.key === "Enter" && event.target === input) {
+      event.preventDefault();
+      links[0]?.click();
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = links.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+      (links[next] || input).focus();
+    }
+  });
 }

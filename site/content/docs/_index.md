@@ -1,8 +1,8 @@
 +++
-title = "The field guide"
+title = "Field guide"
 sort_by = "weight"
 template = "guides.html"
 page_template = "page.html"
 +++
 
-Start with a disposable Kafka topic or open table format, attach a reader, then check its position against what the job actually read. The AutoMQ Table Topic scenario brings both into a single deployment.
+Run a local example, connect a reader or look up a specific engine version.

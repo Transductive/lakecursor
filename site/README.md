@@ -1,6 +1,8 @@
 # Lakecursor field guide
 
-The site uses Zola 0.23.6, the Rust static site generator. The blue and gray palette and the three-layer icon come from the Lakecursor dashboard. The homepage example runs entirely in the browser and uses four illustrative snapshot labels. It never contacts a Lakecursor instance.
+The site uses Zola 0.23.6 and follows [Basis](https://transductive.github.io/basis/) for typography, spacing and navigation. Lakecursor uses blue for reader positions and links. The homepage example and guide search run entirely in the browser. Search matches guide titles, descriptions and section headings. Press Ctrl+K or ⌘K to open it.
+
+DM Sans and IBM Plex Mono are served locally. Their SIL Open Font Licenses are included in [static/fonts](static/fonts). Keep the four snapshot labels, operations and lag values in sync with the [graph guide](../docs/readers.md).
 
 ## Preview locally
 

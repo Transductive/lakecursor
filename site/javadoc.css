@@ -1,0 +1,45 @@
+/* The generated docs keep their own navigation, search and theme controls. */
+:root {
+  --body-font-family:"DM Sans",system-ui,sans-serif;
+  --block-font-family:var(--body-font-family);
+  --code-font-family:"IBM Plex Mono",ui-monospace,monospace;
+  --body-background-color:#faf9f6;
+  --body-text-color:#242624;
+  --block-text-color:#242624;
+  --navbar-background-color:#faf9f6;
+  --navbar-text-color:#242624;
+  --subnav-background-color:#eeeee9;
+  --table-header-color:#eeeee9;
+  --even-row-color:#fefdfb;
+  --odd-row-color:#f6f5f1;
+  --selected-background-color:#2258cc;
+  --selected-text-color:white;
+  --title-color:#242624;
+  --link-color:#2258cc;
+  --link-color-active:#1744a4;
+  --toc-background-color:#faf9f6;
+}
+:root[data-theme="theme-dark"] {
+  --navbar-background-color:#1b1e24;
+  --selected-background-color:#93b6ff;
+  --selected-text-color:#1b1e24;
+  --link-color:#93b6ff;
+}
+h1.title { font-size:32px; letter-spacing:-.05em }
+a[href]:hover,a[href]:focus { text-decoration:underline; text-underline-offset:.2em }
+
+/* JDK 17 does not use theme variables. */
+body,body .block,body .description,body .summary,body .details { font-family:var(--body-font-family); color:var(--body-text-color) }
+body pre,body code,body .member-signature,body .type-signature,.top-nav,.sub-nav { font-family:var(--code-font-family) }
+body { background:var(--body-background-color) }
+.top-nav,.top-nav a:link,.top-nav a:active,.top-nav a:visited { background:var(--navbar-background-color); color:var(--navbar-text-color) }
+a:link,a:visited,.header .sub-title a { color:var(--link-color) }
+a[href]:hover,a[href]:focus,.top-nav a:hover { color:var(--link-color-active) }
+.title { color:var(--title-color) }
+.sub-nav,.table-header,div.table-tabs > button.table-tab { background:var(--subnav-background-color); color:var(--body-text-color) }
+.even-row-color { background:var(--even-row-color) }
+.odd-row-color { background:var(--odd-row-color) }
+.nav-bar-cell1-rev,.caption span,div.table-tabs > button.active-table-tab {
+  background:var(--selected-background-color); color:var(--selected-text-color);
+}
+.caption span a:link,.caption span a:visited { color:var(--selected-text-color) }
