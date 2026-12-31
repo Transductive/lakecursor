@@ -38,6 +38,12 @@ Contributions require that approval and passing Rust, packaging and streaming
 checks. Changes to the diff dismiss previous approvals. Only @MarquisC can
 override review or CI requirements when merging a pull request.
 
+Keep two GitHub Actions checks required on `main`. [`Server checks`](.github/workflows/server.yml)
+requires Rust, Kafka and every smoke test selected by `cargo xtask ci:matrix`,
+including the mixed reader test. [`package`](.github/workflows/docs.yml) covers
+the SDK, field guide and workflow checks. When adding a reader, register it in
+[`READERS`](xtask/src/java.rs) so the matrix and merge check cover it automatically.
+
 Update the connector README and Javadocs alongside API changes. Run
 `mise run site:check` to verify the published examples and links.
 Lakecursor contributions are distributed under the [MIT license](LICENSE).

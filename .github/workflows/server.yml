@@ -43,7 +43,9 @@ jobs:
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - id: readers
         name: Resolve supported reader matrix
-        run: echo "engines=$(cargo xtask ci:matrix)" >> "$GITHUB_OUTPUT"
+        run: |
+          engines=$(cargo xtask ci:matrix)
+          echo "engines=$engines" >> "$GITHUB_OUTPUT"
       - run: mise run ci:rust
         env:
           LAKECURSOR_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -93,3 +95,21 @@ jobs:
           path: bin
       - name: Exercise ${{ matrix.engine }} against a fresh authenticated server
         run: mise run ci:smoke
+
+  server-checks:
+    name: Server checks
+    needs: [rust, kafka, smoke]
+    # A skipped required job can permit a merge. Evaluate every dependency explicitly.
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require Rust, Kafka and the entire reader matrix
+        env:
+          RUST_RESULT: ${{ needs.rust.result }}
+          KAFKA_RESULT: ${{ needs.kafka.result }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        run: |
+          echo "rust=$RUST_RESULT kafka=$KAFKA_RESULT smoke=$SMOKE_RESULT"
+          [[ "$RUST_RESULT" == success && "$KAFKA_RESULT" == success && "$SMOKE_RESULT" == success ]]
