@@ -1,0 +1,54 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directories: ["/", "/xtask"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      rust:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      rust-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: maven
+    directories:
+      - /java
+      - /java/grpc
+      - /apache-flink/*/*
+      - /apache-spark/*/*
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      readers:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      readers-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      base-images:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      base-images-security:
+        applies-to: security-updates
+        patterns: ["*"]
