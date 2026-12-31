@@ -30,7 +30,7 @@ If you use mise, `mise run smoke:mixed` builds the same images, checks both pipe
 
 ## Run project tasks
 
-Install [mise](https://mise.jdx.dev/), Docker Compose and a current stable Rust toolchain with a linker. On Windows, the default MSVC toolchain needs the Visual Studio C++ build tools and Windows SDK. The Docker builds provide Java 17 and Maven 3.9.
+Install [mise](https://mise.jdx.dev/), Docker Compose and a current stable Rust toolchain with a linker. On Windows, the default MSVC toolchain needs the Visual Studio C++ build tools and Windows SDK. Docker and CI use Temurin 17 and Maven 3.10.2.
 
 Review `mise.toml` before trusting the checkout. Use the same commands on Windows, macOS and Linux.
 
@@ -42,6 +42,12 @@ mise run package
 ```
 
 Mise calls [cargo xtask](../../../xtask/src/main.rs) for multi-step automation. The task runner has a separate manifest and lockfile so running it does not build the server. Run `mise run test:xtask` to check the runner itself. Use `mise tasks` for the full list.
+
+## Update reader dependencies
+
+Dependabot proposes Flink, Spark and Scala patches separately from table connectors and build tools. New engine lines need a matching reader directory and connector. [Hudi on Spark 4.1](../../../apache-spark/apache-hudi/v4.1.x/README.md) stays on Spark 4.1.1 until a compatible Hudi bundle passes the streaming smoke test.
+
+When changing Maven, update the CI setup action, both Dockerfiles and `compose.tools.yaml` together. Keep the Temurin 17 variant and use the same multi-platform image digest in all three container definitions. Run `mise run site:check` to rebuild the reader JARs and Javadocs.
 
 ## Check the service
 
