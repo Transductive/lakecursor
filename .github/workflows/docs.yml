@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lakecursor-guide-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   package:
     if: github.event_name != 'workflow_dispatch'
@@ -23,14 +27,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - id: scope
+        name: Classify changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh"
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        if: steps.scope.outputs.mode != 'full'
+        with:
+          version: 2026.11.6
+          install: false
+      - name: Validate guide sources, templates and site JavaScript
+        if: steps.scope.outputs.mode != 'full'
+        run: |
+          node --check site/static/site.js
+          node .github/preview-guide.mjs "$RUNNER_TEMP/guide"
+          mise exec zola@0.23.6 -- zola --root "$RUNNER_TEMP/guide" build
       - uses: ./.github/actions/setup
+        if: steps.scope.outputs.mode == 'full'
         with:
           java: 'true'
       - run: mise run ci:lint
+        if: steps.scope.outputs.mode == 'full'
       - name: Test and package the reader clients, render guides and check links
+        if: steps.scope.outputs.mode == 'full'
         run: mise run ci:sdk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.scope.outputs.mode == 'full'
         with:
           name: sdk-and-field-guide
           path: |
