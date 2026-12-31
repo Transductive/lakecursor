@@ -25,15 +25,12 @@ runs:
     - if: inputs.java == 'true'
       name: Select pinned Maven
       shell: bash
+      env:
+        MAVEN_VERSION: '3.10.2'
       run: |
-        mise install maven@3.9.16
-        maven=$(find "$(mise where maven@3.9.16)" -type f -path '*/bin/mvn' -print -quit)
+        mise install "maven@$MAVEN_VERSION"
+        maven=$(find "$(mise where "maven@$MAVEN_VERSION")" -type f -path '*/bin/mvn' -print -quit)
         test -x "$maven"
+        "$maven" --version | grep -F "Apache Maven $MAVEN_VERSION"
         echo "LAKECURSOR_MAVEN=$maven" >> "$GITHUB_ENV"
         dirname "$maven" >> "$GITHUB_PATH"
-    - if: inputs.java == 'true'
-      name: Verify Java build tools
-      shell: bash
-      run: |
-        "$LAKECURSOR_MAVEN" --version
-        "$LAKECURSOR_MAVEN" --version | grep -F "Apache Maven 3.9.16"

@@ -12,7 +12,7 @@ FROM debian:bookworm-slim AS task-runner
 COPY --from=tasks /xtask /usr/local/bin/xtask
 ENTRYPOINT ["xtask"]
 
-FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS java-tasks
+FROM maven:3.10.2-eclipse-temurin-17@sha256:cb68835291225380732f90c768c79c4e7eec338c8b017e170af9d62c90478e69 AS java-tasks
 COPY --from=tasks /xtask /usr/local/bin/xtask
 
 FROM toolchain AS lint
