@@ -10,7 +10,7 @@
   <artifactId>lakecursor-flink-iceberg-2.3</artifactId>
   <version>0.0.4</version>
   <properties>
-    <flink.version>2.4.0</flink.version>
+    <flink.version>2.3.1</flink.version>
     <iceberg.version>1.12.0</iceberg.version>
     <jvm.args>--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED</jvm.args>
   </properties>

@@ -10,7 +10,7 @@
   <artifactId>lakecursor-spark-delta-4.1_2.13</artifactId>
   <version>0.0.4</version>
   <properties>
-    <spark.version>4.3.0</spark.version>
+    <spark.version>4.1.4</spark.version>
     <scala.version>2.13.17</scala.version>
     <delta.version>4.5.0</delta.version>
     <jvm.args>-Xmx2g --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED</jvm.args>
