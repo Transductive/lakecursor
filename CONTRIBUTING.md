@@ -32,11 +32,11 @@ tests you ran and any compatibility implications. Keep reader integrations
 removable without changing native checkpoint formats. Preserve the distinction
 between unknown lag and a measured zero.
 
-When you mark a pull request ready for review, GitHub requests a review
-from [@MarquisC](https://github.com/MarquisC), the repository code owner.
-Contributions require that approval and passing Rust, packaging and streaming
-checks. Changes to the diff dismiss previous approvals. Only @MarquisC can
-override review or CI requirements when merging a pull request.
+Resolve review threads and keep the branch current with `main`. Squash merging
+requires passing CI and approval from [@MarquisC](https://github.com/MarquisC),
+the code owner. Changes to the diff dismiss previous approvals. Only @MarquisC
+can override review or CI requirements on a PR. Direct pushes, force-pushes and
+deletion of `main` are blocked for everyone.
 
 Keep two GitHub Actions checks required on `main`. [`Server checks`](.github/workflows/server.yml)
 requires Rust, Kafka and every smoke test selected by `cargo xtask ci:matrix`,
