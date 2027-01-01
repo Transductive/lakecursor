@@ -26,6 +26,10 @@ The [Rust task](../xtask/src/site.rs) reads the integration READMEs, [usage guid
 
 The [documentation workflow](../.github/workflows/docs.yml) uploads `dist/lakecursor-site.zip` and `dist/lakecursor-sdk-v1.tar.gz` to GitHub Actions for 14 days. Extract the site ZIP and serve the directory with a static HTTP server. Relative links support a project prefix such as `/lakecursor/`. The archive includes `.nojekyll`. Pull requests and pushes to `main` build and verify the site. After a release, the deployment job verifies the published ZIP against `SHA256SUMS` and deploys it to [GitHub Pages](https://transductive.github.io/lakecursor/).
 
+To publish a guide or design update between releases, run **Field guide and Java SDK** on `main`. Set `release_tag` to the published version matching the checkout and enable `refresh_from_main`. This builds the site with Javadocs from the checksum-verified SDK and checks the links before deploying. The release assets and container images stay unchanged.
+
+Leave `refresh_from_main` off to deploy the exact archived site, including when restoring a previous release. The automatic release workflow uses this default.
+
 Run `mise run package` to build the SDK, site and Linux amd64 image locally. The task probes a temporary container on an ephemeral loopback port and writes `dist/SHA256SUMS`. Nothing is published.
 
 The [release workflow](../.github/workflows/release.yml) runs on version tags whose commit is on `main`. It reuses successful server and SDK checks from a push to `main` at the exact tagged commit. It waits up to 15 minutes for checks in progress, then runs any unverified suite on the tag. A missing or expired SDK and guide artifact also triggers a fresh package build. To avoid waiting, push the tag after both workflows pass on `main`.

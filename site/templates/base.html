@@ -6,8 +6,8 @@
 <title>{% if page %}{{ page.title }} · {% elif section.path != "/" %}{{ section.title }} · {% endif %}Lakecursor · Transductive</title>
 <meta name="description" content="{% if page %}{{ page.description }}{% else %}{{ config.description }}{% endif %}">
 <link rel="icon" href="{{ get_url(path='lakecursor.svg') }}">
-<link rel="stylesheet" href="{{ get_url(path='site.css') }}">
-<script defer src="{{ get_url(path='site.js') }}"></script>
+<link rel="stylesheet" href="{{ get_url(path='site.css', cachebust=true) }}">
+<script defer src="{{ get_url(path='site.js', cachebust=true) }}"></script>
 </head>
 <body>
 {% set guide = get_section(path="docs/_index.md") %}
