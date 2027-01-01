@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Published release tag to deploy to Pages
+        description: Published release tag to use for Pages
         required: true
         type: string
+      refresh_from_main:
+        description: Render the current guide and theme using the matching released SDK
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -75,6 +79,7 @@ jobs:
       - run: mise run site:release
         env:
           LAKECURSOR_GUIDE_TAG: ${{ inputs.release_tag }}
+          LAKECURSOR_REFRESH_GUIDE: ${{ inputs.refresh_from_main }}
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
