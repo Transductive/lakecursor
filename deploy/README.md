@@ -2,6 +2,14 @@
 
 These examples use the [standalone Compose file](../compose.yaml) and the published Lakecursor images.
 
+## Before You Start
+
+Keep the service on loopback until you have configured authentication and TLS.
+An in-memory server loses its reports and reader positions on restart. Choose
+[PostgreSQL or SQLite](../docs/storage.md) if that history needs to survive.
+After startup, check [the exported metrics](../docs/observability.md) alongside
+the reader positions in the dashboard.
+
 ## Basic Auth
 
 Set a single credential at deployment. The server reads it at startup. Every HTTP route including the dashboard, scripts, storage actions, SDK downloads and health checks shares the same credential with gRPC ingestion. A credential holder can administer storage. There are no other login methods or roles. Restrict storage routes at the gateway if reporters should only write events.
@@ -21,7 +29,7 @@ Unset all three credential variables for an open local deployment. Incomplete cr
 
 Use HTTPS and TLS gRPC outside trusted local networks. [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617) defines Basic authentication. Base64 credentials are reversible. Lakecursor listens on plaintext HTTP and gRPC behind your TLS terminator. The Compose ports bind to host loopback. Keep the upstream network private, avoid logging Authorization and disable shared response caching.
 
-## Compose example using a secret
+## Compose Example Using a Secret
 
 Create the password file outside the checkout. Save this as `compose.auth.yaml` alongside `compose.yaml`. Mount secrets into every service you run. The example enables the main service and mixed smoke jobs.
 
@@ -47,7 +55,7 @@ Supply the host path to Compose. The service UID 10001 must be able to read the 
 
 Run `docker compose -f compose.yaml -f compose.auth.yaml up -d lakecursor` then open the dashboard. A browser prompts once for the credential. Probe with `curl --user lakecursor https://metrics.example.org/lakecursor/healthz` to enter the password interactively. Missing credentials return 401 with a Basic challenge. With gRPC, send lowercase `authorization` metadata on each request. Invalid credentials return UNAUTHENTICATED.
 
-## Reverse proxy
+## Reverse Proxy
 
 The dashboard uses relative links and API paths. The Connect panel calculates the HTTP endpoint from the browser URL. No forwarded identity or host headers are required. Keep the trailing slash on the public dashboard URL.
 
@@ -55,7 +63,7 @@ The dashboard uses relative links and API paths. The Connect panel calculates th
 - **Preserve the prefix** by setting LAKECURSOR_BASE_PATH=/lakecursor and forwarding the unchanged URI with `proxy_pass http://lakecursor:7878;`. Send both /lakecursor and /lakecursor/ to that upstream. The server redirects the first URL to the second and preserves query parameters. Root HTTP routes are unavailable in this mode.
 - **gRPC** uses a separate HTTP/2 TLS listener or service location. Keep the fully qualified method path unchanged. For Nginx use `location /lakecursor.v1.Ingestion/ { grpc_set_header Authorization $http_authorization; grpc_pass grpc://lakecursor:50051; }`. The HTTP base path has no effect on gRPC.
 
-## Forward proxy
+## Forward Proxy
 
 The reader JAR sends JSON over HTTP(S). `lakecursor` means `http://lakecursor:7878/`. A URL such as `https://metrics.example.org/lakecursor/` preserves the gateway prefix.
 
@@ -69,9 +77,9 @@ docker compose -f compose.tools.yaml run --rm -v ./lakecursor-grpc-0.0.4.jar:/op
 
 To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=http://proxy.example.org:3128` on the coordinator or driver. The proxy setting applies only to reporting traffic. The proxy must allow CONNECT to the destination port for gRPC and HTTPS. Authenticated forward proxies are outside this version. With no explicit proxy, the JVM uses its networking defaults.
 
-## Kafka-compatible brokers
+## Kafka-Compatible Brokers
 
-The optional server-side [Kafka collector](../docs/kafka.md) uses the configured bootstrap servers and read-only broker credentials. Set `LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS` to enable it; the standard Compose deployment passes the Kafka configuration variables through to the service.
+The optional server-side [Kafka collector](../docs/kafka.md) uses the configured bootstrap servers and read-only broker credentials. Set `LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS` to enable it. The standard Compose deployment passes the Kafka configuration variables through to the service.
 
 ## Packaging
 
@@ -79,4 +87,4 @@ Use `mise run build:images` to build the server and two versioned pipeline image
 
 Run `mise run sdk` from the checkout to test and build all Java 17 reader modules. Run `mise run sdk:verify` to check the archive, then extract `dist/lakecursor-sdk-v1.tar.gz` into an empty directory. Choose the JAR for your engine version, table format and, for Spark, Scala binary version. The archive includes the schema, test vectors and setup guides. The application supplies its engine and table connector.
 
-Use `docker compose pull lakecursor` to fetch the pinned server or build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.
+Use `docker compose pull lakecursor` to fetch the pinned server or build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the [testing guide](../docs/testing.md).
