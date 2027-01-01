@@ -44,6 +44,27 @@ fn check(runs: &[Value], path: &str, sha: &str) -> Check {
     }
 }
 
+// A green server workflow may have intentionally skipped either streaming test.
+fn has_streaming_checks(jobs: &Value, id: u64, sha: &str) -> bool {
+    jobs["jobs"].as_array().is_some_and(|items| {
+        items.iter().any(|job| {
+            job["name"] == "kafka"
+                && job["run_id"] == id
+                && job["head_sha"] == sha
+                && job["conclusion"] == "success"
+                && job["steps"].as_array().is_some_and(|steps| {
+                    ["Kafka consumer groups", "AutoMQ table topics"]
+                        .iter()
+                        .all(|&name| {
+                            steps
+                                .iter()
+                                .any(|step| step["name"] == name && step["conclusion"] == "success")
+                        })
+                })
+        })
+    })
+}
+
 fn has_sdk(artifacts: &Value, id: u64, sha: &str) -> bool {
     artifacts["artifacts"].as_array().is_some_and(|items| {
         items.iter().any(|item| {
@@ -102,7 +123,12 @@ pub(crate) fn select() -> Result<()> {
             continue;
         }
         if let Check::Passed(id) = server {
-            writeln!(output, "server={id}")?;
+            let jobs = api(&format!("runs/{id}/jobs?filter=latest&per_page=100"));
+            if jobs.is_ok_and(|items| has_streaming_checks(&items, id, &sha)) {
+                writeln!(output, "server={id}")?;
+            } else {
+                println!("Cannot confirm both streaming checks, running server tests on the tag");
+            }
         }
         if let Check::Passed(id) = docs {
             let artifacts = api(&format!("runs/{id}/artifacts"));
@@ -165,6 +191,28 @@ mod tests {
                 Check::Recheck
             );
         }
+    }
+
+    #[test]
+    fn server_reuse_requires_both_streaming_steps_on_the_same_commit() {
+        let mut response = json!({"jobs": [{
+            "name": "kafka", "run_id": 42, "head_sha": "abc", "conclusion": "success",
+            "steps": [
+                {"name": "Kafka consumer groups", "conclusion": "success"},
+                {"name": "AutoMQ table topics", "conclusion": "success"}
+            ]
+        }]});
+        assert!(has_streaming_checks(&response, 42, "abc"));
+        assert!(!has_streaming_checks(&response, 41, "abc"));
+        assert!(!has_streaming_checks(&response, 42, "def"));
+        assert!(!has_streaming_checks(&json!({"jobs": []}), 42, "abc"));
+        for index in 0..2 {
+            let mut partial = response.clone();
+            partial["jobs"][0]["steps"][index]["conclusion"] = json!("skipped");
+            assert!(!has_streaming_checks(&partial, 42, "abc"));
+        }
+        response["jobs"][0]["conclusion"] = json!("failure");
+        assert!(!has_streaming_checks(&response, 42, "abc"));
     }
 
     #[test]

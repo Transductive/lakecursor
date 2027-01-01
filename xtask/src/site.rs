@@ -1,4 +1,4 @@
-use crate::{Run, SITE, docker, java, release};
+use crate::{Run, SDK, SITE, docker, java, release};
 use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -57,8 +57,8 @@ const GUIDES:&[Guide]=&[
     ("Reference", "development", "Development", "Build the components and verify changes locally.", "site/content/docs/development.md"),
 ];
 
-/// Deploy exactly the site archived by the release workflow, on the main
-/// branch authorized by the GitHub Pages environment.
+/// Default to the archived site. An explicit refresh renders main with the
+/// matching release's SDK, including its Javadocs.
 pub fn from_release() -> Result<()> {
     ensure!(
         env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
@@ -74,8 +74,17 @@ pub fn from_release() -> Result<()> {
                 .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
         "Invalid release tag"
     );
+    let refresh = env::var("LAKECURSOR_REFRESH_GUIDE").as_deref() == Ok("true");
+    let asset = if refresh {
+        ensure!(
+            version == release::version()?,
+            "Guide refresh requires the SDK version on main"
+        );
+        "lakecursor-sdk-v1.tar.gz"
+    } else {
+        "lakecursor-site.zip"
+    };
     let download = tempfile::tempdir()?;
-    let asset = "lakecursor-site.zip";
     Command::new("gh")
         .args([
             "release",
@@ -99,14 +108,19 @@ pub fn from_release() -> Result<()> {
         fs::read_to_string(download.path().join("SHA256SUMS"))?
             .lines()
             .any(|line| line == checksum),
-        "Release guide checksum mismatch"
+        "Release checksum mismatch for {asset}"
     );
-    let mut zip = ZipArchive::new(File::open(download.path().join(asset))?)?;
-    zip.by_name("index.html")?;
     ensure!(
         !Path::new(OUT).exists(),
         "Expected an empty Pages deployment workspace"
     );
+    if refresh {
+        fs::create_dir("dist")?;
+        fs::copy(download.path().join(asset), SDK)?;
+        return build(false);
+    }
+    let mut zip = ZipArchive::new(File::open(download.path().join(asset))?)?;
+    zip.by_name("index.html")?;
     zip.extract(OUT)?;
     Ok(())
 }

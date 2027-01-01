@@ -73,6 +73,16 @@ async fn kafka_group_projection_survives_history_cleanup_and_reopen() {
     let now = Utc::now().timestamp_millis();
     post(&store, &sample("topic", "", None, now), 200).await;
     post(&store, &sample("cursor", "audit", Some(90), now), 200).await;
+    // Retention compares the server receipt time strictly against the cutoff,
+    // even for zero days. The event's timestamp does not control eligibility.
+    let posted = Utc::now().timestamp_millis();
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while Utc::now().timestamp_millis() <= posted {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("clock did not advance past the Kafka report");
     let preview = store
         .admin(Action::Preview(Filter {
             dataset: "kafka:orders".into(),
