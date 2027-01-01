@@ -39,11 +39,19 @@ can override review or CI requirements on a PR. Direct pushes, force-pushes and
 deletion of `main` are blocked for everyone.
 
 Keep two GitHub Actions checks required on `main`. [`Server checks`](.github/workflows/server.yml)
-requires Rust, Kafka and every smoke test selected by `cargo xtask ci:matrix`
-for code changes. [`package`](.github/workflows/docs.yml) covers the SDK,
-field guide and workflow checks. Documentation-only PRs render an unpublished
-Zola preview without building the SDK or starting the server. Protocol sources
-in `proto/` are server inputs. Releases without matching full validation run
+requires Rust and every reader selected by `cargo xtask ci:matrix` for code
+changes. The [change classifier](.github/ci-scope.sh) skips streaming tests
+for unrelated readers and static assets. AutoMQ table-topic changes, including
+its Spark and Flink Iceberg readers, run the table-topic test. Kafka, shared
+server code, build tooling and unknown paths run both streaming tests.
+Manual runs always run both. Releases reuse a successful main run only when
+both streaming tests passed for the tagged commit.
+
+[`package`](.github/workflows/docs.yml) covers the SDK,
+field guide and workflow checks. PRs confined to documentation, CODEOWNERS
+or Dependabot configuration render an unpublished Zola preview without
+building the SDK or starting the server. Protocol sources in `proto/` are
+server inputs. Releases without matching full validation run
 the missing checks on the tag. When adding a reader, register it in
 [`READERS`](xtask/src/java.rs) so the matrix and merge check cover it automatically.
 

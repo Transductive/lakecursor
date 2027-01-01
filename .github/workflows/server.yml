@@ -3,11 +3,14 @@ name: Server and streaming tests
 on:
   push:
     branches: [main]
-    # A successful main run can be reused on a release. Never issue a
-    # successful docs-only server run on main. Tags without a run re-test.
+    # Avoid starting any server jobs on documentation-only pushes. PRs always
+    # report Server checks. Release validation separately verifies both smoke steps.
     paths:
       - '**'
       - '!**/*.md'
+      - '!.github/CODEOWNERS'
+      - '!.github/dependabot.yml'
+      - '!site/static/grafana/*.json'
       - '!docs/**/*.png'
       - '!docs/**/*.svg'
       - '!site/**/*.css'
@@ -39,15 +42,18 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
+      kafka: ${{ steps.scope.outputs.kafka }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test the change classifier
+        run: bash .github/test-ci-scope.sh
       - id: scope
         name: Classify changes
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh"
 
   rust:
@@ -103,7 +109,7 @@ jobs:
 
   kafka:
     needs: changes
-    if: needs.changes.outputs.mode == 'full'
+    if: needs.changes.outputs.mode == 'full' && needs.changes.outputs.kafka != 'none'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -111,8 +117,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: mise run smoke:kafka
-      - run: mise run smoke:table-topic
+      # Release validation checks these step names before reusing a main run.
+      - name: Kafka consumer groups
+        if: needs.changes.outputs.kafka == 'both'
+        run: mise run smoke:kafka
+      - name: AutoMQ table topics
+        run: mise run smoke:table-topic
 
   smoke:
     needs: [changes, rust]
@@ -165,13 +175,16 @@ jobs:
         env:
           CLASSIFIED: ${{ needs.changes.result }}
           MODE: ${{ needs.changes.outputs.mode }}
+          KAFKA_SCOPE: ${{ needs.changes.outputs.kafka }}
           RUST_RESULT: ${{ needs.rust.result }}
           KAFKA_RESULT: ${{ needs.kafka.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
         run: |
-          echo "mode=$MODE rust=$RUST_RESULT kafka=$KAFKA_RESULT smoke=$SMOKE_RESULT"
+          echo "mode=$MODE rust=$RUST_RESULT kafka=$KAFKA_SCOPE/$KAFKA_RESULT smoke=$SMOKE_RESULT"
           [[ "$CLASSIFIED" == success ]]
-          case "$MODE:$RUST_RESULT:$KAFKA_RESULT:$SMOKE_RESULT" in
-            full:success:success:success|docs:skipped:skipped:skipped|site:skipped:skipped:skipped) ;;
+          case "$MODE:$KAFKA_SCOPE:$RUST_RESULT:$KAFKA_RESULT:$SMOKE_RESULT" in
+            full:both:success:success:success|full:table-topic:success:success:success) ;;
+            full:none:success:skipped:success) ;;
+            docs:none:skipped:skipped:skipped|site:none:skipped:skipped:skipped) ;;
             *) exit 1 ;;
           esac
