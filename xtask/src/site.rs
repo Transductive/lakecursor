@@ -33,8 +33,9 @@ type Guide = (
 );
 #[rustfmt::skip]
 const GUIDES:&[Guide]=&[
-    ("Start here", "getting-started", "Your first reader", "Run the simulator, then connect streaming jobs on Iceberg, Delta Lake or Hudi.", "docs/getting-started.md"),
-    ("Start here", "readers", "Reading the graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
+    ("Start here", "getting-started", "Your First Reader", "Run the simulator, then connect streaming jobs on Iceberg, Delta Lake or Hudi.", "docs/getting-started.md"),
+    ("Start here", "streaming-cursors", "Streaming Cursors", "Identify the snapshot history a reader needs to recover after compaction.", "docs/streaming-cursors.md"),
+    ("Start here", "readers", "Reading the Graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
     ("Iceberg", "flink", "Iceberg on Flink 2.0", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.0.x/README.md"),
     ("Iceberg", "flink-2.1", "Iceberg on Flink 2.1", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.1.x/README.md"),
     ("Iceberg", "flink-2.2", "Iceberg on Flink 2.2", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.2.x/README.md"),

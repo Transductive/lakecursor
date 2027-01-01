@@ -13,6 +13,9 @@ Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datas
 
 To fetch the images ahead of time, run `docker compose --profile smoke pull`.
 
+[Streaming Cursors](streaming-cursors.md) explains why a reader's processing
+position and its recovery position can move independently.
+
 ## Use Synthetic Reports
 
 The single-container simulator generates reports without a broker or a table.

@@ -1,14 +1,19 @@
 # Lakecursor
 
-Lakecursor explores how to measure reader progress as data moves between
-message brokers and open table formats. When several jobs consume the same
-data, operators need to know how much each job has processed and where it
-can resume after a restart.
+Lakecursor explores the design of thin interfaces for streaming positional
+awareness across data lakes and lakehouses. One example is the
+[*streaming cursor*](docs/streaming-cursors.md).
 
-Lakecursor shows Kafka consumer groups alongside Flink and Spark readers.
-It tracks each reader in the units its source uses, such as partition
-offsets or table snapshots. For readers that report checkpoints, it shows
-processing lag and checkpoint lag separately.
+## Streaming Cursors
+
+A streaming cursor is a named projection of a reader's progress through the
+history of a data source. A single pipeline can report several cursors over
+its lifetime.
+
+An Iceberg reader's **processing cursor** can reach the latest snapshot while
+its **checkpoint cursor** still points to an earlier one. Before expiring
+snapshots after compaction, operators can use both cursors to identify the
+history the reader may still need for recovery.
 
 ## Readers
 
@@ -23,25 +28,17 @@ For [Kafka and AutoMQ](docs/kafka.md), Lakecursor polls the broker for committed
 For an [AutoMQ Table Topic](docs/kafka.md#table-topic-smoke), the graph connects
 Kafka offsets to the Iceberg snapshots that contain those records.
 
-## Reading Lag
-
-Suppose a reader checkpoints, processes a 12 MB append and crosses a compaction.
-Another 8 MB arrives. The reader has **8 MB of processing lag**. Its **checkpoint lag
-is 20 MB** because a restart would replay the first append too. The compaction adds no new data.
-
-If the reader reports no checkpoint, only processing lag appears. If the history
-needed to measure a distance is missing, Lakecursor shows the position with
-unknown lag. [Reading the revision graph](docs/readers.md) walks through each snapshot.
-
 ## Field Guide
 
 1. [Observe a reader](docs/getting-started.md). Compare five jobs on one Iceberg
    table, or use the simulator (`ghcr.io/transductive/lakecursor:v0.0.4 --demo`)
    for synthetic reports.
-2. [Connect an application](docs/getting-started.md#connect-a-reader). Choose a
+2. [Follow a reader through compaction](docs/streaming-cursors.md#compaction-with-a-backlogged-reader). Use the
+   [revision graph](docs/readers.md) to compare processing lag and checkpoint lag.
+3. [Connect an application](docs/getting-started.md#connect-a-reader). Choose a
    [compatible JAR](site/content/docs/development.md#reader-compatibility)
    or implement the [reporting protocol](docs/protocol.md).
-3. [Deploy the service](deploy/README.md). Configure access, choose
+4. [Deploy the service](deploy/README.md). Configure access, choose
    [storage and retention](docs/storage.md) and [export metrics](docs/observability.md).
 
 The [published guide](https://transductive.github.io/lakecursor/docs/) and [API reference](https://transductive.github.io/lakecursor/docs/api/) accompany the [released SDK](https://github.com/Transductive/lakecursor/releases/latest).
