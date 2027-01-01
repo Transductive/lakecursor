@@ -22,6 +22,7 @@
 </svg>Lakecursor</a>
 <nav><a href="./" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
 <a href="./?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
+{% if data.has_kafka || page=="topics" %}<a href="./?page=topics" {% if page=="topics" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Topics</a>{% endif %}
 {% if !table_topics.is_empty() %}<a href="./?page=table-topic" {% if page=="table-topic" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Table Topics</a>{% endif %}
 <a href="./?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
 <a href="./?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a>
@@ -48,6 +49,8 @@
 <a href="./?page=activity&amp;oldest=true">Oldest</a>
 {% if let Some(cursor)=history.cursor %}<a href="./?page=activity&amp;oldest={{ history.oldest }}&amp;cursor={{ cursor }}">{% if history.oldest %}Newer{% else %}Older{% endif %} reports →</a>{% endif %}
 </div>
+{% else if page=="topics" %}
+{% include "topics.html" %}
 {% else if page=="overview" %}
 {% include "overview.html" %}
 {% endif %}

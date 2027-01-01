@@ -94,6 +94,11 @@ struct DatasetRow {
     consumers: usize,
     updated_ms: Option<i64>,
 }
+impl DatasetRow {
+    fn topic_name(&self) -> &str {
+        self.name.strip_prefix("kafka:").unwrap_or(&self.name)
+    }
+}
 #[derive(Serialize)]
 struct Bucket {
     start_ms: i64,
@@ -446,8 +451,15 @@ struct Dashboard {
     minutes: i64,
     table_topics: Vec<materialization::Link>,
     inspector: Option<materialization::Inspector>,
+    selected_topic: Option<usize>,
 }
 impl Dashboard {
+    fn topic_selected(&self, index: &usize) -> bool {
+        self.selected_topic.as_ref() == Some(index)
+    }
+    fn topic(&self) -> Option<&DatasetRow> {
+        self.selected_topic.and_then(|i| self.data.datasets.get(i))
+    }
     fn table_topic_for(&self, dataset: &str, reference: &str) -> Option<&materialization::Link> {
         self.table_topics.iter().find(|link| {
             (link.table == dataset && reference == "main")
@@ -544,6 +556,7 @@ pub async fn page(
         Some("consumers") => ("consumers", "Consumers"),
         Some("datasets") => ("datasets", "Datasets"),
         Some("storage") => ("storage", "Lakecursor storage"),
+        Some("topics") => ("topics", "Kafka topics"),
         Some("table-topic") => ("table-topic", "Table Topic inspector"),
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
@@ -558,6 +571,30 @@ pub async fn page(
     let model = app.store.view.read().await;
     let mut data = snapshot(&model, minutes);
     let table_topics = materialization::links(&model);
+    // A topic name may occur on several clusters. Never mix their groups or offsets.
+    let selected_topic = if page == "topics" {
+        data.datasets.retain(|row| row.format == "Kafka");
+        let selected = data.datasets.iter().position(|row| {
+            opts.cluster
+                .as_ref()
+                .is_none_or(|cluster| cluster == &row.reference)
+                && opts
+                    .topic
+                    .as_deref()
+                    .is_none_or(|topic| row.name.strip_prefix("kafka:") == Some(topic))
+        });
+        data.consumers.retain(|reader| {
+            selected.is_some_and(|i| {
+                let row = &data.datasets[i];
+                reader.kafka.is_some()
+                    && reader.dataset == row.name
+                    && reader.reference == row.reference
+            })
+        });
+        selected
+    } else {
+        None
+    };
     let inspector = if page == "table-topic" {
         materialization::project(
             &model,
@@ -603,6 +640,7 @@ pub async fn page(
         minutes,
         table_topics,
         inspector,
+        selected_topic,
     };
     view.render().map(Html).map_err(|_| Error::Unavailable)
 }

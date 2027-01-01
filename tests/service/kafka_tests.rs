@@ -20,6 +20,31 @@ fn sample(id: &str, group: &str, committed: Option<i64>, time: i64) -> Value {
 }
 
 #[tokio::test]
+async fn topics_keep_clusters_separate_without_a_table_topic() {
+    let store = memory().await;
+    assert!(
+        get(&store, "/?page=topics")
+            .await
+            .contains("No Kafka topics observed")
+    );
+    let now = Utc::now().timestamp_millis();
+    post(&store, &sample("topic", "", None, now), 200).await;
+    post(&store, &sample("audit", "audit", Some(20), now), 200).await;
+    let mut other = sample("other", "external-reader", None, now);
+    other["reference"] = json!("second");
+    post(&store, &other, 200).await;
+    let page = get(&store, "/?page=topics&cluster=test-broker&topic=orders").await;
+    assert!(page.contains("Kafka topics") && page.contains("Log end offset"));
+    assert!(page.contains("audit") && page.contains("110"));
+    assert!(!page.contains("external-reader"));
+    let second = get(&store, "/?page=topics&cluster=second&topic=orders").await;
+    assert!(second.contains("external-reader") && !second.contains("audit"));
+    let missing = get(&store, "/?page=topics&topic=missing").await;
+    assert!(missing.contains("Topic unavailable") && !missing.contains("audit"));
+    assert!(get(&store, "/?page=datasets").await.contains("kafka-jump"));
+}
+
+#[tokio::test]
 async fn kafka_groups_share_reader_views_and_keep_unknown_offsets() {
     let store = memory().await;
     let now = Utc::now().timestamp_millis();

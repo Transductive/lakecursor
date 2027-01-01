@@ -26,7 +26,17 @@ The standard image has Kafka support built in. Leaving the bootstrap variable un
 
 ## Read the positions
 
-In **Consumers**, select a Kafka group and topic to see:
+Open **Topics** after the first Kafka sample arrives. Select a topic and
+cluster to compare all observed groups against that topic. The partition
+table shows the broker's earliest and log end offsets. Expand a group for
+its own committed offsets, assignments and retention gaps. Groups with
+unknown or stale lag do not contribute to the largest known lag.
+
+Use `/?page=topics&cluster=default&topic=orders` to link to a particular
+topic. This view works with a regular Kafka broker. An AutoMQ Table Topic
+can also link to the separate materialization inspector.
+
+In **Consumers**, select a Kafka group and topic for the same details.
 
 - The group’s state, members, committed partition offsets, earliest retained offsets and log-end offsets.
 - Total offset lag across the observed group/topic partitions. A missing commit or missing log end leaves the total unknown. A committed offset beyond the end also yields unknown.

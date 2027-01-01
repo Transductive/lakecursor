@@ -184,7 +184,8 @@ function showRows() {
   const query = $("#search").value.trim().toLowerCase();
   const position = $("#position")?.value;
   for (const detail of $$("tr.expanded")) detail.remove();
-  const rows = $$("tbody tr");
+  const body = $(".list > .scroll > table > tbody");
+  const rows = $$(":scope > tr", body);
   if ($("#position")) {
     updateSortHeader();
     // Compare exact counts, never the rounded labels. A missing value sorts last in either direction.
@@ -196,7 +197,7 @@ function showRows() {
       if (x < 0n || y < 0n) return x < 0n ? 1 : -1;
       return (x < y ? -1 : 1) * order;
     });
-    $("tbody").append(...rows);
+    body.append(...rows);
   }
   const matches = rows.filter((row) => {
     row.hidden = true;

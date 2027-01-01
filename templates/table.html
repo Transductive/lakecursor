@@ -1,21 +1,21 @@
 {% let table_lag = !data.has_kafka || self.has_table_readers() %}
 <section class="panel list">
 <div class="section-title">
-<h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else %}Reader lag{% endif %}</h2>
+<h2>{% if page=="activity" %}Reader reports{% else if page=="datasets" %}Dataset references{% else if page=="topics" %}Consumer groups{% else %}Reader lag{% endif %}</h2>
 <div class="controls">
-<label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {{ page }}…{% endif %}" aria-label="Filter rows"></label>
-{% if page=="overview" || page=="consumers" %}
+<label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="{% if page=="overview" %}Search consumers…{% else %}Search {% if page=="topics" %}groups{% else %}{{ page }}{% endif %}…{% endif %}" aria-label="Filter rows"></label>
+{% if page=="overview" || page=="consumers" || page=="topics" %}
 <label class="select"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><select id="position" aria-label="Filter positions">
 <option value="">All positions</option>
 <option value="behind">Behind head</option>
 <option value="at">At head</option>
 <option value="unknown">Unknown lag</option>
-<option value="missing">Missing size</option>
+{% if table_lag %}<option value="missing">Missing size</option>{% endif %}
 </select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 {% endif %}
 </div></div>
-<div class="scroll"><table {% if page=="consumers" || page=="overview" %}class="readers{% if data.has_kafka %} has-kafka{% endif %}{% if !table_lag %} kafka-only{% endif %}"{% endif %}>
-{% if page=="overview" || page=="consumers" %}
+<div class="scroll"><table {% if page=="consumers" || page=="overview" || page=="topics" %}class="readers{% if data.has_kafka %} has-kafka{% endif %}{% if !table_lag %} kafka-only{% endif %}"{% endif %}>
+{% if page=="overview" || page=="consumers" || page=="topics" %}
 <thead><tr>
 <th>Consumer</th>
 <th>Dataset</th>
@@ -73,6 +73,7 @@
 {% if let Some(sample)=r.kafka %}
 <tr data-reader data-dataset="{{ r.name }}" data-ref="{{ r.reference }}" data-name="topic">
 <td><button class="inspect" aria-expanded="false"><svg class="icon disclosure" aria-hidden="true"><use href="#i-right"/></svg>{{ sample.topic }}</button>
+{% include "topic_link.html" %}
 {% if let Some(link)=self.table_topic_for(r.name, r.reference) %}<button type="button" class="open-lineage" data-dataset="{{ link.table }}" data-ref="main" title="Open linked Iceberg revision graph" style="margin-left:10px"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Graph</button>{% include "table_topic_link.html" %}{% endif %}
 <template><div class="reader-detail"><section class="kafka-partitions"><h3>{{ sample.topic }} · {{ r.reference }}</h3>
 {% let is_group = false %}{% include "kafka_partitions.html" %}
