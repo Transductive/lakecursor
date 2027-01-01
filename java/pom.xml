@@ -27,6 +27,8 @@
           <version>3.12.0</version>
           <configuration>
             <subpackages>io.transductive.lakecursor</subpackages>
+            <!-- JDK 27 generates a dangling class-use page for the hidden transport SPI. -->
+            <excludePackageNames>io.transductive.lakecursor.spi</excludePackageNames>
             <doclint>all</doclint>
             <failOnWarnings>true</failOnWarnings>
             <notimestamp>true</notimestamp>

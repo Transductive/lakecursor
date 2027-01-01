@@ -1,4 +1,4 @@
-use crate::{Run, SITE, docker, java, release};
+use crate::{Run, SDK, SITE, docker, java, release};
 use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -7,8 +7,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     env,
-    fs::{self, File, OpenOptions},
-    io::{self, Cursor, Write},
+    fs::{self, File},
+    io::{self, Cursor},
     path::{Component, Path, PathBuf},
     process::Command,
 };
@@ -50,15 +50,15 @@ const GUIDES:&[Guide]=&[
     ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
     ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
     ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
-    ("Operations", "observability", "OpenTelemetry", "Export reader metrics and understand gaps in a time series.", "docs/observability.md"),
+    ("Operations", "observability", "OpenTelemetry", "Compare consumer lag in Grafana across Iceberg snapshots, logical bytes and Kafka offsets.", "docs/observability.md"),
     ("Operations", "testing", "Tests and benchmarks", "Reproduce the five-reader run and the 10,000-reader memory benchmark.", "docs/testing.md"),
     ("Reference", "api", "API Reference", "Browse the generated Java APIs and the reporting protocol.", "site/content/docs/api.md"),
     ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),
     ("Reference", "development", "Development", "Build the components and verify changes locally.", "site/content/docs/development.md"),
 ];
 
-/// Deploy exactly the site archived by the release workflow, on the main
-/// branch authorized by the GitHub Pages environment.
+/// Default to the archived site. An explicit refresh renders main with the
+/// matching release's SDK, including its Javadocs.
 pub fn from_release() -> Result<()> {
     ensure!(
         env::var("GITHUB_REPOSITORY").as_deref() == Ok("Transductive/lakecursor")
@@ -74,8 +74,17 @@ pub fn from_release() -> Result<()> {
                 .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
         "Invalid release tag"
     );
+    let refresh = env::var("LAKECURSOR_REFRESH_GUIDE").as_deref() == Ok("true");
+    let asset = if refresh {
+        ensure!(
+            version == release::version()?,
+            "Guide refresh requires the SDK version on main"
+        );
+        "lakecursor-sdk-v1.tar.gz"
+    } else {
+        "lakecursor-site.zip"
+    };
     let download = tempfile::tempdir()?;
-    let asset = "lakecursor-site.zip";
     Command::new("gh")
         .args([
             "release",
@@ -99,14 +108,19 @@ pub fn from_release() -> Result<()> {
         fs::read_to_string(download.path().join("SHA256SUMS"))?
             .lines()
             .any(|line| line == checksum),
-        "Release guide checksum mismatch"
+        "Release checksum mismatch for {asset}"
     );
-    let mut zip = ZipArchive::new(File::open(download.path().join(asset))?)?;
-    zip.by_name("index.html")?;
     ensure!(
         !Path::new(OUT).exists(),
         "Expected an empty Pages deployment workspace"
     );
+    if refresh {
+        fs::create_dir("dist")?;
+        fs::copy(download.path().join(asset), SDK)?;
+        return build(false);
+    }
+    let mut zip = ZipArchive::new(File::open(download.path().join(asset))?)?;
+    zip.by_name("index.html")?;
     zip.extract(OUT)?;
     Ok(())
 }
@@ -136,6 +150,12 @@ fn link(file: &str, url: &str) -> Result<String> {
         return Ok(format!("@/docs/{}.md", g.1));
     }
     ensure!(path.is_file(), "Missing link from {file} to {url}");
+    if let Ok(asset) = path.strip_prefix("site/static") {
+        return Ok(format!(
+            "{BASE}{}",
+            asset.to_string_lossy().replace('\\', "/")
+        ));
+    }
     if FILES.iter().any(|f| Path::new(f) == path) {
         return Ok(format!(
             "{BASE}files/{}",
@@ -176,6 +196,7 @@ fn guides(root: &Path) -> Result<()> {
 fn api_docs(out: &Path) -> Result<()> {
     let version = release::version()?;
     let files = release::sdk(&version)?;
+    let theme = fs::read_to_string("site/javadoc.css")?;
     for reader in java::READERS {
         let root = out.join("api").join(reader.slug);
         let jar = &files[&format!("{}-{version}-javadoc.jar", reader.artifact)];
@@ -190,8 +211,17 @@ fn api_docs(out: &Path) -> Result<()> {
             fs::create_dir_all(target.parent().unwrap())?;
             io::copy(&mut entry, &mut File::create(target)?)?;
         }
-        OpenOptions::new().append(true).open(root.join("stylesheet.css"))?.write_all(
-            b"\n.top-nav{background:#214da9} .nav-bar-cell1-rev{background:#dceaff} body{font-family:system-ui,sans-serif;color:#152038} a:link{color:#2459cc}\n")?;
+        // JDK 17 emits a top-level stylesheet. Newer Javadoc uses resource-files.
+        let (stylesheet, prefix) = if root.join("resource-files/stylesheet.css").is_file() {
+            (root.join("resource-files/stylesheet.css"), "../../..")
+        } else {
+            (root.join("stylesheet.css"), "../..")
+        };
+        let generated = fs::read_to_string(&stylesheet)?;
+        fs::write(
+            stylesheet,
+            format!("@import url('{prefix}/fonts.css');\n{generated}\n{theme}"),
+        )?;
     }
     Ok(())
 }

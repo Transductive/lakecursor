@@ -1,10 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="wrap learn">
-<p class="eyebrow">Lakecursor documentation</p>
-<h1>{{ section.title }}</h1>{{ section.content | safe }}
-<div class="grid">{% for doc in section.pages %}
-<a class="item" href="{{ doc.permalink }}"><small>{{ loop.index }} / {{ doc.extra.category }}</small><h3>{{ doc.title }} <span>→</span></h3><p>{{ doc.description }}</p></a>
-{% endfor %}</div>
-</section>
+<div class="column">
+  <header class="intro">
+    <h1>Field guide<span>.</span></h1>
+    {{ section.content | safe }}
+  </header>
+  <nav class="directory" aria-label="Guide index">
+    {% for doc in section.pages %}
+    {% if doc.extra.first %}<h2>{{ doc.extra.category }}</h2>{% endif %}
+    <a class="guide-row" href="{{ doc.permalink }}">
+      <strong>{{ doc.title }}</strong>
+      <span>{{ doc.description }}</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    {% endfor %}
+  </nav>
+</div>
 {% endblock content %}
