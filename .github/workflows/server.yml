@@ -8,6 +8,9 @@ on:
     paths:
       - '**'
       - '!**/*.md'
+      - '!.github/CODEOWNERS'
+      - '!.github/dependabot.yml'
+      - '!site/static/grafana/*.json'
       - '!docs/**/*.png'
       - '!docs/**/*.svg'
       - '!site/**/*.css'

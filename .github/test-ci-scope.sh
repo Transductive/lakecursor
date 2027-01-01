@@ -34,6 +34,8 @@ check() {
 both=mode=full,kafka=both
 table=mode=full,kafka=table-topic
 none=mode=full,kafka=none
+check mode=docs,kafka=none .github/CODEOWNERS .github/dependabot.yml
+check mode=site,kafka=none site/static/grafana/lakecursor-lag.json
 check mode=docs,kafka=none README.md
 check mode=site,kafka=none site/index.html
 check "$none" apache-spark/delta-lake/common/Reader.java README.md
