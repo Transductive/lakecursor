@@ -1,16 +1,15 @@
 # Lakecursor
 
 Lakecursor explores the design of thin interfaces for streaming positional
-awareness across data lakes and lakehouses. One example is the
-[*streaming cursor*](docs/streaming-cursors.md).
+awareness across data lakes and lakehouses.
 
-## Streaming Cursors
+We introduce the [*streaming cursor*](docs/streaming-cursors.md), a named
+projection of a reader's progress through the history of a data source.
 
-A streaming cursor is a named projection of a reader's progress through the
-history of a data source. A single pipeline can report several cursors over
-its lifetime.
+## One Reader, Several Cursors
 
-An Iceberg reader's **processing cursor** can reach the latest snapshot while
+A single pipeline can report several cursors over its lifetime. An
+Iceberg reader's **processing cursor** can reach the latest snapshot while
 its **checkpoint cursor** still points to an earlier one. Before expiring
 snapshots after compaction, operators can use both cursors to identify the
 history the reader may still need for recovery.
