@@ -2,6 +2,14 @@
 
 These examples use the [standalone Compose file](../compose.yaml) and the published Lakecursor images.
 
+## Before you start
+
+Keep the service on loopback until you have configured authentication and TLS.
+An in-memory server loses its reports and reader positions on restart. Choose
+[PostgreSQL or SQLite](../docs/storage.md) if that history needs to survive.
+After startup, check [the exported metrics](../docs/observability.md) alongside
+the reader positions in the dashboard.
+
 ## Basic Auth
 
 Set a single credential at deployment. The server reads it at startup. Every HTTP route including the dashboard, scripts, storage actions, SDK downloads and health checks shares the same credential with gRPC ingestion. A credential holder can administer storage. There are no other login methods or roles. Restrict storage routes at the gateway if reporters should only write events.
@@ -71,7 +79,7 @@ To route Lakecursor requests through a network proxy, set `LAKECURSOR_PROXY_URL=
 
 ## Kafka-compatible brokers
 
-The optional server-side [Kafka collector](../docs/kafka.md) uses the configured bootstrap servers and read-only broker credentials. Set `LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS` to enable it; the standard Compose deployment passes the Kafka configuration variables through to the service.
+The optional server-side [Kafka collector](../docs/kafka.md) uses the configured bootstrap servers and read-only broker credentials. Set `LAKECURSOR_KAFKA_BOOTSTRAP_SERVERS` to enable it. The standard Compose deployment passes the Kafka configuration variables through to the service.
 
 ## Packaging
 
@@ -79,4 +87,4 @@ Use `mise run build:images` to build the server and two versioned pipeline image
 
 Run `mise run sdk` from the checkout to test and build all Java 17 reader modules. Run `mise run sdk:verify` to check the archive, then extract `dist/lakecursor-sdk-v1.tar.gz` into an empty directory. Choose the JAR for your engine version, table format and, for Spark, Scala binary version. The archive includes the schema, test vectors and setup guides. The application supplies its engine and table connector.
 
-Use `docker compose pull lakecursor` to fetch the pinned server or build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the root README.
+Use `docker compose pull lakecursor` to fetch the pinned server or build from source with `mise run build`. Run the Rust linter and tests in Linux with `docker build --target test .`. Persistent PostgreSQL tests require disposable databases as described in the [testing guide](../docs/testing.md).

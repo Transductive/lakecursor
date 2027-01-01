@@ -9,6 +9,12 @@ Include your Lakecursor version, engine and table format versions, whether
 checkpointing was enabled, and the positions you expected to see. Use
 synthetic data and redact credentials and private table names.
 
+## Local setup
+
+To reproduce a report with published images, follow [Your first reader](docs/getting-started.md).
+To test changes in your checkout, use the [source build](site/content/docs/development.md#build-from-source).
+Run the commands below from the repository root.
+
 ## Build and test
 
 Install mise, stable Rust with a linker, and Docker Compose. Review
@@ -19,6 +25,11 @@ mise trust
 mise install
 mise run check
 ```
+
+Run `mise run up` to start the service and `mise run demo` for an isolated
+simulator. Open the [service](http://127.0.0.1:7878/) or the
+[simulator](http://127.0.0.1:7879/). Use `mise run stop` to stop both and
+keep their volumes. See the [field guide build](site/README.md) for site changes.
 
 Use `mise tasks` to list commands. The [testing guide](docs/testing.md)
 covers real streaming jobs and disposable storage. Smoke tests write reader

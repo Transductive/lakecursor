@@ -9,13 +9,38 @@ curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compo
 docker compose --profile smoke up
 ```
 
-Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select `smoke.mixed_*` and choose **Go live**. The two pipelines finish automatically. The server keeps their positions in memory while it runs. Press Ctrl+C, then run `docker compose --profile smoke down` to remove the containers.
+Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select `smoke.mixed_*` and choose **Go live**. Three Flink jobs and two Spark queries read the same Iceberg table. Watch one Flink job restore an earlier savepoint and catch up. The two pipelines finish automatically. The server keeps their positions in memory while it runs. Press Ctrl+C, then run `docker compose --profile smoke down` to remove the containers.
 
-For an empty service, run `docker compose up -d lakecursor`. To fetch the images ahead of time, run `docker compose --profile smoke pull`. For a single-container simulator, run
+To fetch the images ahead of time, run `docker compose --profile smoke pull`.
+
+## Use synthetic reports
+
+The single-container simulator generates reports without a broker or a table.
 
 ```sh
 docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
 ```
+
+Open [the simulator](http://127.0.0.1:7879/?page=datasets) to inspect the synthetic readers.
+
+## Connect a reader
+
+From the directory containing `compose.yaml`, start the service with `docker compose up -d lakecursor`. Download the [Java 17 reader SDK](https://github.com/Transductive/lakecursor/releases/latest/download/lakecursor-sdk-v1.tar.gz) and [match the JAR](https://transductive.github.io/lakecursor/docs/development/#reader-compatibility) to your table format, engine and Scala binary version. Your job supplies the connector.
+
+For a Flink Iceberg source, wrap it before calling `env.fromSource` and keep its existing UID.
+
+```java
+var source = LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-audit");
+```
+
+For a Spark Delta Lake change feed, wrap the configured reader and use the same query name on the writer.
+
+```java
+var reader = spark.readStream().format("delta").option("readChangeFeed", "true");
+var orders = LakecursorDeltaSpark.watch(reader, "lakecursor", "orders-rollup").load(path);
+```
+
+Here `lakecursor` resolves to `http://lakecursor:7878/` on the Compose network. Use `http://127.0.0.1:7878/` from the host. The adapters leave native checkpoints intact. Reporting uses HTTP(S) by default, with optional [Protobuf and gRPC](../proto/SDK-v1.md).
 
 ## Observe Kafka and a mirrored Iceberg table
 

@@ -1,12 +1,9 @@
 # Lakecursor
 
-**Where are your streaming readers across Kafka and open table formats?**
-
-Lakecursor is a reader observability tool by **[Transductive OSS](https://transductive.github.io/)**. It shows what each reader has processed, how far it is behind and where it could resume.
-
-Follow Kafka consumer groups alongside Flink and Spark readers. When AutoMQ writes a Table Topic to Iceberg, you can trace the offsets and the resulting snapshots on the same graph.
-
-[Interactive example](https://transductive.github.io/lakecursor/) · [Field guide](https://transductive.github.io/lakecursor/docs/) · [API Reference](https://transductive.github.io/lakecursor/docs/api/) · [Latest release](https://github.com/Transductive/lakecursor/releases/latest)
+Lakecursor tracks how far a streaming reader has progressed through a Kafka
+topic or a table. A reader can be caught up and still have work to replay
+after a restart. Its last processed position and its last checkpoint tell
+you how much work remains and how much might be replayed.
 
 ## Readers
 
@@ -18,54 +15,30 @@ Follow Kafka consumer groups alongside Flink and Spark readers. When AutoMQ writ
 
 For [Kafka and AutoMQ](docs/kafka.md), Lakecursor polls the broker for committed offsets and lag by partition. Consumer groups need no SDK.
 
-## Run locally
+For an [AutoMQ Table Topic](docs/kafka.md#table-topic-smoke), the graph connects
+Kafka offsets to the Iceberg snapshots that contain those records.
 
-Run these commands in an empty directory with Docker Compose. The public images support Linux on AMD64 and ARM64.
+## Reading lag
 
-```sh
-curl -fsSLO https://raw.githubusercontent.com/Transductive/lakecursor/main/compose.yaml
-docker compose --profile smoke up
-```
+Suppose a reader checkpoints, processes a 12 MB append and crosses a compaction.
+Another 8 MB arrives. The reader has **8 MB of processing lag**. Its **checkpoint lag
+is 20 MB** because a restart would replay the first append too. The compaction adds no new data.
 
-Open [Datasets](http://127.0.0.1:7878/?page=datasets), select `smoke.mixed_*` and choose **Go live**. Three Flink jobs and two Spark queries read one Iceberg table. Watch one job restore an earlier savepoint and catch up. Press Ctrl+C and run `docker compose --profile smoke down` to remove the stack.
+If the reader reports no checkpoint, only processing lag appears. If the history
+needed to measure a distance is missing, Lakecursor shows the position with
+unknown lag. [Reading the revision graph](docs/readers.md) walks through each snapshot.
 
-For a [single-container simulator](http://127.0.0.1:7879/?page=datasets) with synthetic reports, run
+## Field guide
 
-```sh
-docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --demo
-```
+1. [Observe a reader](docs/getting-started.md). Compare five jobs on one Iceberg
+   table, or use the simulator (`ghcr.io/transductive/lakecursor:v0.0.4 --demo`)
+   for synthetic reports.
+2. [Connect an application](docs/getting-started.md#connect-a-reader). Choose a
+   [compatible JAR](site/content/docs/development.md#reader-compatibility)
+   or implement the [reporting protocol](docs/protocol.md).
+3. [Deploy the service](deploy/README.md). Configure access, choose
+   [storage and retention](docs/storage.md) and [export metrics](docs/observability.md).
 
-## Connect a reader
+The [published guide](https://transductive.github.io/lakecursor/docs/) and [API reference](https://transductive.github.io/lakecursor/docs/api/) accompany the [released SDK](https://github.com/Transductive/lakecursor/releases/latest).
 
-Start the service with `docker compose up -d lakecursor`. Download the [Java 17 reader SDK](https://github.com/Transductive/lakecursor/releases/latest/download/lakecursor-sdk-v1.tar.gz) and [match the JAR](site/content/docs/development.md#reader-compatibility) to your table format, engine and Scala binary version. Your job supplies the connector.
-
-For a Flink Iceberg source, wrap it before calling `env.fromSource` and keep its existing UID.
-
-```java
-var source = LakecursorIceberg.wrap(iceberg, "lakecursor", "orders-audit");
-```
-
-For a Spark Delta Lake change feed, wrap the configured reader and use the same query name on the writer.
-
-```java
-var reader = spark.readStream().format("delta").option("readChangeFeed", "true");
-var orders = LakecursorDeltaSpark.watch(reader, "lakecursor", "orders-rollup").load(path);
-```
-
-Here `lakecursor` resolves to `http://lakecursor:7878/` on the Compose network. Use `http://127.0.0.1:7878/` from the host. The adapters leave native checkpoints intact. Reporting uses HTTP(S) by default, with optional [Protobuf and gRPC](proto/SDK-v1.md).
-
-## Interpret lag
-
-A reader finishes a 12 MB append, then crosses a compaction. An 8 MB append remains. Its **processing lag** stays at 8 MB through the rewrite. If its checkpoint predates both appends, its **checkpoint lag** is 20 MB.
-
-Without a reported checkpoint, only processing lag appears. When history is missing, Lakecursor keeps the position and marks the distance unknown. [Read the revision graph](docs/readers.md) or [export OpenTelemetry metrics](docs/observability.md).
-
-## Deploy and develop
-
-The Rust service runs in memory with Arrow and DataFusion by default. Use PostgreSQL or SQLite for persistence. Keep an open deployment on loopback and configure authentication and TLS before allowing remote access.
-
-- [Deployment, Basic Auth and proxies](deploy/README.md) · [Storage and retention](docs/storage.md)
-- [Build from source](site/content/docs/development.md) · [Smoke tests and benchmarks](docs/testing.md) · [Build the field guide](site/README.md)
-- [Custom readers](docs/protocol.md) · [AutoMQ Table Topics](docs/kafka.md#table-topic-smoke)
-
-[Transductive](https://github.com/Transductive) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](NOTICE)
+[Transductive OSS](https://transductive.github.io/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Notices](NOTICE)
