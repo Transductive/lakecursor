@@ -1,3 +1,4 @@
+pub(crate) mod coverage;
 mod footprint;
 pub(crate) use footprint::ReaderAddress;
 mod kafka;

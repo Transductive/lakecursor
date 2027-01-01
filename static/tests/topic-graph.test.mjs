@@ -1,147 +1,105 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { datasetIndex, layoutGraph, topicGraph } from "../lineage-layout.mjs";
+import { layoutGraph } from "../lineage-layout.mjs";
+import { datasetIndex, topicGraph, graphKey } from "../lineage-source.mjs";
+import { clientKey } from "../lineage-view.mjs";
 
-function sample(time, ...ends) {
-  return {
-    id: String(time),
-    timestamp_ms: time,
-    partitions: ends.map((end, partition) => ({
-      partition,
-      earliest: "0",
-      end,
-    })),
-  };
-}
-function snapshot() {
-  return {
-    dataset: "kafka:orders",
-    format: "Kafka",
-    cluster: "east",
-    topic: "orders",
-    topic_id: "orders-1",
-    total: 3,
-    stale: false,
-    revisions: [
-      sample(30, "9007199254740993", "120"),
-      sample(20, "9007199254740993", "100"),
-      sample(10, "9007199254740992", "80"),
-    ],
-    consumers: [
-      {
-        consumer: "ingest",
-        reference: "east",
-        offset_lag: "1",
-        stale: false,
-        partitions: [
-          { partition: 0, committed: "9007199254740992", lag: "1" },
-          { partition: 1, committed: "120", lag: "0" },
-        ],
-      },
-    ],
-  };
-}
-const project = (s, partition = "", previous = null, limit = 10) =>
-  topicGraph(s, previous, partition, limit);
+const poll = (id) => ({
+  id,
+  timestamp_ms: Number(id),
+  partitions: [{ partition: 0, earliest: "0", end: "9007199254740993" }],
+});
+const snapshot = () => ({
+  format: "Kafka",
+  dataset: "kafka:orders",
+  cluster: "east",
+  topic: "orders",
+  topic_id: "abc",
+  partition: null,
+  window: ["30", "20", "10"],
+  revisions: ["30", "20", "10"].map(poll),
+  consumers: [
+    {
+      consumer: "east-audit",
+      reference: "east",
+      engine: "Kafka",
+      processed: "20",
+      position: "covered",
+      offset_lag: "1",
+      partitions: [{ partition: 0, committed: "9007199254740992" }],
+    },
+  ],
+});
 
-test("coverage is a vector comparison with exact offsets on each partition", () => {
-  const s = snapshot();
-  const graph = project(s);
-  assert.equal(graph.consumers[0].processed, "10");
-  assert.equal(graph.consumers[0].kafka.lag, "1 behind");
+test("render the server's exact position and preserve group identity", () => {
+  const graph = topicGraph(snapshot());
+  const c = graph.consumers[0];
+  assert.equal(c.consumer, "east-audit");
+  assert.notEqual(clientKey(c), clientKey({ ...c, consumer: "audit" }));
+  assert.equal(c.kafka.anchors[0].cursors[0].committed, "9007199254740992");
+  assert.equal(c.kafka.lag, "1 behind");
   const layout = layoutGraph(graph, new Map(), new Map(), 200, 190);
   assert.equal(layout.latest, "30");
-  assert.equal(layout.positions.get("10").badges, 1);
+  assert.equal(layout.positions.get("20").badges, 1);
   assert.equal(layout.positions.get("30").badges, 0);
-  const p = project(s, "1");
-  assert.equal(p.consumers[0].processed, "30");
-  assert.equal(p.consumers[0].kafka.lag, "At head");
-  assert.equal(p.consumers[0].kafka.partitions.length, 1);
 });
 
-test("stale, incomplete, out-of-range or unknown commits never pin a marker", () => {
-  for (const mutate of [
-    (s) => {
-      s.stale = true;
-    },
-    (s) => {
-      s.consumers[0].stale = true;
-    },
-    (s) => {
-      s.consumers[0].partitions.pop();
-    },
-    (s) => {
-      s.consumers[0].offset_lag = null;
-    },
-    (s) => {
-      s.consumers[0].partitions[0].committed = null;
-    },
-    (s) => {
-      s.consumers[0].partitions[1].committed = "121";
-    },
-    (s) => {
-      s.revisions[0].partitions[0].earliest = "9007199254740993";
-    },
+test("unknown and stale groups are distinct from zero", () => {
+  for (const [lag, stale, label] of [
+    [null, false, "Unknown"],
+    [null, true, "Stale"],
+    ["0", false, "At head"],
   ]) {
     const s = snapshot();
-    mutate(s);
-    const c = project(s).consumers[0];
-    assert.equal(c.processed, "");
-    assert.deepEqual(c.kafka.anchors, []);
-    assert.equal(c.kafka.position, "Position unavailable");
+    Object.assign(s.consumers[0], {
+      processed: lag ? "30" : null,
+      offset_lag: lag,
+      stale,
+    });
+    const info = topicGraph(s).consumers[0].kafka;
+    assert.equal(info.lag, label);
+    assert.equal(info.anchors.length, lag ? 1 : 0);
   }
 });
 
-test("live polls move the marker, coalesce duplicates and respect the window", () => {
-  const s = snapshot();
-  const previous = project(s);
-  s.revisions = [sample(40, "9007199254740995", "140"), s.revisions[0]];
-  s.consumers[0].partitions[0].committed = "9007199254740993";
-  s.consumers[0].offset_lag = "22";
-  const next = project(s, "", previous, 3);
+test("delta moves a group, reuses unchanged payloads and removes deleted evidence", () => {
+  const s = snapshot(),
+    prev = topicGraph(s);
+  s.window = ["40", "30", "10"];
+  s.revisions = [poll("40")];
+  s.consumers[0].processed = "30";
+  const graph = topicGraph(s, prev);
   assert.deepEqual(
-    next.revisions.map((n) => n.id),
-    ["40", "30", "20"],
+    graph.revisions.map((n) => n.id),
+    s.window,
   );
-  assert.equal(next.consumers[0].processed, "30");
+  assert.equal(graph.revisions[1].partitions, prev.revisions[0].partitions);
+  assert.equal(graph.revisions[1].parent, "10");
+  assert.equal(graph.consumers[0].kafka.anchors[0].id, "30");
+  assert.notEqual(graphKey(graph), graphKey(prev));
   assert.equal(
-    project(s, "", previous, 1).consumers[0].kafka.position,
-    "Before window",
+    graphKey(graph),
+    graphKey(topicGraph({ ...s, revisions: [] }, graph)),
   );
-  for (const field of ["cluster", "topic_id", "dataset"]) {
-    const changed = project({ ...s, [field]: "new" }, "", previous);
-    assert.equal(changed.revisions.length, 2);
-  }
 });
 
-test("end regressions, unknown ends and partition changes break the chain", () => {
-  const s = snapshot();
-  const previous = project(s);
-  for (const latest of [
-    sample(40, "5", "5"),
-    sample(40, null, "125"),
-    sample(40, "9007199254740993", "125", "1"),
-  ]) {
-    const next = project({ ...s, revisions: [latest] }, "", previous);
-    assert.equal(next.revisions.length, 1);
-    assert.equal(next.consumers[0].processed, "");
-  }
+test("a delta cannot borrow polls from a different topic, cluster or filter", () => {
+  const s = snapshot(),
+    prev = topicGraph(s);
+  for (const field of ["cluster", "dataset", "topic_id", "partition"])
+    assert.equal(
+      topicGraph({ ...s, [field]: "new", revisions: [] }, prev),
+      null,
+    );
+  assert.equal(topicGraph({ ...s, window: ["missing"] }, prev), null);
 });
 
 test("unavailable and ambiguous links do not pick a different cluster", () => {
-  const options = ["east", "west"].map(cluster => ({value:"kafka:orders",dataset:{cluster}}));
-  assert.equal(datasetIndex(options,"kafka:orders","retired"),-1);
-  assert.equal(datasetIndex(options,"kafka:orders",null),-1);
-  assert.equal(datasetIndex(options,"kafka:orders","west"),1);
-});
-test("a missing partition breaks the selected chain",()=>{
-  const s=snapshot();
-  s.revisions[1].partitions.pop();
-  assert.equal(project(s,"1").revisions.length,1);
-});
-test("delta windows discard evicted records",()=>{
-  const s=snapshot(), prev=project(s);
-  s.window=["40","30"];
-  s.revisions=[sample(40,"9007199254740995","140")];
-  assert.deepEqual(project(s,"",prev).revisions.map(n=>n.id),["40","30"]);
+  const options = ["east", "west"].map((cluster) => ({
+    value: "kafka:orders",
+    dataset: { cluster },
+  }));
+  assert.equal(datasetIndex(options, "kafka:orders", "retired"), -1);
+  assert.equal(datasetIndex(options, "kafka:orders", null), -1);
+  assert.equal(datasetIndex(options, "kafka:orders", "west"), 1);
 });

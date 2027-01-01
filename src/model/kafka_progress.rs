@@ -58,8 +58,12 @@ impl<'a> TopicView<'a> {
             // Both vectors are normalized in partition order. Leave missing
             // assignments uncommitted so a subset cannot imply zero lag.
             let mut resolved = KafkaOffsets {
-                partitions: Vec::new(),
-                ..sample.clone()
+                partitions: Vec::with_capacity(self.head.partitions.len()),
+                topic: sample.topic.clone(),
+                topic_id: sample.topic_id.clone(),
+                member_count: sample.member_count,
+                group_state: sample.group_state.clone(),
+                poll_interval_seconds: sample.poll_interval_seconds,
             };
             for bound in &self.head.partitions {
                 let mut cursor = sample

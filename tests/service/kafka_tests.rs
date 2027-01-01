@@ -442,3 +442,68 @@ async fn scoped_history_and_deltas_survive_noise_restart_and_cleanup() {
         store.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn coverage_requires_every_selected_partition_and_keeps_exact_i64_offsets() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    let high = 9_007_199_254_740_992_i64;
+    for (i, ends) in [[high, 80], [high + 1, 100], [high + 1, 120]]
+        .into_iter()
+        .enumerate()
+    {
+        let mut e = sample(&format!("broker{i}"), "", None, now - 3 + i as i64);
+        for (p, end) in ends.into_iter().enumerate() {
+            e["kafka_offsets"]["partitions"][p]["end"] = json!(end);
+        }
+        post(&store, &e, 200).await;
+    }
+    let mut e = sample("cursor", "audit", Some(high), now);
+    e["kafka_offsets"]["partitions"][0]["end"] = json!(high + 1);
+    e["kafka_offsets"]["partitions"][1]["committed"] = json!(120);
+    e["kafka_offsets"]["partitions"][1]["end"] = json!(120);
+    post(&store, &e, 200).await;
+    let all = topic_graph(&store, "").await;
+    assert_eq!(all["consumers"][0]["processed"], all["window"][2]);
+    assert_eq!(all["consumers"][0]["offset_lag"], "1");
+    let one = topic_graph(&store, "&partition=1").await;
+    assert_eq!(one["consumers"][0]["processed"], one["window"][0]);
+    assert_eq!(one["consumers"][0]["offset_lag"], "0");
+    assert_eq!(
+        topic_graph(&store, "&limit=2").await["consumers"][0]["position"],
+        "before_window"
+    );
+}
+
+#[tokio::test]
+async fn missing_unknown_or_regressed_ends_break_the_chain_even_with_a_filter() {
+    let now = Utc::now().timestamp_millis();
+    for case in ["missing", "unknown", "regressed"] {
+        let store = memory().await;
+        post(&store, &sample("early", "", None, now - 3), 200).await;
+        let mut mid = sample("mid", "", None, now - 2);
+        let parts = &mut mid["kafka_offsets"]["partitions"];
+        match case {
+            "missing" => {
+                parts.as_array_mut().unwrap().pop();
+            }
+            "unknown" => parts[1]["end"] = Value::Null,
+            _ => parts[1]["end"] = json!(150),
+        }
+        post(&store, &mid, 200).await;
+        let mut head = sample("latest", "", None, now);
+        head["kafka_offsets"]["partitions"][1]["end"] = json!(100);
+        post(&store, &head, 200).await;
+        let mut group = sample("group", "audit", Some(100), now);
+        group["kafka_offsets"]["partitions"][1]["committed"] = json!(60);
+        post(&store, &group, 200).await;
+        for filter in ["", "&partition=1"] {
+            let graph = topic_graph(&store, filter).await;
+            assert_eq!(graph["window"].as_array().unwrap().len(), 1, "{case}");
+            assert!(graph["consumers"][0]["processed"].is_null());
+        }
+        let valid = topic_graph(&store, "&partition=0").await;
+        assert_eq!(valid["window"].as_array().unwrap().len(), 3);
+        assert_eq!(valid["consumers"][0]["position"], "covered");
+    }
+}

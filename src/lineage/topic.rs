@@ -1,7 +1,11 @@
 //! Polls describe a vector of exclusive end offsets. They are neither Kafka
 //! transactions nor table commits. Retain decimal strings up to the JS boundary.
 use crate::{
-    model::{Model, polls::Poll},
+    model::{
+        Model,
+        coverage::{Coverage, Window},
+        polls::Poll,
+    },
     store::Error,
 };
 use serde::Serialize;
@@ -16,6 +20,7 @@ pub struct Graph {
     as_of_ms: i64,
     stale: bool,
     total: usize,
+    partition: Option<i32>,
     partition_ids: Vec<i32>,
     window: Vec<String>,
     revisions: Vec<Observation>,
@@ -45,6 +50,8 @@ struct Group {
     offset_lag: Option<String>,
     stale: bool,
     group_state: String,
+    processed: Option<String>,
+    position: &'static str,
     partitions: Vec<Cursor>,
 }
 
@@ -90,7 +97,6 @@ pub(super) fn project(
     {
         return Err(Error::Invalid("unknown Kafka partition"));
     }
-    let relevant = |id| opts.partition.is_none_or(|p| p == id);
     // The protected head survives cleanup even if its report is gone.
     let fallback = branch
         .polls
@@ -98,34 +104,34 @@ pub(super) fn project(
         .next()
         .is_none_or(|p| p.time != view.seen)
         .then(|| Poll::new(view.seen, 0, head));
-    let history = fallback
-        .iter()
-        .chain(branch.polls.latest())
-        .collect::<Vec<_>>();
-    let total = history.len();
+    let history = Window::new(
+        fallback.iter().chain(branch.polls.latest()),
+        opts.partition,
+        limit,
+    );
+    let total = branch.polls.latest().count() + usize::from(fallback.is_some());
     let window = history
+        .samples
         .iter()
-        .take(limit)
-        .map(|p| p.id())
+        .map(|p| p.id.clone())
         .collect::<Vec<_>>();
-    // Clients keep only IDs still in this window. A replaced or evicted
-    // cursor requires a full response, including after a server restart.
+    // A cursor is valid only within this exact window. Keep the ID list
+    // authoritative, so even non-prefix cleanup removes cached samples.
     let since = opts
         .after
         .as_ref()
-        .and_then(|id| window.iter().position(|item| item == id))
-        .map(|i| history[i].seq);
+        .and_then(|id| history.samples.iter().find(|s| &s.id == id))
+        .map(|s| s.seq);
     let revisions = history
+        .samples
         .iter()
-        .take(limit)
         .filter(|p| since.is_none_or(|seq| p.seq > seq || p.seq == 0))
         .map(|p| Observation {
-            id: p.id(),
+            id: p.id.clone(),
             timestamp_ms: p.time,
             partitions: p
-                .parts
+                .bounds
                 .iter()
-                .filter(|b| relevant(b.partition))
                 .map(|b| Boundary {
                     partition: b.partition,
                     earliest: offset(b.earliest),
@@ -139,33 +145,34 @@ pub(super) fn project(
         .iter()
         .filter_map(|((name, _), reader)| {
             let progress = view.group(reader)?;
-            let sample = &progress.offsets;
-            let old = progress.stale;
+            let selected = history.position(&progress);
+            let (processed, position) = match selected.coverage {
+                Coverage::Covered(id) => (Some(id.to_owned()), "covered"),
+                Coverage::BeforeWindow => (None, "before_window"),
+                Coverage::Unavailable => (None, "unavailable"),
+            };
             Some(Group {
                 consumer: name.clone(),
                 reference: cluster.clone(),
                 engine: "Kafka",
                 last_seen_ms: reader.seen,
-                offset_lag: offset(if let Some(id) = opts.partition {
-                    sample
-                        .partitions
-                        .iter()
-                        .find(|p| p.partition == id && !old)
-                        .and_then(|p| p.lag())
-                } else {
-                    progress.lag
-                }),
-                stale: old,
-                group_state: sample.group_state.clone(),
-                partitions: sample
-                    .partitions
+                offset_lag: offset(selected.lag),
+                stale: progress.stale,
+                group_state: progress.offsets.group_state.clone(),
+                processed,
+                position,
+                partitions: selected
+                    .cursors
                     .iter()
-                    .filter(|p| relevant(p.partition))
                     .map(|p| Cursor {
                         partition: p.partition,
                         committed: offset(p.committed),
                         end: offset(p.end),
-                        lag: if old { None } else { offset(p.lag()) },
+                        lag: if progress.stale {
+                            None
+                        } else {
+                            offset(p.lag())
+                        },
                         gap: offset(p.retention_gap()),
                     })
                     .collect(),
@@ -180,6 +187,7 @@ pub(super) fn project(
         topic_id: head.topic_id.clone(),
         as_of_ms: now,
         stale: view.stale,
+        partition: opts.partition,
         partition_ids,
         window,
         total,
