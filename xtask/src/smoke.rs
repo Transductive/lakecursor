@@ -336,6 +336,31 @@ fn seed(count: u32) -> Result<()> {
     }
     Ok(())
 }
+/// Keep synthetic reports and browser instrumentation off the developer's
+/// normal instance. Both containers use the same isolated loopback network.
+pub fn browser_bench(args: &[String]) -> Result<()> {
+    ensure!(args.len() <= 1, "usage: bench:browser [seconds]");
+    let seconds = args.first().map_or("60", String::as_str);
+    ensure!(
+        (10..=3600).contains(&seconds.parse::<u32>()?),
+        "expected 10 to 3600 seconds"
+    );
+    let server = docker(&["build", "--quiet", "."]).read()?;
+    let browser = docker(&["build", "--quiet", "tools/browser"]).read()?;
+    let service = Container::start(&["--network", "none", &server])?;
+    docker(&[
+        "run",
+        "--rm",
+        "--init",
+        "--shm-size=512m",
+        "--network",
+        &format!("container:{}", service.0),
+        &browser,
+        seconds,
+    ])
+    .run()
+}
+
 pub fn bench(args: &[String], client: bool) -> Result<()> {
     let count = args
         .first()

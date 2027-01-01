@@ -75,6 +75,10 @@ run = "cargo xtask example"
 description = "Advance the sample reader to the head on localhost:7878"
 run = "cargo xtask example:catchup"
 
+[tasks."bench:browser"]
+description = "Measure a live Kafka graph in an isolated Chromium tab [seconds]"
+run = "cargo xtask bench:browser"
+
 [tasks.bench]
 description = "Benchmark isolated storage [readers] [postgres]"
 depends = ["build"]
