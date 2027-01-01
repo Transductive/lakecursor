@@ -21,8 +21,7 @@
 <path d="M2 14c6 0 8 3 15 3s10-5 17-3l-6 4.5c-5 4-15 4-20 0Z" fill="#19b9ce"/>
 </svg>Lakecursor</a>
 <nav><a href="./" {% if page=="overview" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
-<a href="./?page=datasets" {% if page=="datasets" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
-{% if data.has_kafka || page=="topics" %}<a href="./?page=topics" {% if page=="topics" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Topics</a>{% endif %}
+<a href="./?page=datasets" {% if page=="datasets" || page=="topics" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg>Datasets</a>
 {% if !table_topics.is_empty() %}<a href="./?page=table-topic" {% if page=="table-topic" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Table Topics</a>{% endif %}
 <a href="./?page=consumers" {% if page=="consumers" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-consumers"/></svg>Consumers</a>
 <a href="./?page=activity" {% if page=="activity" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</a>

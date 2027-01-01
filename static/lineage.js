@@ -1,5 +1,6 @@
 import {
   layoutGraph,
+  topicGraph,
   kafkaGraphContent,
   placeKafkaBatches,
   offsetBracket,
@@ -29,10 +30,22 @@ function start() {
     DX = 200,
     DY = 190;
   const url = new URL(location.href);
+  const partition = $("#partition");
+  const cluster = () => picker.selectedOptions[0]?.dataset.cluster;
+  const topic = () => data?.format === "Kafka";
+  function choose(name, reference) {
+    const index = [...picker.options].findIndex(
+      (o) =>
+        o.value === name &&
+        (reference == null || o.dataset.cluster === reference),
+    );
+    if (index < 0) return false;
+    picker.selectedIndex = index;
+    return true;
+  }
   if (
-    [...picker.options].some((o) => o.value === url.searchParams.get("dataset"))
+    choose(url.searchParams.get("dataset"), url.searchParams.get("cluster"))
   ) {
-    picker.value = url.searchParams.get("dataset");
     if (performance.getEntriesByType("navigation")[0]?.type === "navigate")
       window.recordDatasetView(picker.value);
   }
@@ -142,7 +155,9 @@ function start() {
       ? "Stale offset sample"
       : group.anchors.length
         ? group.anchors.map(cursorLabel).join(", ")
-        : "No matching range";
+        : topic()
+          ? group.position
+          : "No matching range";
   const markerSpace = (p) => (p.badges ? 9 + p.badges * 31 : 0);
   function build() {
     const old = positions;
@@ -154,7 +169,12 @@ function start() {
     );
     positions = layout(old, content);
     $("#kafka-graph-key").hidden = !linked();
-    $("#kafka-group-key").hidden = !linked();
+    $("#kafka-group-key").hidden = !linked() && !topic();
+    $("#topic-key").hidden = !topic();
+    $("#partition-filter").hidden = !topic();
+    board.classList.toggle("standalone-topic", topic());
+    if (topic() && url.searchParams.get("partition") && !partition.value)
+      updateUrl();
     board.classList.toggle("linked-topic", linked());
     if (selectedClient) {
       const c = graphClients.find((r) => clientKey(r) === selectedClient);
@@ -236,6 +256,47 @@ function start() {
         nodes.append(button);
         continue;
       }
+      if (topic()) {
+        button.classList.add("broker-sample");
+        button.style.setProperty("--lane", laneColor(p.lane));
+        button.setAttribute("aria-pressed", String(id === selection));
+        button.title = [
+          data.topic + " · " + fmt(n.timestamp_ms) + " UTC",
+          ...n.partitions.map(
+            (part) => "P" + part.partition + " end " + (part.end ?? "unknown"),
+          ),
+        ].join(" · ");
+        const flags = el("span", "node-flags");
+        if (id === latest)
+          flags.append(
+            el("span", "pointer branch", data.stale ? "Stale" : "Log end"),
+          );
+        const title = el("span", "node-id");
+        title.append(
+          icon("branch"),
+          el("code", null, fmt(n.timestamp_ms) + " UTC"),
+        );
+        const line = el("span", "node-caption");
+        line.append(
+          el(
+            "span",
+            null,
+            n.partitions.length === 1
+              ? "P" +
+                  n.partitions[0].partition +
+                  " @ " +
+                  (n.partitions[0].end ?? "unknown")
+              : n.partitions.length + " partitions",
+          ),
+        );
+        button.append(flags, title, line);
+        button.onclick = (e) => {
+          if (e.detail === 0) select(id, false);
+        };
+        p.element = button;
+        nodes.append(button);
+        continue;
+      }
       if (n.expired) button.classList.add("expired");
       if (n.operation === "replace") button.classList.add("rewrite");
       button.style.setProperty("--lane", laneColor(p.lane));
@@ -301,7 +362,11 @@ function start() {
         let marker = clients.get(key);
         if (!marker) {
           const button = el("button", "marker");
-          button.append(el("b", null, c.consumer));
+          const name =
+            topic() && c.consumer.startsWith(data.cluster + "-")
+              ? c.consumer.slice(data.cluster.length + 1) || c.consumer
+              : c.consumer;
+          button.append(el("b", null, name));
           const offsetLabel = c.kafka ? el("span", "cursor-offset") : null;
           if (offsetLabel) button.append(offsetLabel);
           marker = { button, offsetLabel };
@@ -313,8 +378,9 @@ function start() {
         marker.groupKey = groupKey;
         marker.button.classList.toggle("kafka-group", !!c.kafka);
         if (marker.offsetLabel) {
-          marker.offsetLabel.textContent =
-            anchor.cursors.length === 1
+          marker.offsetLabel.textContent = topic()
+            ? c.kafka.lag
+            : anchor.cursors.length === 1
               ? cursorLabel(anchor)
               : anchor.cursors.length + " partitions";
         }
@@ -349,7 +415,9 @@ function start() {
       }
     }
     message.hidden = !!positions.size;
-    message.textContent = "No revision metadata yet";
+    message.textContent = topic()
+      ? "No partition samples yet"
+      : "No revision metadata yet";
     const hudi = data.format.toLowerCase() === "hudi";
     const buffered = content.batches.filter(
       (batch) => batch.materialization.pending,
@@ -362,7 +430,13 @@ function start() {
         data.revisions.length +
         " of " +
         data.total +
-        (hudi ? " completion instants" : data.format === "Delta Lake" ? " commit versions" : " revisions") +
+        (topic()
+          ? " log end samples"
+          : hudi
+            ? " completion instants"
+            : data.format === "Delta Lake"
+              ? " commit versions"
+              : " revisions") +
         (linked()
           ? ` · ${materialized} Kafka ${materialized === 1 ? "batch" : "batches"}`
           : "") +
@@ -395,7 +469,8 @@ function start() {
         left < 12 ||
         left + W * scale > board.clientWidth - 12 ||
         top < 30 ||
-        top + (H + 40) * scale > board.clientHeight - 50
+        top + (H + (topic() ? markerSpace(p) : 40)) * scale >
+          board.clientHeight - 50
       ) {
         clearTimeout(soon);
         const tracked = selectedClient;
@@ -553,7 +628,7 @@ function start() {
     $("#links").replaceChildren(links);
     for (const { id, button, offset } of clients.values()) {
       const p = positions.get(id);
-      const mx = p.x - (p.kafka ? 22 : 9),
+      const mx = p.x - (p.kafka ? 22 : topic() ? 20 : 9),
         my = p.y + H + 9 + offset * 31;
       button.style.transform = `translate(${mx}px,${my}px)`;
       right = Math.max(right, mx + 174 + 16);
@@ -758,13 +833,14 @@ function start() {
     if (!c) return;
     panel.scrollTop = 0;
     window.recordDatasetView(data.dataset);
-    if (c.kafka) window.recordDatasetView("kafka:" + c.kafka.topic);
+    if (c.kafka && !topic()) window.recordDatasetView("kafka:" + c.kafka.topic);
     selectedClient = key;
     selectedAnchor = anchor;
     const id = focusedPosition(c);
     selection = positions.has(id) ? id : "";
     if (
       !selection &&
+      !topic() &&
       (id ||
         (c.kafka &&
           !c.kafka.stale &&
@@ -852,18 +928,47 @@ function start() {
       const anchor = info.anchors.find((item) => item.id === selection);
       facts(box, [
         ["Offset lag", info.lag],
-        ["Committed next", anchor ? cursorLabel(anchor) : groupPosition(info)],
-        ["Batch first written in", anchor?.snapshot, true],
-        ["Table coverage", info.position],
-        ["Last sample", info.stale ? "Stale" : "Observed"],
+        ...(topic()
+          ? [
+              ["Group state", c.group_state || "Unknown"],
+              [
+                info.stale ? "Last seen" : "Observed",
+                fmt(c.last_seen_ms) + " UTC",
+              ],
+              [
+                "Last covered sample",
+                anchor
+                  ? fmt(byId.get(anchor.id).timestamp_ms) + " UTC"
+                  : info.position,
+              ],
+            ]
+          : [
+              [
+                "Committed next",
+                anchor ? cursorLabel(anchor) : groupPosition(info),
+              ],
+              ["Batch first written in", anchor?.snapshot, true],
+              ["Table coverage", info.position],
+              ["Last sample", info.stale ? "Stale" : "Observed"],
+            ]),
       ]);
       const partition = section("Committed offsets", info.partitions.length);
+      if (topic())
+        partition.append(
+          el("p", null, "Committed next / log end at the group poll"),
+        );
       for (const p of info.partitions)
         facts(partition, [
           [
             `Partition ${p.partition}`,
             `${p.committed ?? "Unknown"} / ${p.end ?? "Unknown"}`,
           ],
+          ...(topic()
+            ? [
+                ["Lag", info.stale ? "Stale" : (p.lag ?? "Unknown")],
+                ["Retention gap", p.gap && p.gap !== "0" ? p.gap : null],
+              ]
+            : []),
         ]);
       if (info.anchors.length > 1) {
         const coverage = section("Partition positions", info.anchors.length);
@@ -888,7 +993,9 @@ function start() {
             [c.engine, c.spark_batch?.engine_version].filter(Boolean).join(" "),
             c.instance,
             c.reference,
-          ].filter(Boolean).join(" · "),
+          ]
+            .filter(Boolean)
+            .join(" · "),
         ),
       );
       facts(box, [
@@ -943,7 +1050,9 @@ function start() {
           [
             data.format.toLowerCase() === "hudi"
               ? "End instant"
-              : data.format === "Delta Lake" ? "Through _commit_version" : "End snapshot",
+              : data.format === "Delta Lake"
+                ? "Through _commit_version"
+                : "End snapshot",
             b.revision,
             true,
           ],
@@ -1061,6 +1170,37 @@ function start() {
       if (!batch.partitions.length)
         range.append(el("p", null, "Offset evidence unavailable"));
       range.append(el("p", null, "Exclusive end offsets"));
+    } else if (topic() && byId.has(selection)) {
+      const n = byId.get(selection);
+      const box = section("Log end sample");
+      box.append(
+        el("strong", "revision-name", data.topic),
+        el(
+          "p",
+          null,
+          data.cluster +
+            " · " +
+            new Date(n.timestamp_ms)
+              .toISOString()
+              .slice(0, 19)
+              .replace("T", " ") +
+            " UTC",
+        ),
+        el(
+          "p",
+          null,
+          "A group marks the latest sample its committed offsets cover on every selected partition.",
+        ),
+      );
+      const ranges = section("Partition offsets", n.partitions.length);
+      ranges.append(el("p", null, "Log start → exclusive log end"));
+      for (const p of n.partitions)
+        facts(ranges, [
+          [
+            `Partition ${p.partition}`,
+            `${p.earliest ?? "Unknown"} → ${p.end ?? "Unknown"}`,
+          ],
+        ]);
     } else if (byId.has(selection)) {
       const n = byId.get(selection);
       const box = section(
@@ -1161,7 +1301,13 @@ function start() {
       }
     }
     const pointers = section(
-      data.format.toLowerCase() === "hudi" ? "Timeline" : data.format === "Delta Lake" ? "Transaction log" : "Branches & tags",
+      topic()
+        ? "Topic head"
+        : data.format.toLowerCase() === "hudi"
+          ? "Timeline"
+          : data.format === "Delta Lake"
+            ? "Transaction log"
+            : "Branches & tags",
       data.references.length,
     );
     for (const r of data.references) {
@@ -1171,14 +1317,21 @@ function start() {
       );
       const name = el("span");
       name.append(el("b", null, r.name));
-      b.append(icon(r.kind), name, el("code", null, r.head));
+      const label = topic()
+        ? fmt(byId.get(r.head).timestamp_ms) + " UTC"
+        : r.head;
+      b.append(
+        icon(topic() ? "branch" : r.kind),
+        name,
+        el("code", null, label),
+      );
       b.disabled = !positions.has(r.head);
       b.title =
         r.kind +
         " · " +
         r.name +
         " → " +
-        r.head +
+        label +
         (b.disabled ? " · Outside loaded revisions" : "");
       if (b.disabled) name.append(el("small", null, "Outside window"));
       b.onclick = () => select(r.head);
@@ -1186,7 +1339,10 @@ function start() {
     }
     if (!data.references.length)
       pointers.append(el("p", null, "No references reported"));
-    const consumers = section("Consumers", graphClients.length);
+    const consumers = section(
+      topic() ? "Consumer groups" : "Consumers",
+      graphClients.length,
+    );
     for (const c of graphClients) {
       const key = clientKey(c),
         id = position(c);
@@ -1341,7 +1497,18 @@ function start() {
         );
       return;
     }
-    const count = width < 480 ? 2 : width < 640 ? 3 : 5;
+    let count = width < 480 ? 2 : width < 640 ? 3 : 5;
+    if (topic()) {
+      // Fit the head and nearby group markers. A distant group can be followed
+      // from the consumer picker without shrinking the graph to its full history.
+      count = Math.min(count, 4);
+      const marked = [...positions.values()].filter((p) => p.badges);
+      for (const p of marked)
+        count = Math.max(count, 1 + Math.round((tip.homeX - p.homeX) / DX));
+      const maxVisible =
+        1 + Math.max(0, Math.floor(((width - 56) / 0.63 - W) / DX));
+      count = Math.min(count, maxVisible, positions.size);
+    }
     scale = clamp((width - 55) / (DX * (count - 1) + W), 0.63, 1.06);
     if (data.revisions.length <= count) scale = Math.min(scale, 1);
     const visible = [...positions.values()].filter(
@@ -1352,6 +1519,8 @@ function start() {
     const minY = Math.min(...visible.map((p) => p.homeY));
     const maxY = Math.max(...visible.map((p) => p.homeY + H + p.badges * 31));
     const heightNeeded = maxY - minY + 40;
+    if (topic())
+      scale = Math.min(scale, 1, Math.max(0.65, (height - 94) / heightNeeded));
     const old = world.style.transform;
     x = width / 2 - ((minX + maxX) * scale) / 2;
     y = (height - heightNeeded * scale) / 2 + 28 * scale - minY * scale;
@@ -1366,13 +1535,19 @@ function start() {
     const p = positions.get(id);
     if (!p) return;
     scale = Math.max(scale, 0.85);
+    const stack = topic() ? markerSpace(p) : 0;
+    if (stack)
+      scale = Math.min(
+        scale,
+        Math.max(0.65, (board.clientHeight - 104) / (H + stack)),
+      );
     const target = positions.get(byId.get(id)?.materialization?.snapshot);
     x =
       board.clientWidth / 2 -
       ((target ? (p.x + target.x) / 2 : p.x) + W / 2) * scale;
     y =
       board.clientHeight / 2 -
-      ((target ? (p.y + target.y) / 2 : p.y) + H / 2) * scale;
+      ((target ? (p.y + target.y) / 2 : p.y) + (H + stack) / 2) * scale;
     camera();
   }
   function zoom(
@@ -1567,10 +1742,16 @@ function start() {
   function updateUrl() {
     url.searchParams.set("dataset", picker.value);
     url.searchParams.set("limit", windowSize.value);
+    if (cluster()) url.searchParams.set("cluster", cluster());
+    else url.searchParams.delete("cluster");
+    if (cluster() && partition.value)
+      url.searchParams.set("partition", partition.value);
+    else url.searchParams.delete("partition");
     url.searchParams.delete("ref");
     history.replaceState(null, "", url);
   }
   async function load(reset = false, focus = "") {
+    const previous = data;
     if (request && !reset) return;
     request?.abort();
     if (reset) {
@@ -1607,15 +1788,38 @@ function start() {
       limit: windowSize.value,
     });
     try {
+      if (cluster()) query.set("cluster", cluster());
       const response = await fetch("./api/v1/lineage?" + query, {
         cache: "no-store",
         signal: AbortSignal.any([job.signal, AbortSignal.timeout(8000)]),
       });
       if (!response.ok) throw Error("Lineage unavailable");
-      const snapshot = await response.json();
+      let snapshot = await response.json();
       if (job.signal.aborted || drag) return;
+      if (snapshot.format === "Kafka") {
+        const ids =
+          snapshot.revisions[0]?.partitions.map((p) => String(p.partition)) ||
+          [];
+        if (partition.dataset.ids !== ids.join(",") || reset) {
+          const selected = partition.value || url.searchParams.get("partition");
+          partition.replaceChildren(
+            new Option("All partitions", ""),
+            ...ids.map((id) => new Option("Partition " + id, id)),
+          );
+          partition.dataset.ids = ids.join(",");
+          partition.value = ids.includes(selected) ? selected : "";
+        }
+        snapshot = topicGraph(
+          snapshot,
+          previous,
+          partition.value,
+          Number(windowSize.value),
+        );
+      }
       const key = JSON.stringify([
         snapshot.total,
+        snapshot.topic_id,
+        snapshot.stale,
         snapshot.format,
         snapshot.revisions,
         snapshot.references,
@@ -1642,7 +1846,7 @@ function start() {
       if (request === job) request = null;
     }
   }
-  function toggle(on) {
+  function toggle(on, refresh = true) {
     live = on;
     stream.setAttribute("aria-pressed", String(on));
     stream.querySelector("span").textContent = on ? "Pause" : "Go live";
@@ -1650,6 +1854,7 @@ function start() {
       .querySelector("path")
       .setAttribute("d", on ? "M6 4h4v16H6ZM14 4h4v16h-4Z" : "M6 4v16l14-8Z");
     if (data) status();
+    if (!refresh) return;
     if (on) {
       if (!selectedClient && !follow && selection === latest) follow = true;
       load();
@@ -1665,9 +1870,15 @@ function start() {
   };
   picker.onchange = () => {
     window.recordDatasetView(picker.value);
-    toggle(false);
+    partition.value = "";
+    requestedRef = cluster() ? null : requestedRef;
+    toggle(!!cluster(), false);
     updateUrl();
     load(true);
+  };
+  partition.onchange = () => {
+    updateUrl();
+    load(true, selectedClient);
   };
   windowSize.onchange = () => {
     updateUrl();
@@ -1679,14 +1890,29 @@ function start() {
     const name = button.dataset.dataset,
       ref = button.dataset.ref;
     $("#lineage").scrollIntoView({ block: "start" });
-    if (name === data?.dataset) {
+    if (name === data?.dataset && button.dataset.cluster === cluster()) {
+      if (topic()) {
+        action("recent");
+        toggle(true);
+        return;
+      }
       const pointer = data.references.find((r) => r.name === ref);
       if (pointer && positions.has(pointer.head)) {
         select(pointer.head);
         return;
       }
     }
-    picker.value = name;
+    if (!choose(name, button.dataset.cluster)) {
+      // A topic first seen after this page loaded may only be in the refreshed table.
+      const dest = new URL(location.href);
+      dest.searchParams.set("dataset", name);
+      dest.searchParams.delete("partition");
+      if (button.dataset.cluster)
+        dest.searchParams.set("cluster", button.dataset.cluster);
+      else dest.searchParams.delete("cluster");
+      location.assign(dest);
+      return;
+    }
     requestedRef = ref;
     picker.onchange();
   });
@@ -1699,5 +1925,6 @@ function start() {
     )
       load();
   }, 1500);
+  if (cluster()) toggle(true, false);
   load(true);
 }

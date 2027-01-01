@@ -441,6 +441,7 @@ struct Dashboard {
     data: Overview,
     history: crate::store::History,
     names: Vec<String>,
+    topics: Vec<(String, String)>,
     chart: Chart,
     max_bytes: Option<i64>,
     demo: bool,
@@ -610,6 +611,15 @@ pub async fn page(
     } else {
         None
     };
+    let topics = if page == "datasets" {
+        data.datasets
+            .iter()
+            .filter(|row| row.format == "Kafka")
+            .map(|row| (row.topic_name().to_string(), row.reference.clone()))
+            .collect()
+    } else {
+        vec![]
+    };
     let names = if page == "datasets" {
         model
             .datasets
@@ -628,6 +638,7 @@ pub async fn page(
     let chart = Chart::new(&data);
     let view = Dashboard {
         names,
+        topics,
         data,
         history,
         chart,

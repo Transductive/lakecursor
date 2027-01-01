@@ -45,6 +45,61 @@ async fn topics_keep_clusters_separate_without_a_table_topic() {
 }
 
 #[tokio::test]
+async fn kafka_lineage_tracks_real_broker_samples_by_cluster_and_topic_id() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    let end = 9_007_199_254_740_993i64;
+    let mut old = sample("recreated", "", None, now - 5);
+    old["kafka_offsets"]["topic_id"] = json!("retired");
+    post(&store, &old, 200).await;
+    post(&store, &sample("broker1", "", None, now - 3), 200).await;
+    let mut other = sample("other", "", None, now - 2);
+    other["reference"] = json!("west");
+    post(&store, &other, 200).await;
+    let mut head = sample("broker2", "", None, now);
+    head["kafka_offsets"]["partitions"][0]["end"] = json!(end);
+    post(&store, &head, 200).await;
+    post(&store, &sample("lagging", "audit", Some(90), now), 200).await;
+    post(&store, &sample("partial", "loading", None, now), 200).await;
+    post(
+        &store,
+        &sample("stale", "offline", Some(90), now - 300_000),
+        200,
+    )
+    .await;
+    let page = get(&store, "/?page=datasets").await;
+    assert!(
+        page.contains("Kafka topics")
+            && page.contains("value=\"kafka:orders\" data-cluster=\"west\"")
+    );
+    let path = "/api/v1/lineage?dataset=kafka%3Aorders&cluster=test-broker";
+    let graph: Value = serde_json::from_str(&get(&store, path).await).unwrap();
+    assert_eq!(graph["format"], "Kafka");
+    assert_eq!(graph["total"], 2);
+    assert_eq!(
+        graph["revisions"][0]["partitions"][0]["end"],
+        end.to_string()
+    );
+    assert_eq!(graph["revisions"][1]["partitions"][0]["end"], "100");
+    assert_eq!(graph["consumers"][0]["offset_lag"], "40");
+    assert!(graph["consumers"][1]["offset_lag"].is_null());
+    assert!(graph["consumers"][2]["stale"].as_bool().unwrap());
+    let limited: Value =
+        serde_json::from_str(&get(&store, &format!("{path}&limit=1")).await).unwrap();
+    assert_eq!(limited["revisions"].as_array().unwrap().len(), 1);
+    let west: Value = serde_json::from_str(
+        &get(
+            &store,
+            "/api/v1/lineage?dataset=kafka%3Aorders&cluster=west",
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(west["total"], 1);
+    assert_eq!(west["consumers"], json!([]));
+}
+
+#[tokio::test]
 async fn kafka_groups_share_reader_views_and_keep_unknown_offsets() {
     let store = memory().await;
     let now = Utc::now().timestamp_millis();

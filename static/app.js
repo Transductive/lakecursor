@@ -141,7 +141,7 @@ $("body").addEventListener("click", async (event) => {
     setTimeout(() => (copy.innerHTML = original), 1600);
   }
   const row = target.closest("tr[data-reader]");
-  if (row && !window.getSelection().toString()) {
+  if (row && !target.closest(".open-lineage, a, form") && !window.getSelection().toString()) {
     const key = keyOf(row);
     if (expanded.delete(key)) {
       row.nextElementSibling.remove();

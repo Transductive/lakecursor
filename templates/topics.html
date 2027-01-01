@@ -12,6 +12,10 @@
 {% if let Some(row)=self.topic() %}
 <section class="panel kafka-broker">
 <div class="section-title"><h2>{{ row.topic_name() }}</h2>
+<form action="./" method="get"><input type="hidden" name="page" value="datasets">
+<input type="hidden" name="dataset" value="{{ row.name }}">
+<input type="hidden" name="cluster" value="{{ row.reference }}">
+<button type="submit" class="primary">Revision graph</button></form>
 {% if let Some(link)=self.table_topic_for(row.name, row.reference) %}{% include "table_topic_link.html" %}{% endif %}
 </div>
 <div class="kafka-summary">
