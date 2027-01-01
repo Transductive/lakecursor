@@ -1,9 +1,9 @@
 # Lakecursor
 
-Lakecursor tracks how far a streaming reader has progressed through a Kafka
-topic or a table. A reader can be caught up and still have work to replay
-after a restart. Its last processed position and its last checkpoint tell
-you how much work remains and how much might be replayed.
+Lakecursor tracks the progress of Kafka consumer groups and streaming readers
+of Iceberg, Hudi and Delta Lake tables. It shows operators which readers are
+falling behind. When a reader reports a checkpoint, Lakecursor also shows
+where it can resume after a restart.
 
 ## Readers
 
