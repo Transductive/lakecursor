@@ -1,0 +1,12 @@
+[tools]
+node = "24.24.0"
+zola = "0.23.6"
+
+[tasks.test]
+description = "Check the field guide generator and browser script"
+run = ["node --check static/site.js", "node --test guides.test.mjs"]
+
+[tasks.preview]
+description = "Build the standalone guide in dist/site-preview"
+depends = ["test"]
+run = "node build.mjs"

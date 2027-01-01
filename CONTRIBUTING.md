@@ -74,11 +74,13 @@ server code, build tooling and unknown paths run both streaming tests.
 Manual runs always run both. Releases reuse a successful main run only when
 both streaming tests passed for the tagged commit.
 
-[`package`](.github/workflows/docs.yml) covers the SDK,
-field guide and workflow checks. PRs confined to documentation, CODEOWNERS
-or Dependabot configuration render an unpublished Zola preview without
-building the SDK or starting the server. Protocol sources in `proto/` are
-server inputs. Releases without matching full validation run
+[`package`](.github/workflows/docs.yml) covers the SDK, field guide and workflow checks.
+Changes confined to [the Zola project](site/README.md), documentation, CODEOWNERS
+or Dependabot configuration run `mise -C site run preview` without compiling the server
+or SDK. A change confined to server code in `src/`, `static/` or `templates/`
+keeps the server tests and lint checks and skips the guide and SDK build.
+Mixed site and server changes and protocol sources in `proto/` run full validation.
+Releases without matching full validation run
 the missing checks on the tag. When adding a reader, register it in
 [`READERS`](xtask/src/java.rs) so the matrix and merge check cover it automatically.
 

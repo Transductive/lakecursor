@@ -3,15 +3,14 @@
 # Disabling rename detection keeps the deleted source visible for code renamed into docs.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-# Documentation and repository metadata that cannot affect the build.
+# The Zola project owns its renderer, manifest, templates and assets. The
+# server's static/ and templates/ are separate inputs outside site/.
 non_code=(
   ':(exclude).github/CODEOWNERS'
   ':(exclude).github/dependabot.yml'
-  ':(exclude,glob)site/static/grafana/*.json'
+  ':(exclude)site'
   ':(exclude,glob)**/*.md'
   ':(exclude,glob)docs/**/*.'{png,svg}
-  ':(exclude,glob)site/**/*.'{css,html,js,png,jpg,svg,txt,woff2,scss}
-  ':(exclude)site/zola.toml'
 )
 
 # The consumer-group smoke checks rendered pages too. Keep server code,
@@ -34,6 +33,7 @@ table_topic=(
 
 mode=full
 kafka=both
+guide=package
 if [[ "$GITHUB_EVENT_NAME" == pull_request ||
       ("$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main) ]] &&
    [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
@@ -51,6 +51,11 @@ if [[ "$GITHUB_EVENT_NAME" == pull_request ||
         kafka=none
       fi
     elif [[ $? == 1 ]]; then
+      # Only server implementation changes can omit the SDK and guide.
+      # Mixed changes, build inputs, release tags and unknown paths still package both.
+      if "${diff[@]}" . ':(exclude)src' ':(exclude)static' ':(exclude)templates'; then
+        guide=skip
+      fi
       code+=("${unrelated[@]/#/:(exclude)}")
       if "${diff[@]}" "${code[@]}"; then
         kafka=none
@@ -61,6 +66,12 @@ if [[ "$GITHUB_EVENT_NAME" == pull_request ||
   fi
 fi
 
-echo "Validation scope: $mode, streaming: $kafka"
-echo "mode=$mode" >> "$GITHUB_OUTPUT"
-echo "kafka=$kafka" >> "$GITHUB_OUTPUT"
+if [[ "$mode" == docs || "$mode" == site ]]; then
+  guide=preview
+fi
+echo "Validation scope: $mode, streaming: $kafka, guide: $guide"
+{
+  echo "mode=$mode"
+  echo "kafka=$kafka"
+  echo "guide=$guide"
+} >> "$GITHUB_OUTPUT"

@@ -1,0 +1,163 @@
+[
+  {
+    "category": "Start here",
+    "slug": "getting-started",
+    "title": "Your First Reader",
+    "description": "Run the simulator, then connect streaming jobs on Iceberg, Delta Lake or Hudi.",
+    "source": "docs/getting-started.md"
+  },
+  {
+    "category": "Start here",
+    "slug": "streaming-cursors",
+    "title": "Streaming Cursors",
+    "description": "Identify the snapshot history a reader needs to recover after compaction.",
+    "source": "docs/streaming-cursors.md"
+  },
+  {
+    "category": "Start here",
+    "slug": "readers",
+    "title": "Reading the Graph",
+    "description": "Trace a branch, cross a compaction and compare both lag measurements.",
+    "source": "docs/readers.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "flink",
+    "title": "Iceberg on Flink 2.0",
+    "description": "Follow split assignments and completed plans across parallel workers.",
+    "source": "apache-flink/apache-iceberg/v2.0.x/README.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "flink-2.1",
+    "title": "Iceberg on Flink 2.1",
+    "description": "Follow split assignments and completed plans across parallel workers.",
+    "source": "apache-flink/apache-iceberg/v2.1.x/README.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "flink-2.2",
+    "title": "Iceberg on Flink 2.2",
+    "description": "Follow split assignments and completed plans across parallel workers.",
+    "source": "apache-flink/apache-iceberg/v2.2.x/README.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "flink-2.3",
+    "title": "Iceberg on Flink 2.3",
+    "description": "Follow split assignments and completed plans across parallel workers.",
+    "source": "apache-flink/apache-iceberg/v2.3.x/README.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "spark",
+    "title": "Iceberg on Spark 3.5",
+    "description": "Read micro-batch offsets and attach a listener to an existing query.",
+    "source": "apache-spark/apache-iceberg/v3.5.x/README.md"
+  },
+  {
+    "category": "Iceberg",
+    "slug": "spark-4.1",
+    "title": "Iceberg on Spark 4.1",
+    "description": "Track snapshot progress across a streaming upsert with Scala 2.13.",
+    "source": "apache-spark/apache-iceberg/v4.1.x/README.md"
+  },
+  {
+    "category": "Delta Lake",
+    "slug": "delta-spark-4.1",
+    "title": "Delta Lake on Spark 4.1",
+    "description": "Track complete change feed versions and optional durable checkpoints.",
+    "source": "apache-spark/delta-lake/v4.1.x/README.md"
+  },
+  {
+    "category": "Hudi",
+    "slug": "hudi-spark",
+    "title": "Hudi on Spark 3.5",
+    "description": "Track a named streaming query through completed writes on a Hudi table.",
+    "source": "apache-spark/apache-hudi/v3.5.x/README.md"
+  },
+  {
+    "category": "Hudi",
+    "slug": "hudi-spark-4.1",
+    "title": "Hudi on Spark 4.1",
+    "description": "Follow a Hudi completion timeline with Spark 4.1.1 and Scala 2.13.",
+    "source": "apache-spark/apache-hudi/v4.1.x/README.md"
+  },
+  {
+    "category": "Hudi",
+    "slug": "hudi-flink",
+    "title": "Hudi on Flink 2.0",
+    "description": "Wrap a Hudi Source V2 and follow split acknowledgements across workers.",
+    "source": "apache-flink/apache-hudi/v2.0.x/README.md"
+  },
+  {
+    "category": "Hudi",
+    "slug": "hudi-flink-2.1",
+    "title": "Hudi on Flink 2.1",
+    "description": "Wrap a Hudi Source V2 and follow split acknowledgements across workers.",
+    "source": "apache-flink/apache-hudi/v2.1.x/README.md"
+  },
+  {
+    "category": "Integrations",
+    "slug": "kafka",
+    "title": "Kafka consumer groups",
+    "description": "Poll Kafka-compatible brokers and observe committed offset lag.",
+    "source": "docs/kafka.md"
+  },
+  {
+    "category": "Integrations",
+    "slug": "protocol",
+    "title": "Custom readers",
+    "description": "Report discoveries and progress from another engine.",
+    "source": "docs/protocol.md"
+  },
+  {
+    "category": "Operations",
+    "slug": "deployment",
+    "title": "Deployment",
+    "description": "Configure Basic Auth, gateway paths and HTTP forward proxies.",
+    "source": "deploy/README.md"
+  },
+  {
+    "category": "Operations",
+    "slug": "storage",
+    "title": "Storage and eviction",
+    "description": "Set a retention budget and find out how much history remains.",
+    "source": "docs/storage.md"
+  },
+  {
+    "category": "Operations",
+    "slug": "observability",
+    "title": "OpenTelemetry",
+    "description": "Compare consumer lag in Grafana across Iceberg snapshots, logical bytes and Kafka offsets.",
+    "source": "docs/observability.md"
+  },
+  {
+    "category": "Operations",
+    "slug": "testing",
+    "title": "Tests and benchmarks",
+    "description": "Reproduce the five-reader run and the 10,000-reader memory benchmark.",
+    "source": "docs/testing.md"
+  },
+  {
+    "category": "Reference",
+    "slug": "api",
+    "title": "API Reference",
+    "description": "Browse the generated Java APIs and the reporting protocol.",
+    "source": "site/content/docs/api.md"
+  },
+  {
+    "category": "Reference",
+    "slug": "sdk",
+    "title": "Reader SDK v1",
+    "description": "Check event types, required fields and retry behavior.",
+    "source": "proto/SDK-v1.md"
+  },
+  {
+    "category": "Reference",
+    "slug": "development",
+    "title": "Development",
+    "description": "Build the components and verify changes locally.",
+    "source": "site/content/docs/development.md"
+  }
+]

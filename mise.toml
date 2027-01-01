@@ -1,5 +1,4 @@
 [tools]
-zola = "0.23.6"
 "aqua:rhysd/actionlint" = "1.7.12"
 
 [tasks.up]
