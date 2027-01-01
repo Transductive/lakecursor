@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-{% set guide=get_section(path="docs/_index.md") %}
-<div class="wrap layout">
+<div class="layout">
 <aside><a class="guide" href="{{ guide.permalink }}">Field guide</a>
 <nav aria-label="Guides">{% for doc in guide.pages %}
 {% if doc.extra.first %}<small>{{ doc.extra.category }}</small>{% endif %}
@@ -13,7 +12,7 @@
 <p class="lead">{{ page.description }}</p>
 {% if page.extra.api %}<a class="api" href="{{ get_url(path='api/' ~ page.extra.api ~ '/index.html') }}">Open {{ page.title }} Javadoc ↗</a>{% endif %}
 {{ page.content | safe }}
-<div class="links pager">
+<div class="pager">
 {% if page.lower %}<a href="{{ page.lower.permalink }}">← {{ page.lower.title }}</a>{% endif %}
 {% if page.higher %}<a href="{{ page.higher.permalink }}">{{ page.higher.title }} →</a>{% endif %}
 </div>

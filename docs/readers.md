@@ -1,15 +1,15 @@
 # Reading the revision graph
 
-A reader of the Iceberg orders table has finished snapshot **41**. Snapshot **42** rewrites existing files. Snapshot **43** appends 12 MB. Snapshot **44** appends another 8 MB and becomes the branch head.
+In the Iceberg example, the reader has checkpointed snapshot **41**. Snapshot **42** appends 12 MB. Snapshot **43** rewrites existing files. Snapshot **44** appends another 8 MB and becomes the branch head.
 
 | Last completed snapshot | Snapshots behind | Data behind |
 | --- | ---: | ---: |
 | 41 | 3 | 20 MB |
-| 42 | 2 | 20 MB |
+| 42 | 2 | 8 MB |
 | 43 | 1 | 8 MB |
 | 44 | 0 | 0 B |
 
-The first step crosses a compaction. The snapshot count drops while the byte count stays the same. If the durable checkpoint still points to **41**, a restart may have to cover all three steps again. The numbers here are short labels for opaque IDs. In a real table the parent links determine the order.
+Moving from **42** to **43** crosses a compaction. The reader is one snapshot closer to the head, but still has 8 MB to process. If the durable checkpoint still points to **41**, a restart may have to cover all three steps again. The numbers here are short labels for opaque IDs. In a real table the parent links determine the order.
 
 ## Reading Delta Lake commit versions
 
