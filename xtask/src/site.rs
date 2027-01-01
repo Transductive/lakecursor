@@ -16,48 +16,7 @@ use walkdir::WalkDir;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const BASE: &str = "https://transductive.github.io/lakecursor/";
-const REPO: &str = "https://github.com/Transductive/lakecursor/blob/main/";
-const FILES: [&str; 4] = [
-    "compose.yaml",
-    "proto/lakecursor.proto",
-    "proto/reader-v1.jsonl",
-    "deploy/lakecursor.conf",
-];
 const OUT: &str = "dist/site";
-type Guide = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-);
-#[rustfmt::skip]
-const GUIDES:&[Guide]=&[
-    ("Start here", "getting-started", "Your First Reader", "Run the simulator, then connect streaming jobs on Iceberg, Delta Lake or Hudi.", "docs/getting-started.md"),
-    ("Start here", "streaming-cursors", "Streaming Cursors", "Identify the snapshot history a reader needs to recover after compaction.", "docs/streaming-cursors.md"),
-    ("Start here", "readers", "Reading the Graph", "Trace a branch, cross a compaction and compare both lag measurements.", "docs/readers.md"),
-    ("Iceberg", "flink", "Iceberg on Flink 2.0", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.0.x/README.md"),
-    ("Iceberg", "flink-2.1", "Iceberg on Flink 2.1", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.1.x/README.md"),
-    ("Iceberg", "flink-2.2", "Iceberg on Flink 2.2", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.2.x/README.md"),
-    ("Iceberg", "flink-2.3", "Iceberg on Flink 2.3", "Follow split assignments and completed plans across parallel workers.", "apache-flink/apache-iceberg/v2.3.x/README.md"),
-    ("Iceberg", "spark", "Iceberg on Spark 3.5", "Read micro-batch offsets and attach a listener to an existing query.", "apache-spark/apache-iceberg/v3.5.x/README.md"),
-    ("Iceberg", "spark-4.1", "Iceberg on Spark 4.1", "Track snapshot progress across a streaming upsert with Scala 2.13.", "apache-spark/apache-iceberg/v4.1.x/README.md"),
-    ("Delta Lake", "delta-spark-4.1", "Delta Lake on Spark 4.1", "Track complete change feed versions and optional durable checkpoints.", "apache-spark/delta-lake/v4.1.x/README.md"),
-    ("Hudi", "hudi-spark", "Hudi on Spark 3.5", "Track a named streaming query through completed writes on a Hudi table.", "apache-spark/apache-hudi/v3.5.x/README.md"),
-    ("Hudi", "hudi-spark-4.1", "Hudi on Spark 4.1", "Follow a Hudi completion timeline with Spark 4.1.1 and Scala 2.13.", "apache-spark/apache-hudi/v4.1.x/README.md"),
-    ("Hudi", "hudi-flink", "Hudi on Flink 2.0", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v2.0.x/README.md"),
-    ("Hudi", "hudi-flink-2.1", "Hudi on Flink 2.1", "Wrap a Hudi Source V2 and follow split acknowledgements across workers.", "apache-flink/apache-hudi/v2.1.x/README.md"),
-    ("Integrations", "kafka", "Kafka consumer groups", "Poll Kafka-compatible brokers and observe committed offset lag.", "docs/kafka.md"),
-    ("Integrations", "protocol", "Custom readers", "Report discoveries and progress from another engine.", "docs/protocol.md"),
-    ("Operations", "deployment", "Deployment", "Configure Basic Auth, gateway paths and HTTP forward proxies.", "deploy/README.md"),
-    ("Operations", "storage", "Storage and eviction", "Set a retention budget and find out how much history remains.", "docs/storage.md"),
-    ("Operations", "observability", "OpenTelemetry", "Compare consumer lag in Grafana across Iceberg snapshots, logical bytes and Kafka offsets.", "docs/observability.md"),
-    ("Operations", "testing", "Tests and benchmarks", "Reproduce the five-reader run and the 10,000-reader memory benchmark.", "docs/testing.md"),
-    ("Reference", "api", "API Reference", "Browse the generated Java APIs and the reporting protocol.", "site/content/docs/api.md"),
-    ("Reference", "sdk", "Reader SDK v1", "Check event types, required fields and retry behavior.", "proto/SDK-v1.md"),
-    ("Reference", "development", "Development", "Build the components and verify changes locally.", "site/content/docs/development.md"),
-];
-
 /// Default to the archived site. An explicit refresh renders main with the
 /// matching release's SDK, including its Javadocs.
 pub fn from_release() -> Result<()> {
@@ -139,61 +98,6 @@ fn resolve(parent: &Path, url: &str) -> Result<PathBuf> {
     }
     Ok(result)
 }
-fn link(file: &str, url: &str) -> Result<String> {
-    if url.starts_with('#') || ["https:", "http:", "@/"].iter().any(|s| url.starts_with(s)) {
-        return Ok(url.into());
-    }
-    if url.starts_with("api/") || url.starts_with("files/") {
-        return Ok(format!("{BASE}{url}"));
-    }
-    let path = resolve(Path::new(file).parent().unwrap(), url)?;
-    if let Some(g) = GUIDES.iter().find(|g| Path::new(g.4) == path) {
-        return Ok(format!("@/docs/{}.md", g.1));
-    }
-    ensure!(path.is_file(), "Missing link from {file} to {url}");
-    if let Ok(asset) = path.strip_prefix("site/static") {
-        return Ok(format!(
-            "{BASE}{}",
-            asset.to_string_lossy().replace('\\', "/")
-        ));
-    }
-    if FILES.iter().any(|f| Path::new(f) == path) {
-        return Ok(format!(
-            "{BASE}files/{}",
-            path.file_name().unwrap().to_string_lossy()
-        ));
-    }
-    Ok(format!(
-        "{REPO}{}",
-        path.display().to_string().replace('\\', "/")
-    ))
-}
-fn guides(root: &Path) -> Result<()> {
-    let links = Regex::new(r"\]\(([^)]+)\)")?;
-    let mut last = "";
-    for (index, &(category, slug, title, intro, file)) in GUIDES.iter().enumerate() {
-        let text = fs::read_to_string(file)?;
-        let (_, body) = text.split_once('\n').context("Missing Markdown title")?;
-        let mut page = format!(
-            "+++\ntitle = {title:?}\ndescription = {intro:?}\nweight = {}\n[extra]\ncategory = {category:?}\nfirst = {}\napi = {:?}\n+++\n",
-            index + 1,
-            last != category,
-            java::reader(slug).map_or("", |reader| reader.slug)
-        );
-        let mut start = 0;
-        for cap in links.captures_iter(body) {
-            let url = cap.get(1).unwrap();
-            page.push_str(&body[start..url.start()]);
-            page.push_str(&link(file, url.as_str())?);
-            start = url.end();
-        }
-        page.push_str(&body[start..]);
-        fs::write(root.join(format!("content/docs/{slug}.md")), page)?;
-        last = category;
-    }
-    Ok(())
-}
-
 fn api_docs(out: &Path) -> Result<()> {
     let version = release::version()?;
     let files = release::sdk(&version)?;
@@ -301,35 +205,13 @@ fn check(out: &Path) -> Result<()> {
     Ok(())
 }
 pub fn build(serve: bool) -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let source = tmp.path().join("site");
-    for entry in WalkDir::new("site")
-        .into_iter()
-        .filter_entry(|e| e.file_name() != "public")
-    {
-        let entry = entry?;
-        let target = source.join(entry.path().strip_prefix("site")?);
-        if entry.file_type().is_dir() {
-            fs::create_dir_all(target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    guides(&source)?;
-    let out = env::current_dir()?.join(OUT);
-    Command::new("zola")
-        .current_dir(source)
-        .args(["build", "--output-dir"])
-        .arg(&out)
-        .arg("--force")
+    // The same Zola build runs in documentation-only CI without the SDK.
+    // Only packaging supplies the reader slugs for generated Javadoc links.
+    Command::new("mise")
+        .args(["-C", "site", "exec", "--", "node", "build.mjs", "--release"])
+        .args(java::READERS.map(|reader| reader.slug))
         .run()?;
-    fs::create_dir_all(out.join("files"))?;
-    for file in FILES {
-        fs::copy(
-            file,
-            out.join("files").join(Path::new(file).file_name().unwrap()),
-        )?;
-    }
+    let out = env::current_dir()?.join(OUT);
     for file in ["LICENSE", "NOTICE"] {
         fs::copy(file, out.join(file))?;
     }
@@ -372,16 +254,8 @@ pub fn build(serve: bool) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn nested_guide_links() -> Result<()> {
-        assert_eq!(
-            link(
-                "docs/testing.md",
-                "../apache-flink/apache-iceberg/v2.0.x/README.md"
-            )?,
-            "@/docs/flink.md"
-        );
+    fn rejects_escaping_asset_paths() {
         assert!(resolve(Path::new("docs"), "../../outside").is_err());
-        Ok(())
     }
     #[test]
     fn validate_prefix_and_fragment() -> Result<()> {

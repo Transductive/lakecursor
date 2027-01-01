@@ -10,19 +10,9 @@ on:
       - '!**/*.md'
       - '!.github/CODEOWNERS'
       - '!.github/dependabot.yml'
-      - '!site/static/grafana/*.json'
+      - '!site/**'
       - '!docs/**/*.png'
       - '!docs/**/*.svg'
-      - '!site/**/*.css'
-      - '!site/**/*.html'
-      - '!site/**/*.js'
-      - '!site/**/*.png'
-      - '!site/**/*.jpg'
-      - '!site/**/*.svg'
-      - '!site/**/*.txt'
-      - '!site/**/*.woff2'
-      - '!site/**/*.scss'
-      - '!site/zola.toml'
       - 'proto/**'
   pull_request:
   workflow_dispatch:
@@ -155,7 +145,7 @@ jobs:
           path: bin
       - name: Exercise ${{ matrix.engine }} against a fresh authenticated server
         env:
-          # The required SDK job builds and validates each reader's Javadoc JAR.
+          # Only SDK builds need each reader's Javadoc JAR.
           MAVEN_ARGS: -Dmaven.javadoc.skip=true
         run: |
           # Artifact downloads strip executable bits. Both binaries come from this run.
