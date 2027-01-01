@@ -3,19 +3,19 @@
 Bug reports, documentation fixes and connector tests are welcome.
 For security issues, follow [SECURITY.md](SECURITY.md).
 
-## Reproduce a problem
+## Reproduce a Problem
 
 Include your Lakecursor version, engine and table format versions, whether
 checkpointing was enabled, and the positions you expected to see. Use
 synthetic data and redact credentials and private table names.
 
-## Local setup
+## Local Setup
 
-To reproduce a report with published images, follow [Your first reader](docs/getting-started.md).
+To reproduce a report with published images, follow [Your First Reader](docs/getting-started.md).
 To test changes in your checkout, use the [source build](site/content/docs/development.md#build-from-source).
 Run the commands below from the repository root.
 
-## Build and test
+## Build and Test
 
 Install mise, stable Rust with a linker, and Docker Compose. Review
 `mise.toml` and the Rust tasks in `xtask/` before trusting the checkout.
@@ -35,7 +35,23 @@ Use `mise tasks` to list commands. The [testing guide](docs/testing.md)
 covers real streaming jobs and disposable storage. Smoke tests write reader
 reports, so use an isolated Lakecursor instance.
 
-## Send a change
+## Debugging in RustRover
+
+Inspect processing lag before and after a checkpoint. This test builds a reader history in memory and needs no running Compose stack.
+
+1. Open the repository root in RustRover. Select the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) and let Cargo load the project.
+2. In [the telemetry test](src/telemetry.rs), set a breakpoint on `model.apply(event(CHECKPOINT, "base"), 700);`.
+3. Open **Run → Edit Configurations**, add a [Cargo configuration](https://www.jetbrains.com/help/rust/performing-tests.html) and set the working directory to the repository root. Paste the following line into **Command**. RustRover supplies the `cargo` executable.
+
+```text
+test --locked --lib --config profile.test.package.lakecursor.debug=2 processing_lag_and_optional_durable_lag_are_independent
+```
+
+Choose **Debug** on that configuration. The reader has processed the head, but it has no checkpoint yet. Step over the checkpoint and the next call to `gauges`. The processing lag stays at zero while the checkpoint lag becomes 1,200 bytes.
+
+The development profile disables debug information. This [Cargo override](https://doc.rust-lang.org/cargo/reference/profiles.html#overrides) restores symbols for the lakecursor package for this test build only. Keep it in the IDE configuration so the shared build stays unchanged.
+
+## Send a Change
 
 All changes to `main` go through pull requests, including maintainer changes.
 Open a focused PR against `main`. Describe what changed, which

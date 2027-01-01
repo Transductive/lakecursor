@@ -18,7 +18,7 @@ For [Kafka and AutoMQ](docs/kafka.md), Lakecursor polls the broker for committed
 For an [AutoMQ Table Topic](docs/kafka.md#table-topic-smoke), the graph connects
 Kafka offsets to the Iceberg snapshots that contain those records.
 
-## Reading lag
+## Reading Lag
 
 Suppose a reader checkpoints, processes a 12 MB append and crosses a compaction.
 Another 8 MB arrives. The reader has **8 MB of processing lag**. Its **checkpoint lag
@@ -28,7 +28,7 @@ If the reader reports no checkpoint, only processing lag appears. If the history
 needed to measure a distance is missing, Lakecursor shows the position with
 unknown lag. [Reading the revision graph](docs/readers.md) walks through each snapshot.
 
-## Field guide
+## Field Guide
 
 1. [Observe a reader](docs/getting-started.md). Compare five jobs on one Iceberg
    table, or use the simulator (`ghcr.io/transductive/lakecursor:v0.0.4 --demo`)

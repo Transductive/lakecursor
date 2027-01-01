@@ -1,4 +1,4 @@
-# Your first reader
+# Your First Reader
 
 ## Run with Docker Compose
 
@@ -13,7 +13,7 @@ Docker pulls Linux images for AMD64 or ARM64 from public registries. Open [Datas
 
 To fetch the images ahead of time, run `docker compose --profile smoke pull`.
 
-## Use synthetic reports
+## Use Synthetic Reports
 
 The single-container simulator generates reports without a broker or a table.
 
@@ -23,7 +23,7 @@ docker run --rm -p 127.0.0.1:7879:7878 ghcr.io/transductive/lakecursor:v0.0.4 --
 
 Open [the simulator](http://127.0.0.1:7879/?page=datasets) to inspect the synthetic readers.
 
-## Connect a reader
+## Connect a Reader
 
 From the directory containing `compose.yaml`, start the service with `docker compose up -d lakecursor`. Download the [Java 17 reader SDK](https://github.com/Transductive/lakecursor/releases/latest/download/lakecursor-sdk-v1.tar.gz) and [match the JAR](https://transductive.github.io/lakecursor/docs/development/#reader-compatibility) to your table format, engine and Scala binary version. Your job supplies the connector.
 
@@ -42,7 +42,7 @@ var orders = LakecursorDeltaSpark.watch(reader, "lakecursor", "orders-rollup").l
 
 Here `lakecursor` resolves to `http://lakecursor:7878/` on the Compose network. Use `http://127.0.0.1:7878/` from the host. The adapters leave native checkpoints intact. Reporting uses HTTP(S) by default, with optional [Protobuf and gRPC](../proto/SDK-v1.md).
 
-## Observe Kafka and a mirrored Iceberg table
+## Observe Kafka and a Mirrored Iceberg Table
 
 For a Kafka-compatible broker, configure the optional [Kafka collector](kafka.md). From a source checkout, the Table Topic smoke starts one Lakecursor service, AutoMQ, Confluent Schema Registry, an Iceberg REST catalog and RustFS. Kafka groups and direct table readers appear together in Consumers.
 
@@ -50,7 +50,7 @@ For a Kafka-compatible broker, configure the optional [Kafka collector](kafka.md
 mise run smoke:table-topic
 ```
 
-## Build from a checkout
+## Build from a Checkout
 
 The remaining examples use the repository root. With Docker Compose, a Rust toolchain with a linker and mise installed, review the checkout's `mise.toml` and run
 
@@ -98,25 +98,25 @@ Compose reads `.env` from the project directory. Copy [the example](../.env.exam
 
 For PostgreSQL, set `LAKECURSOR_DATABASE_URL` to a connection URL such as `postgres://user:password@host:5432/lakecursor`. Create the database first and grant the service permission to create and manage its own tables. Compose forwards this variable. A server running on the Docker Desktop host is reachable from the container at `host.docker.internal`.
 
-## Watch both engines on one table
+## Watch Both Engines on One Table
 
 Run `mise run smoke:mixed` to start Lakecursor and both pipeline containers against a temporary RustFS warehouse. Open the printed `smoke.mixed_*` dataset and choose **Go live**. Three Flink jobs and two Spark queries read the same Iceberg snapshots at different speeds. One Flink job restores an earlier savepoint before catching up. See [integration tests and memory measurements](testing.md) for the scenario, maintenance checks and a benchmark with 10,000 readers.
 
-## Watch a Flink reader
+## Watch a Flink Reader
 
 With Lakecursor running locally, run `docker compose -f compose.tools.yaml run --rm flink-smoke`. Open [Datasets](http://127.0.0.1:7878/?page=datasets), select a `smoke.iceberg_*` table and choose **Go live**. Two local MiniCluster jobs run in sequence, each for 30 seconds. The first runs without checkpointing and the second enables it. Each reads six splits per snapshot with three parallel Flink readers and a print sink. In **Consumers**, expand one reader to inspect its source workers. Use `LAKECURSOR_FLINK_MODE=rescale` to test a savepoint restore from three readers to two. For other lines use `mise run smoke:flink-2.1`, `mise run smoke:flink-2.2` or `mise run smoke:flink-2.3`. See the guides for [Flink 2.0](../apache-flink/apache-iceberg/v2.0.x/README.md), [Flink 2.1](../apache-flink/apache-iceberg/v2.1.x/README.md), [Flink 2.2](../apache-flink/apache-iceberg/v2.2.x/README.md) or [Flink 2.3](../apache-flink/apache-iceberg/v2.3.x/README.md) for the client contract, individual modes and runs up to 20 minutes.
 
-## Watch a Spark reader
+## Watch a Spark Reader
 
 The Spark Structured Streaming add-on for [3.5](../apache-spark/apache-iceberg/v3.5.x/README.md) or [4.1](../apache-spark/apache-iceberg/v4.1.x/README.md) observes a named Iceberg micro-batch query on the driver. Register it before starting the query and remove it without changing the query checkpoint. Run `mise run smoke:spark` or `mise run smoke:spark-4.1` against an updated Lakecursor server to exercise plain Spark, a monitored restore and a final restore after removal.
 
 Spark may include `spark_batch` on `consumer.progress` and `consumer.processed`. It carries the runtime Spark version (`engine_version`), batch ID, ending revision, exclusive file position and optional added-file count, input rows, trigger duration and row rates. Partial batches leave lag at the last completed snapshot. The reader detail and graph inspector only show engine-specific sections when the corresponding data exists.
 
-## Follow a Delta Lake change feed
+## Follow a Delta Lake Change Feed
 
 On [Spark 4.1](../apache-spark/delta-lake/v4.1.x/README.md), configure `readChangeFeed=true` and call `LakecursorDeltaSpark.watch(reader, endpoint, queryName).load(path)`. Give the writer the same name. Run `mise run smoke:delta-spark-4.1` to see `spark-delta` follow commits through an update and delete.
 
-## Follow Hudi readers
+## Follow Hudi Readers
 
 Select **analytics.clickstream** in the demo on port 7879. This simulated Hudi table shows Flink and Spark at different points on one timeline. The demo supplies illustrative sizes. Real Hudi readers can report a distance in instants with unknown byte lag.
 
@@ -129,7 +129,7 @@ docker compose -f compose.tools.yaml run --rm hudi-flink-smoke
 
 See Hudi on [Spark 3.5](../apache-spark/apache-hudi/v3.5.x/README.md) or [Spark 4.1.1](../apache-spark/apache-hudi/v4.1.x/README.md) for the query listener and Hudi on [Flink 2.0](../apache-flink/apache-hudi/v2.0.x/README.md) or [Flink 2.1](../apache-flink/apache-hudi/v2.1.x/README.md) for the Source V2 wrapper and file-backed MiniCluster tests.
 
-## Send two reports
+## Send Two Reports
 
 After starting the main service with `mise run up`, run the example against the default local endpoint on port 7878. It sends one observation and one processed position for `sales.orders`.
 
