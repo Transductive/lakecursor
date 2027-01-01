@@ -47,7 +47,9 @@ export const groupPosition = (group, standalone) =>
   group.stale
     ? "Stale offset sample"
     : group.anchors.length
-      ? group.anchors.map(cursorLabel).join(", ")
+      ? standalone && group.partitions.length > 3
+        ? group.partitions.length + " partitions"
+        : group.anchors.map(cursorLabel).join(", ")
       : standalone
         ? group.position
         : "No matching range";

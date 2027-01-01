@@ -40,7 +40,14 @@ try {
   await poll(100);
   await page.waitForSelector('#markers .marker[aria-pressed="true"]');
   await sleep(2200);
-  const initial = await target.first().getAttribute("title");
+  const committed = page
+    .locator("#inspector dd")
+    .filter({ hasText: /^\d+ \/ \d+$/ })
+    .first();
+  const currentOffset = async () =>
+    BigInt((await committed.innerText()).split(" / ")[0]);
+  const initial = await currentOffset();
+  const firstMarker = await target.first().evaluate((b) => b.style.transform);
   const meter = await measure(page);
   const start = performance.now();
   let step = 101,
@@ -67,9 +74,13 @@ try {
       2,
     ),
   );
+  assert.ok(
+    (await currentOffset()) > initial,
+    "Committed offset did not advance",
+  );
   assert.notEqual(
-    await target.first().getAttribute("title"),
-    initial,
+    await target.first().evaluate((b) => b.style.transform),
+    firstMarker,
     "No group movement",
   );
   assert.equal(await page.locator(".broker-sample").count(), 100);

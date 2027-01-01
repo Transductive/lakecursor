@@ -9,6 +9,14 @@ export function drawEdges(
   const linked = !!data.table_topics?.length;
 
   const links = document.createDocumentFragment();
+  // Poll coordinates stay fixed when the window advances. Reuse the paths
+  // that still have the same endpoints, even when the user drags a card.
+  const paths =
+    data.format === "Kafka"
+      ? new Map(
+          Array.from(linkLayer.children, (node) => [node.dataset.child, node]),
+        )
+      : null;
   function path(d, color, dashed = false) {
     links.append(
       svg("path", {
@@ -130,12 +138,20 @@ export function drawEdges(
           (endY - 20) +
           " q0 20 24 20";
       }
-      path(curve, color);
-      path("M" + (endX - 9) + " " + (endY - 4) + " l6 4 -6 4", color);
+      const arrow = "M" + (endX - 9) + " " + (endY - 4) + " l6 4 -6 4";
+      const d = curve + " " + arrow;
+      if (paths?.get(id)?.getAttribute("d") === d) paths.delete(id);
+      else {
+        path(d, color);
+        if (paths) links.lastChild.dataset.child = id;
+      }
     } else if (node.parent)
       path("M" + (endX - 30) + " " + endY + " h28", color, true);
   }
-  linkLayer.replaceChildren(links);
+  if (paths) {
+    for (const line of paths.values()) line.remove();
+    linkLayer.append(links);
+  } else linkLayer.replaceChildren(links);
   for (const { id, button, offset } of clients.values()) {
     const p = positions.get(id);
     const mx = p.x - (p.kafka ? 22 : data.format === "Kafka" ? 20 : 9),

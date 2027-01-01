@@ -248,7 +248,9 @@ export function renderNodes(
             c.consumer,
             "Kafka",
             c.kafka.topic,
-            "Committed next " + cursorLabel(anchor),
+            standalone && anchor.cursors.length > 3
+              ? anchor.cursors.length + " partitions"
+              : "Committed next " + cursorLabel(anchor),
             c.kafka.lag,
           ].join(" · ")
         : [c.consumer, c.engine, c.instance].filter(Boolean).join(" · ") +

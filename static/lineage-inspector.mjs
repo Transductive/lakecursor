@@ -23,16 +23,16 @@ export function renderInspector(
   },
 ) {
   const standalone = data.format === "Kafka";
-  const fragment = document.createDocumentFragment();
+  const sections = [];
   function section(title, count) {
     const box = el("section"),
       h = el("h3", null, title);
     if (count !== undefined) h.append(el("span", null, count));
     box.append(h);
-    fragment.append(box);
+    sections.push(box);
     return box;
   }
-  function facts(box, entries) {
+  function factList(entries) {
     const dl = el("dl");
     for (const [name, value, link] of entries) {
       if (value === undefined || value === null) continue;
@@ -44,7 +44,40 @@ export function renderInspector(
       } else dd.textContent = value || "—";
       dl.append(el("dt", null, name), dd);
     }
-    box.append(dl);
+    return dl;
+  }
+  function facts(box, entries) {
+    box.append(factList(entries));
+  }
+  // A live topic can have hundreds of partition rows. Keep their layout
+  // and text nodes while the values change, including when following a group.
+  function partitionRows(title, note, rows) {
+    const prior = panel.children[sections.length];
+    const reuse =
+      prior?.dataset.partitions === title &&
+      prior.childElementCount === rows.length + 2;
+    const box = reuse ? prior : section(title, rows.length);
+    if (reuse) sections.push(box);
+    else {
+      box.dataset.partitions = title;
+      box.append(el("p", null, note));
+    }
+    for (const [i, entries] of rows.entries()) {
+      if (!reuse) {
+        facts(box, entries);
+        continue;
+      }
+      const dl = box.children[i + 2];
+      const values = entries.flat();
+      if (dl.childElementCount !== values.length) {
+        dl.replaceWith(factList(entries));
+        continue;
+      }
+      for (const [j, value] of values.entries()) {
+        const text = dl.children[j].firstChild;
+        if (text.data !== value) text.data = value;
+      }
+    }
   }
   const c = graphClients.find((c) => clientKey(c) === selectedClient);
   function groupDetails() {
@@ -81,22 +114,24 @@ export function renderInspector(
             ["Last sample", info.stale ? "Stale" : "Observed"],
           ]),
     ]);
-    const partition = section("Committed offsets", info.partitions.length);
-    if (standalone)
-      partition.append(el("p", null, "Committed next / latest log end"));
-    for (const p of info.partitions)
-      facts(partition, [
-        [
-          `Partition ${p.partition}`,
-          `${p.committed ?? "Unknown"} / ${p.end ?? "Unknown"}`,
-        ],
-        ...(standalone
-          ? [
-              ["Lag", info.stale ? "Stale" : (p.lag ?? "Unknown")],
-              ["Retention gap", p.gap && p.gap !== "0" ? p.gap : null],
-            ]
-          : []),
-      ]);
+    const offsets = (p) => [
+      "Partition " + p.partition,
+      (p.committed ?? "Unknown") + " / " + (p.end ?? "Unknown"),
+    ];
+    if (standalone) {
+      partitionRows(
+        "Committed offsets",
+        "Committed next / latest log end",
+        info.partitions.map((p) => [
+          offsets(p),
+          ["Lag", info.stale ? "Stale" : (p.lag ?? "Unknown")],
+          ...(p.gap && p.gap !== "0" ? [["Retention gap", p.gap]] : []),
+        ]),
+      );
+    } else {
+      const partition = section("Committed offsets", info.partitions.length);
+      for (const p of info.partitions) facts(partition, [offsets(p)]);
+    }
     if (info.anchors.length > 1) {
       const coverage = section("Partition positions", info.anchors.length);
       for (const item of info.anchors) {
@@ -320,15 +355,16 @@ export function renderInspector(
         "A group marks the latest sample its committed offsets cover on every selected partition.",
       ),
     );
-    const ranges = section("Partition offsets", n.partitions.length);
-    ranges.append(el("p", null, "Log start → exclusive log end"));
-    for (const p of n.partitions)
-      facts(ranges, [
+    partitionRows(
+      "Partition offsets",
+      "Log start → exclusive log end",
+      n.partitions.map((p) => [
         [
-          `Partition ${p.partition}`,
-          `${p.earliest ?? "Unknown"} → ${p.end ?? "Unknown"}`,
+          "Partition " + p.partition,
+          (p.earliest ?? "Unknown") + " → " + (p.end ?? "Unknown"),
         ],
-      ]);
+      ]),
+    );
   }
 
   function revisionDetails() {
@@ -529,6 +565,12 @@ export function renderInspector(
   if (!graphClients.length)
     consumers.append(el("p", null, "No consumer positions"));
   const top = panel.scrollTop;
-  panel.replaceChildren(fragment);
+  for (const [index, box] of sections.entries()) {
+    const current = panel.children[index];
+    if (!current) panel.append(box);
+    else if (current !== box) current.replaceWith(box);
+  }
+  while (panel.children.length > sections.length)
+    panel.lastElementChild.remove();
   panel.scrollTop = top;
 }

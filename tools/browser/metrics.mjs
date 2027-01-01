@@ -32,7 +32,12 @@ function rendererMemory() {
 export async function measure(page) {
   const client = await page.context().newCDPSession(page);
   await client.send("Performance.enable");
-  await client.send("Network.enable");
+  // Count encoded response lengths without retaining another copy of each
+  // poll in the DevTools response-body buffer during a long soak.
+  await client.send("Network.enable", {
+    maxTotalBufferSize: 1024,
+    maxResourceBufferSize: 1024,
+  });
   const gc = () => client.send("HeapProfiler.collectGarbage");
   async function stats() {
     const { metrics } = await client.send("Performance.getMetrics");
@@ -75,6 +80,7 @@ export async function measure(page) {
       return {
         seconds: round(seconds),
         rendererPeakMiB: round(peakRss),
+        rendererPrivateDirtyStartMiB: round(initial.dirty),
         rendererPrivateDirtyPeakMiB: round(peakDirty),
         rendererPrivateDirtyAfterGcMiB: round(rendererMemory().dirty),
         heapPeakMiB: round(peakHeap / MiB),
