@@ -81,7 +81,10 @@ async fn kafka_lineage_tracks_real_broker_samples_by_cluster_and_topic_id() {
         end.to_string()
     );
     assert_eq!(graph["revisions"][1]["partitions"][0]["end"], "100");
-    assert_eq!(graph["consumers"][0]["offset_lag"], "40");
+    assert_eq!(
+        graph["consumers"][0]["offset_lag"],
+        (end - 90 + 30).to_string()
+    );
     assert!(graph["consumers"][1]["offset_lag"].is_null());
     assert!(graph["consumers"][2]["stale"].as_bool().unwrap());
     let limited: Value =
@@ -331,4 +334,111 @@ async fn a_rewrite_does_not_reassign_offsets_or_advance_readers() {
     assert_eq!(reader["processed"], "s1");
     assert_eq!(reader["position_expired"], true);
     assert!(reader["revisions_behind"].is_null());
+}
+
+const GRAPH: &str = "/api/v1/lineage?dataset=kafka%3Aorders&cluster=test-broker";
+async fn topic_graph(store: &Store, params: &str) -> Value {
+    serde_json::from_str(&get(store, &format!("{GRAPH}{params}")).await).unwrap()
+}
+
+#[tokio::test]
+async fn recreated_topic_excludes_old_groups_from_every_current_view() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    post(&store, &sample("old", "", None, now - 2), 200).await;
+    post(
+        &store,
+        &sample("g1", "retired-group", Some(0), now - 1),
+        200,
+    )
+    .await;
+    for (id, group) in [("new", ""), ("g2", "new-group")] {
+        let mut e = sample(id, group, (!group.is_empty()).then_some(99), now);
+        e["kafka_offsets"]["topic_id"] = json!("replacement");
+        post(&store, &e, 200).await;
+    }
+    let page = get(&store, "/?page=topics&cluster=test-broker&topic=orders").await;
+    assert!(page.contains("new-group") && !page.contains("retired-group"));
+    assert!(page.contains("Largest offset lag<strong>31</strong>"));
+    assert_eq!(overview(&store).await["datasets"][0]["consumers"], 1);
+    let graph = topic_graph(&store, "").await;
+    assert_eq!(graph["total"], 1);
+    assert_eq!(graph["consumers"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn newest_bounds_drive_lag_and_partial_commits_are_unknown() {
+    let store = memory().await;
+    let now = Utc::now().timestamp_millis();
+    let mut group = sample("complete", "audit", Some(100), now - 1);
+    group["kafka_offsets"]["partitions"][1]["committed"] = json!(60);
+    post(&store, &group, 200).await;
+    let mut partial = sample("partial", "test-broker-audit", Some(100), now - 1);
+    partial["kafka_offsets"]["partitions"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    post(&store, &partial, 200).await;
+    let mut e = sample("head", "", None, now);
+    e["kafka_offsets"]["partitions"][0]["end"] = json!(135);
+    post(&store, &e, 200).await;
+    let graph = topic_graph(&store, "").await;
+    let rows = &graph["consumers"];
+    assert_eq!(rows[0]["offset_lag"], "35");
+    assert_eq!(rows[0]["partitions"][0]["end"], "135");
+    assert!(rows[1]["offset_lag"].is_null());
+    assert_eq!(overview(&store).await["consumers"][0]["offset_lag"], 35);
+    let one = topic_graph(&store, "&partition=0").await;
+    assert_eq!(one["consumers"][1]["offset_lag"], "35");
+    assert_eq!(
+        one["revisions"][0]["partitions"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn scoped_history_and_deltas_survive_noise_restart_and_cleanup() {
+    let temp = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/graph.db?mode=rwc", temp.path().display());
+    for backend in ["memory", url.as_str()] {
+        let mut store = Store::open(backend).await.unwrap();
+        let now = Utc::now().timestamp_millis();
+        post(&store, &sample("one", "", None, now - 3), 200).await;
+        let first = topic_graph(&store, "").await;
+        let after = format!("&after={}", first["window"][0].as_str().unwrap());
+        assert_eq!(topic_graph(&store, &after).await["revisions"], json!([]));
+        post(&store, &sample("two", "", None, now - 1), 200).await;
+        let changed = topic_graph(&store, &after).await;
+        assert_eq!(changed["window"].as_array().unwrap().len(), 2);
+        assert_eq!(changed["revisions"].as_array().unwrap().len(), 1);
+        for i in 0..105 {
+            let mut e = sample(&format!("west-{i}"), "", None, now - 105 + i);
+            e["reference"] = json!("west");
+            post(&store, &e, 200).await;
+        }
+        assert_eq!(topic_graph(&store, "").await["total"], 2);
+        if backend != "memory" {
+            store.shutdown().await.unwrap();
+            store = Store::open(backend).await.unwrap();
+            assert_eq!(topic_graph(&store, "").await["window"], changed["window"]);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let preview = store
+            .admin(Action::Preview(Filter {
+                dataset: "kafka:orders".into(),
+                consumer: String::new(),
+                category: Category::Metadata,
+                older_than_days: 0,
+            }))
+            .await
+            .unwrap();
+        store
+            .admin(Action::Confirm(preview["token"].as_str().unwrap().into()))
+            .await
+            .unwrap();
+        let cleared = topic_graph(&store, &after).await;
+        assert_eq!(cleared["total"], 1);
+        assert_eq!(cleared["revisions"][0]["timestamp_ms"], now - 1);
+        store.shutdown().await.unwrap();
+    }
 }

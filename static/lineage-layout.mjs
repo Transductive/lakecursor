@@ -93,6 +93,12 @@ function groupAnchors(group, index) {
   return [...anchors.values()];
 }
 
+export function datasetIndex(options, name, cluster) {
+  const matches = [...options].map((o, i) => ({ o, i })).filter(({ o }) =>
+    o.value === name && (cluster == null || o.dataset.cluster === cluster));
+  return matches.length === 1 ? matches[0].i : -1;
+}
+
 // Kafka has a separate exclusive end offset for every partition. A group
 // covers a poll only when every displayed partition has reached that end.
 // Never compare sums of offsets or turn a broker poll into a table snapshot.
@@ -111,13 +117,15 @@ export function topicGraph(snapshot, previous, partition, limit) {
   ]) {
     if (!samples.has(obs.id)) samples.set(obs.id, obs);
   }
-  const history = [...samples.values()]
-    .sort((a, b) => b.timestamp_ms - a.timestamp_ms)
-    .slice(0, limit);
+  const history = snapshot.window
+    ? snapshot.window.map((id) => samples.get(id))
+    : [...samples.values()].sort((a, b) => b.timestamp_ms - a.timestamp_ms).slice(0, limit);
+  if (history.some((sample) => !sample))
+    throw Error("Missing broker poll");
   const revisions = [];
   for (const sample of history) {
     const parts = sample.partitions.filter(relevant);
-    if (!parts.length) continue;
+    if (!parts.length) break;
     const newer = revisions.at(-1);
     if (newer) {
       // Stop at a truncation, an unknown intervening end or a partition change.

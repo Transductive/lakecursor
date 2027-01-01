@@ -1,12 +1,10 @@
 //! Polls describe a vector of exclusive end offsets. They are neither Kafka
 //! transactions nor table commits. Retain decimal strings up to the JS boundary.
 use crate::{
-    model::{KAFKA_TOPIC, Model},
-    protocol::KafkaOffsets,
+    model::{Model, polls::Poll},
     store::Error,
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
 
 #[derive(Serialize)]
 pub struct Graph {
@@ -18,6 +16,8 @@ pub struct Graph {
     as_of_ms: i64,
     stale: bool,
     total: usize,
+    partition_ids: Vec<i32>,
+    window: Vec<String>,
     revisions: Vec<Observation>,
     consumers: Vec<Group>,
 }
@@ -63,85 +63,104 @@ fn offset(value: Option<i64>) -> Option<String> {
 
 pub(super) fn project(
     model: &Model,
-    dataset: &str,
-    cluster: Option<&str>,
+    opts: &super::Options,
     limit: usize,
+    now: i64,
 ) -> Result<Graph, Error> {
+    let dataset = &opts.dataset;
     let refs = &model.datasets[dataset].refs;
-    let (cluster, branch) = match cluster {
+    let (cluster, branch) = match opts.cluster.as_deref() {
         Some(name) => refs.get_key_value(name),
         None if refs.len() == 1 => refs.first_key_value(),
         None => return Err(Error::Invalid("choose a Kafka cluster")),
     }
     .ok_or(Error::Invalid("unknown Kafka cluster"))?;
-    // An SDK may report only group samples, which also include log ends.
-    let (seen, head) = branch
-        .kafka_offsets
-        .as_deref()
-        .map(|s| (branch.updated, s))
-        .or_else(|| {
-            branch
-                .readers
-                .values()
-                .filter_map(|r| Some((r.seen, &r.kafka.as_ref()?.offsets)))
-                .max_by_key(|(time, _)| *time)
-        })
+    let view = branch
+        .topic_view(now)
         .ok_or(Error::Invalid("no Kafka observations"))?;
-    let now = chrono::Utc::now().timestamp_millis();
-    let stale = head.is_stale(now, seen);
-    let mut history = BTreeMap::<i64, &KafkaOffsets>::new();
-    history.insert(seen, head);
-    for event in &model.recent {
-        if event.kind != KAFKA_TOPIC || event.dataset != dataset || event.reference != *cluster {
-            continue;
-        }
-        if let (Some(time), Some(sample)) = (event.timestamp_ms, event.kafka_offsets.as_ref())
-            && time < seen
-            && sample.topic_id == head.topic_id
-        {
-            history.entry(time).or_insert(sample);
-        }
+    let head = view.head;
+    let partition_ids = head
+        .partitions
+        .iter()
+        .map(|p| p.partition)
+        .collect::<Vec<_>>();
+    if opts
+        .partition
+        .is_some_and(|id| !partition_ids.contains(&id))
+    {
+        return Err(Error::Invalid("unknown Kafka partition"));
     }
+    let relevant = |id| opts.partition.is_none_or(|p| p == id);
+    // The protected head survives cleanup even if its report is gone.
+    let fallback = branch
+        .polls
+        .latest()
+        .next()
+        .is_none_or(|p| p.time != view.seen)
+        .then(|| Poll::new(view.seen, 0, head));
+    let history = fallback
+        .iter()
+        .chain(branch.polls.latest())
+        .collect::<Vec<_>>();
     let total = history.len();
-    let revisions = history
-        .into_iter()
-        .rev()
+    let window = history
+        .iter()
         .take(limit)
-        .map(|(time, sample)| Observation {
-            id: time.to_string(),
-            timestamp_ms: time,
-            partitions: sample
-                .partitions
+        .map(|p| p.id())
+        .collect::<Vec<_>>();
+    // Clients keep only IDs still in this window. A replaced or evicted
+    // cursor requires a full response, including after a server restart.
+    let since = opts
+        .after
+        .as_ref()
+        .and_then(|id| window.iter().position(|item| item == id))
+        .map(|i| history[i].seq);
+    let revisions = history
+        .iter()
+        .take(limit)
+        .filter(|p| since.is_none_or(|seq| p.seq > seq || p.seq == 0))
+        .map(|p| Observation {
+            id: p.id(),
+            timestamp_ms: p.time,
+            partitions: p
+                .parts
                 .iter()
-                .map(|p| Boundary {
-                    partition: p.partition,
-                    earliest: offset(p.earliest),
-                    end: offset(p.end),
+                .filter(|b| relevant(b.partition))
+                .map(|b| Boundary {
+                    partition: b.partition,
+                    earliest: offset(b.earliest),
+                    end: offset(b.end),
                 })
                 .collect(),
         })
         .collect();
-
     let consumers = branch
         .readers
         .iter()
         .filter_map(|((name, _), reader)| {
-            let sample = &reader.kafka.as_ref()?.offsets;
-            if sample.topic_id != head.topic_id {
-                return None;
-            }
-            let old = sample.is_stale(now, reader.seen);
+            let progress = view.group(reader)?;
+            let sample = &progress.offsets;
+            let old = progress.stale;
             Some(Group {
                 consumer: name.clone(),
                 reference: cluster.clone(),
                 engine: "Kafka",
                 last_seen_ms: reader.seen,
-                offset_lag: offset(reader.kafka_lag(now)),
+                offset_lag: offset(if let Some(id) = opts.partition {
+                    sample
+                        .partitions
+                        .iter()
+                        .find(|p| p.partition == id && !old)
+                        .and_then(|p| p.lag())
+                } else {
+                    progress.lag
+                }),
                 stale: old,
                 group_state: sample.group_state.clone(),
                 partitions: sample
                     .partitions
                     .iter()
+                    .filter(|p| relevant(p.partition))
                     .map(|p| Cursor {
                         partition: p.partition,
                         committed: offset(p.committed),
@@ -154,13 +173,15 @@ pub(super) fn project(
         })
         .collect();
     Ok(Graph {
-        dataset: dataset.into(),
+        dataset: dataset.clone(),
         format: "Kafka",
         topic: head.topic.clone(),
         cluster: cluster.clone(),
         topic_id: head.topic_id.clone(),
         as_of_ms: now,
-        stale,
+        stale: view.stale,
+        partition_ids,
+        window,
         total,
         revisions,
         consumers,

@@ -132,6 +132,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
     let mut readers = BTreeSet::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
+            let topic = b.topic_view(now);
             datasets.push(DatasetRow {
                 kafka: b.kafka_offsets.as_deref().cloned(),
                 reference_type: if d.format == "Kafka" {
@@ -149,15 +150,17 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     .readers
                     .values()
                     .filter(|r| {
-                        r.kafka.is_some() || !r.position().is_empty() || !r.current.is_empty()
+                        topic.as_ref().is_some_and(|t| t.includes(r))
+                            || !r.position().is_empty()
+                            || !r.current.is_empty()
                     })
                     .count(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
             });
             for ((name, instance), r) in &b.readers {
-                if r.kafka.is_some() {
+                if let Some(progress) = topic.as_ref().and_then(|t| t.group(r)) {
                     readers.insert((name.as_str(), "Kafka", reference.as_str()));
-                    consumers.push(kafka_row(dataset, reference, name, r, now));
+                    consumers.push(kafka_row(dataset, reference, name, r, progress));
                     continue;
                 }
                 if r.current.is_empty() && r.position().is_empty() {
@@ -257,16 +260,14 @@ fn kafka_row(
     reference: &str,
     name: &str,
     reader: &crate::model::Reader,
-    now: i64,
+    progress: crate::model::GroupProgress<'_>,
 ) -> ReaderRow {
-    let state = reader.kafka.as_ref().expect("Kafka reader");
-    let sample = &state.offsets;
-    let offset_lag = reader.kafka_lag(now);
-    let stale = sample.is_stale(now, reader.seen);
+    let offset_lag = progress.lag;
+    let stale = progress.stale;
     ReaderRow {
-        kafka: Some(sample.clone()),
+        kafka: Some(progress.offsets.into_owned()),
         offset_lag,
-        kafka_pace: (!stale).then(|| state.pace.clone()),
+        kafka_pace: (!stale).then_some(progress.pace),
         spark_batch: None,
         split_progress: None,
         name: name.into(),

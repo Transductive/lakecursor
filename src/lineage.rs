@@ -21,6 +21,8 @@ pub enum Graph {
 #[derive(Deserialize)]
 pub struct Options {
     cluster: Option<String>,
+    partition: Option<i32>,
+    after: Option<String>,
     dataset: String,
     limit: Option<usize>,
 }
@@ -100,8 +102,9 @@ pub async fn get(
         .datasets
         .get(&opts.dataset)
         .ok_or(Error::Invalid("unknown dataset"))?;
+    let now = chrono::Utc::now().timestamp_millis();
     if dataset.format == "Kafka" {
-        let graph = topic::project(&view, &opts.dataset, opts.cluster.as_deref(), limit)?;
+        let graph = topic::project(&view, &opts, limit, now)?;
         return Ok(Json(Graph::Topic(graph)));
     }
     let mut consumers = vec![];
@@ -184,7 +187,6 @@ pub async fn get(
             }
         })
         .collect();
-    let now = chrono::Utc::now().timestamp_millis();
     let visible = revisions.iter().map(|node| node.id.as_str()).collect();
     let table_topics =
         crate::web::materialization::graph_topics(&view, &opts.dataset, &visible, now, &cache);

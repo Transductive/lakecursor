@@ -55,6 +55,22 @@ impl Sql {
         } else {
             (Model::default(), 0i64)
         };
+        // A saved projection contains only the latest pointers. Rebuild the
+        // broker index from retained Kafka reports before applying new events.
+        if seq > 0 && model.datasets.values().any(|d| d.format == "Kafka") {
+            let mut cursor = 0i64;
+            loop {
+                let rows=sqlx::query(&format!("{} WHERE e.seq > $1 AND e.seq <= $2 AND d.name LIKE 'kafka:%' ORDER BY e.seq LIMIT 100", archive::SELECT))
+                    .bind(cursor).bind(seq).fetch_all(&mut db).await?;
+                if rows.is_empty() {
+                    break;
+                }
+                for report in archive::read(&mut db, rows).await? {
+                    cursor = report.seq;
+                    model.restore_poll(&report.event, report.received, report.seq);
+                }
+            }
+        }
         model.last_sequence = model.last_sequence.max(seq);
         loop {
             let rows = sqlx::query(&format!(

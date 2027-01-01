@@ -1,7 +1,10 @@
 mod footprint;
 pub(crate) use footprint::ReaderAddress;
 mod kafka;
+mod kafka_progress;
+pub(crate) use kafka_progress::GroupProgress;
 mod lineage;
+pub(crate) mod polls;
 pub use kafka::{KafkaPace, KafkaReaderState};
 mod projection;
 mod validation;
@@ -86,6 +89,8 @@ pub struct Dataset {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Branch {
+    #[serde(skip)]
+    pub(crate) polls: polls::Polls,
     pub tag: bool,
     pub head: String,
     pub updated: i64,

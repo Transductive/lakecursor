@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { layoutGraph, topicGraph } from "../lineage-layout.mjs";
+import { datasetIndex, layoutGraph, topicGraph } from "../lineage-layout.mjs";
 
 function sample(time, ...ends) {
   return {
@@ -126,4 +126,22 @@ test("end regressions, unknown ends and partition changes break the chain", () =
     assert.equal(next.revisions.length, 1);
     assert.equal(next.consumers[0].processed, "");
   }
+});
+
+test("unavailable and ambiguous links do not pick a different cluster", () => {
+  const options = ["east", "west"].map(cluster => ({value:"kafka:orders",dataset:{cluster}}));
+  assert.equal(datasetIndex(options,"kafka:orders","retired"),-1);
+  assert.equal(datasetIndex(options,"kafka:orders",null),-1);
+  assert.equal(datasetIndex(options,"kafka:orders","west"),1);
+});
+test("a missing partition breaks the selected chain",()=>{
+  const s=snapshot();
+  s.revisions[1].partitions.pop();
+  assert.equal(project(s,"1").revisions.length,1);
+});
+test("delta windows discard evicted records",()=>{
+  const s=snapshot(), prev=project(s);
+  s.window=["40","30"];
+  s.revisions=[sample(40,"9007199254740995","140")];
+  assert.deepEqual(project(s,"",prev).revisions.map(n=>n.id),["40","30"]);
 });

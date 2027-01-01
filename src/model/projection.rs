@@ -35,7 +35,7 @@ impl Model {
         e.timestamp_ms = Some(t);
         let d = self.datasets.entry(e.dataset.clone()).or_default();
         if matches!(kind, EventKind::KafkaTopic | EventKind::KafkaGroup) {
-            d.apply_kafka(&e, t);
+            d.apply_kafka(&e, t, seq);
             self.recent.push_front(e);
             self.recent.truncate(100);
             return;

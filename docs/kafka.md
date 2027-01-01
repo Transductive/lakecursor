@@ -28,14 +28,15 @@ The standard image has Kafka support built in. Leaving the bootstrap variable un
 
 Open **Datasets** and choose a topic and cluster under **Kafka topics**.
 The revision graph starts live. Each node records the exclusive log end
-of each partition at one broker poll. The graph starts with recent reports
-and keeps a rolling window of samples while the page is open.
+of each partition at one broker poll. The graph loads up to 500 retained polls for the selected cluster, topic
+and topic ID. Live updates send new boundaries and the IDs still in the
+window. Clearing history preserves the latest head and group pointers.
 
 Select a group to follow its commits. Its marker sits on the newest sample
 that every selected partition has reached. A slow partition can keep the
 marker in place while the others advance. Select one partition to follow
 its own position. The inspector shows the committed next offset, log end
-and lag at the group poll. A missing, stale or out-of-range position, or
+and lag against the latest broker poll. A missing, stale or out-of-range position, or
 one older than the visible samples, leaves the group in the inspector
 without a marker.
 

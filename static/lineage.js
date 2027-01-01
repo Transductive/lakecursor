@@ -1,4 +1,5 @@
 import {
+  datasetIndex,
   layoutGraph,
   topicGraph,
   kafkaGraphContent,
@@ -34,11 +35,7 @@ function start() {
   const cluster = () => picker.selectedOptions[0]?.dataset.cluster;
   const topic = () => data?.format === "Kafka";
   function choose(name, reference) {
-    const index = [...picker.options].findIndex(
-      (o) =>
-        o.value === name &&
-        (reference == null || o.dataset.cluster === reference),
-    );
+    const index = datasetIndex(picker.options, name, reference);
     if (index < 0) return false;
     picker.selectedIndex = index;
     return true;
@@ -48,6 +45,12 @@ function start() {
   ) {
     if (performance.getEntriesByType("navigation")[0]?.type === "navigate")
       window.recordDatasetView(picker.value);
+  } else if (url.searchParams.has("dataset")) {
+    // A retired or ambiguous cluster must never open the first option.
+    const unavailable = new Option("Dataset unavailable · select a dataset", "");
+    unavailable.disabled = true;
+    picker.add(unavailable, 0);
+    picker.selectedIndex = 0;
   }
   if (
     [...windowSize.options].some(
@@ -362,11 +365,7 @@ function start() {
         let marker = clients.get(key);
         if (!marker) {
           const button = el("button", "marker");
-          const name =
-            topic() && c.consumer.startsWith(data.cluster + "-")
-              ? c.consumer.slice(data.cluster.length + 1) || c.consumer
-              : c.consumer;
-          button.append(el("b", null, name));
+          button.append(el("b", null, c.consumer));
           const offsetLabel = c.kafka ? el("span", "cursor-offset") : null;
           if (offsetLabel) button.append(offsetLabel);
           marker = { button, offsetLabel };
@@ -955,7 +954,7 @@ function start() {
       const partition = section("Committed offsets", info.partitions.length);
       if (topic())
         partition.append(
-          el("p", null, "Committed next / log end at the group poll"),
+          el("p", null, "Committed next / latest log end"),
         );
       for (const p of info.partitions)
         facts(partition, [
@@ -1751,6 +1750,11 @@ function start() {
     history.replaceState(null, "", url);
   }
   async function load(reset = false, focus = "") {
+    if (!picker.value) {
+      message.hidden = false;
+      message.textContent = "Dataset unavailable. Select a dataset and cluster.";
+      return;
+    }
     const previous = data;
     if (request && !reset) return;
     request?.abort();
@@ -1788,18 +1792,29 @@ function start() {
       limit: windowSize.value,
     });
     try {
-      if (cluster()) query.set("cluster", cluster());
+      if (cluster()) {
+        query.set("cluster", cluster());
+        const selected = partition.value || url.searchParams.get("partition");
+        if (selected) query.set("partition", selected);
+        if (!reset && previous?.window?.length)
+          query.set("after", previous.window[0]);
+      }
       const response = await fetch("./api/v1/lineage?" + query, {
         cache: "no-store",
         signal: AbortSignal.any([job.signal, AbortSignal.timeout(8000)]),
       });
+      if (!response.ok && response.status === 400 && query.has("partition")) {
+        if (job.signal.aborted) return;
+        partition.value = "";
+        updateUrl();
+        return load(true, selectedClient);
+      }
       if (!response.ok) throw Error("Lineage unavailable");
       let snapshot = await response.json();
       if (job.signal.aborted || drag) return;
       if (snapshot.format === "Kafka") {
         const ids =
-          snapshot.revisions[0]?.partitions.map((p) => String(p.partition)) ||
-          [];
+          snapshot.partition_ids.map(String);
         if (partition.dataset.ids !== ids.join(",") || reset) {
           const selected = partition.value || url.searchParams.get("partition");
           partition.replaceChildren(
@@ -1811,7 +1826,7 @@ function start() {
         }
         snapshot = topicGraph(
           snapshot,
-          previous,
+          reset ? null : previous,
           partition.value,
           Number(windowSize.value),
         );
@@ -1821,7 +1836,7 @@ function start() {
         snapshot.topic_id,
         snapshot.stale,
         snapshot.format,
-        snapshot.revisions,
+        snapshot.window ?? snapshot.revisions,
         snapshot.references,
         snapshot.consumers,
         snapshot.table_topics,
