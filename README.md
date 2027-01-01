@@ -1,9 +1,14 @@
 # Lakecursor
 
-Lakecursor tracks the progress of Kafka consumer groups and streaming readers
-of Iceberg, Hudi and Delta Lake tables. It shows operators which readers are
-falling behind. When a reader reports a checkpoint, Lakecursor also shows
-where it can resume after a restart.
+Lakecursor explores how to measure reader progress as data moves between
+message brokers and open table formats. When several jobs consume the same
+data, operators need to know how much each job has processed and where it
+can resume after a restart.
+
+Lakecursor shows Kafka consumer groups alongside Flink and Spark readers.
+It tracks each reader in the units its source uses, such as partition
+offsets or table snapshots. For readers that report checkpoints, it shows
+processing lag and checkpoint lag separately.
 
 ## Readers
 
