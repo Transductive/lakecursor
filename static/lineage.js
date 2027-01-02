@@ -50,6 +50,27 @@ function start() {
     )
   )
     windowSize.value = url.searchParams.get("limit");
+  const queues = new Option("Queues", "queues");
+  function setMode(historyMode = false) {
+    const previous = windowSize.value;
+    queues.remove();
+    if (cluster()) windowSize.prepend(queues);
+    for (const option of windowSize.options)
+      if (option !== queues)
+        option.textContent =
+          (cluster() ? "History · " : "Last ") + option.value;
+    windowSize.value =
+      cluster() && !historyMode
+        ? "queues"
+        : previous === "queues"
+          ? "100"
+          : previous;
+    windowSize.setAttribute(
+      "aria-label",
+      cluster() ? "Kafka view" : "Revision window",
+    );
+  }
+  setMode(url.searchParams.get("view") === "history");
   const view = new RevisionGraph(board, (key) => {
     if (windowSize.value === "500") return false;
     windowSize.value = "500";
@@ -69,7 +90,7 @@ function start() {
           dataset: picker.value,
           cluster: cluster(),
           partition: partition.value || url.searchParams.get("partition"),
-          limit: windowSize.value,
+          limit: windowSize.value === "queues" ? 1 : windowSize.value,
         },
         data,
         signal,
@@ -86,7 +107,11 @@ function start() {
   }
   function updateUrl() {
     url.searchParams.set("dataset", picker.value);
-    url.searchParams.set("limit", windowSize.value);
+    if (windowSize.value === "queues") url.searchParams.delete("limit");
+    else url.searchParams.set("limit", windowSize.value);
+    if (cluster() && windowSize.value !== "queues")
+      url.searchParams.set("view", "history");
+    else url.searchParams.delete("view");
     if (cluster()) url.searchParams.set("cluster", cluster());
     else url.searchParams.delete("cluster");
     if (cluster() && partition.value)
@@ -124,7 +149,11 @@ function start() {
     const key = graphKey(snapshot);
     data = snapshot;
     if (key !== revisionKey) {
-      view.build(data, { live: poller.live, ref: requestedRef });
+      view.build(data, {
+        live: poller.live,
+        ref: requestedRef,
+        queues: windowSize.value === "queues",
+      });
       requestedRef = null;
       revisionKey = key;
       // The dataset list is a separate, much heavier HTML response.
@@ -178,6 +207,7 @@ function start() {
     window.recordDatasetView(picker.value);
     partition.value = "";
     requestedRef = cluster() ? null : requestedRef;
+    setMode();
     toggle(!!cluster(), false);
     updateUrl();
     reset();
@@ -188,7 +218,7 @@ function start() {
   };
   windowSize.onchange = () => {
     updateUrl();
-    reset();
+    reset(topic() ? view.selection.state.client : "");
   };
   document.addEventListener("click", (e) => {
     const button = e.target.closest(".open-lineage");

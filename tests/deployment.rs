@@ -141,6 +141,8 @@ async fn proxy_prefix_has_one_canonical_root() {
         ("/tools/watch/design/fonts/plex-mono-400.woff2", 200),
         ("/tools/watch/design/fonts/plex-mono-600.woff2", 200),
         ("/tools/watch/design/fonts/unknown.woff2", 404),
+        ("/tools/watch/queue-layout.mjs", 200),
+        ("/tools/watch/partition-view.mjs", 200),
         ("/tools/watch/lineage-camera.mjs", 200),
         ("/tools/watch/lineage-interactions.mjs", 200),
         ("/tools/watch/lineage-state.mjs", 200),

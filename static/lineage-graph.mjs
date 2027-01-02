@@ -1,3 +1,5 @@
+import { queueLayout } from "./queue-layout.mjs";
+import { PartitionView } from "./partition-view.mjs";
 import { drawEdges } from "./lineage-edges.mjs";
 import { GraphCamera } from "./lineage-camera.mjs";
 import { GraphInteractions } from "./lineage-interactions.mjs";
@@ -26,6 +28,12 @@ export class RevisionGraph {
   constructor(board, expand) {
     this.board = board;
     this.expand = expand;
+    this.queues = new PartitionView(
+      $("#nodes"),
+      $("#links"),
+      (partition) => this.choosePartition(partition),
+      (key, partition) => this.choosePartition(partition, key),
+    );
     this.camera = new GraphCamera(
       board,
       $("#world"),
@@ -49,7 +57,7 @@ export class RevisionGraph {
       manual: () => this.manual(),
       position: (id) => this.graph.positions.get(id),
       moveNode: (id, x, y) => this.moveNode(id, x, y),
-      select: this.select,
+      select: (id, move) => this.activate(id, move),
     });
     $(".zoom-strip").onclick = (e) => {
       const name = e.target.closest("[data-action]")?.dataset.action;
@@ -57,7 +65,8 @@ export class RevisionGraph {
     };
     new ResizeObserver(() => {
       if (!this.graph) return;
-      if (this.selection.state.follow) this.camera.recent();
+      if (this.graph.queue ? this.queueFit : this.selection.state.follow)
+        this.camera.recent();
       else this.camera.apply(this.camera.view);
     }).observe(board);
     $("#enlarge").onclick = () => {
@@ -77,6 +86,8 @@ export class RevisionGraph {
   reset(client) {
     this.interactions.cancel();
     this.camera.clear();
+    this.queues.clear();
+    this.queueFit = true;
     this.graph = null;
     this.selection.reset(client);
     this.choices(null, "");
@@ -95,7 +106,16 @@ export class RevisionGraph {
     this.message.hidden = false;
     this.message.textContent = "Loading revisions…";
   }
-  build(data, { live = false, ref } = {}) {
+  build(data, { live = false, ref, queues = false } = {}) {
+    const showQueues = queues && data.format === "Kafka";
+    this.board.classList.toggle("queue-mode", showQueues);
+    $('[data-action="fit"]').title = showQueues
+      ? "Fit topic and groups"
+      : "Fit all revisions";
+    $('[data-action="recent"]').title = showQueues
+      ? "Return to topic"
+      : "Focus latest revisions";
+    if (showQueues) return this.buildQueues(data);
     const old = this.graph?.positions ?? new Map();
     const previous = this.selection.state.id;
     const graph = projectGraph(data, old, this.offsets);
@@ -136,7 +156,49 @@ export class RevisionGraph {
     if (focusRef || (!old.size && state.client)) this.camera.center(state.id);
     else this.camera.track(state, previous, old, live);
   }
+  buildQueues(data, focus = this.graph?.queue?.focus) {
+    const graph = queueLayout(data, this.graph, this.offsets, focus);
+    const changed = this.graph?.latest !== graph.latest;
+    if (changed) this.queueFit = true;
+    this.graph = graph;
+    for (const id of this.offsets.keys())
+      if (!graph.positions.has(id)) this.offsets.delete(id);
+    this.selection.update(graph, { type: "refresh" });
+    this.board.classList.add("standalone-topic");
+    this.board.classList.remove("linked-topic");
+    $("#partition-filter").hidden = false;
+    $("#window-count").replaceChildren(
+      project("Kafka", "datasets"),
+      graph.summary,
+    );
+    this.message.hidden = true;
+    this.inspect();
+    this.redraw();
+    if (this.queueFit) this.camera.fit();
+  }
+  activate(id, move) {
+    if (this.graph.queue) {
+      if (id !== this.graph.latest) return this.focusClient(id);
+      return this.choosePartition(undefined);
+    }
+    this.select(id, move);
+  }
+  choosePartition(partition, key = "") {
+    this.selection.update(
+      this.graph,
+      key
+        ? { type: "client", key }
+        : { type: "revision", id: this.graph.latest },
+    );
+    window.recordDatasetView(this.graph.data.dataset);
+    this.panel.scrollTop = 0;
+    this.buildQueues(this.graph.data, partition ?? null);
+  }
   redraw() {
+    if (this.graph.queue) {
+      this.camera.draw(this.graph, this.clients, this.queues.draw(this.graph));
+      return;
+    }
     const bounds = drawEdges($("#links"), $("#envelopes"), {
       ...this.graph,
       clients: this.clients,
@@ -156,26 +218,30 @@ export class RevisionGraph {
     const { positions, byId } = this.graph;
     const clients = this.clients;
     this.choices(this.graph, selectedClient);
-    const selectedBatch = byId.get(selection)?.materialization;
-    for (const [id, p] of positions) {
-      const batch = byId.get(id)?.materialization;
-      p.element.setAttribute("aria-pressed", String(id === selection));
-      p.element.classList.toggle(
-        "related",
-        !!(
-          (batch?.partitions.length && batch.snapshot === selection) ||
-          (selectedBatch?.partitions.length && selectedBatch.snapshot === id)
-        ),
-      );
+    if (this.graph.queue) {
+      this.queues.render(this.graph, selectedClient);
+    } else {
+      const selectedBatch = byId.get(selection)?.materialization;
+      for (const [id, p] of positions) {
+        const batch = byId.get(id)?.materialization;
+        p.element.setAttribute("aria-pressed", String(id === selection));
+        p.element.classList.toggle(
+          "related",
+          !!(
+            (batch?.partitions.length && batch.snapshot === selection) ||
+            (selectedBatch?.partitions.length && selectedBatch.snapshot === id)
+          ),
+        );
+      }
+      for (const m of clients.values())
+        m.button.setAttribute(
+          "aria-pressed",
+          String(
+            m.groupKey === selectedClient &&
+              (!selectedAnchor || m.id === selection),
+          ),
+        );
     }
-    for (const m of clients.values())
-      m.button.setAttribute(
-        "aria-pressed",
-        String(
-          m.groupKey === selectedClient &&
-            (!selectedAnchor || m.id === selection),
-        ),
-      );
     renderInspector(this.panel, this.graph, this.selection.state, {
       select: this.select,
       focusClient: this.focusClient,
@@ -214,12 +280,14 @@ export class RevisionGraph {
   showSelection(move) {
     this.camera.cancel();
     this.panel.scrollTop = 0;
-    if (move) this.camera.center(this.selection.state.id);
+    if (move && (!this.graph.queue || !this.queueFit))
+      this.camera.center(this.selection.state.id);
     this.inspect();
     if (window.innerWidth <= 810)
       this.panel.scrollIntoView({ block: "nearest" });
   }
   manual() {
+    this.queueFit = false;
     this.camera.cancel();
     this.selection.update(this.graph, { type: "manual" });
   }
@@ -233,14 +301,18 @@ export class RevisionGraph {
       case "normal":
         return this.camera.zoom(1 / this.camera.view.scale);
       case "fit":
+        this.queueFit = true;
         this.selection.update(this.graph, { type: "fit" });
         this.inspect();
         return this.camera.fit();
       case "reset":
         this.offsets.clear();
         this.selection.update(this.graph, { type: "latest" });
-        return this.build(this.graph.data);
+        this.queueFit = true;
+        return this.build(this.graph.data, { queues: !!this.graph.queue });
       case "recent":
+        this.queueFit = true;
+        if (this.graph.queue) return this.choosePartition(undefined);
         this.selection.update(this.graph, { type: "latest" });
         this.camera.recent();
         this.inspect();

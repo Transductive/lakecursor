@@ -76,6 +76,7 @@ export const initialSelection = (client = "") => ({
 function resolveClient(graph, key, anchor) {
   const client = graph.graphClients.find((c) => clientKey(c) === key);
   if (!client) return null;
+  if (graph.queue) return { id: key, client: key, anchor: "", follow: false };
   const fixed = client.kafka?.anchors.some((a) => a.id === anchor)
     ? anchor
     : "";

@@ -93,6 +93,7 @@ export async function measure(page) {
     async finish() {
       await gc();
       const last = await stats();
+      await client.detach();
       const seconds = last.Timestamp - first.Timestamp;
       gaps.sort((a, b) => a - b);
       return {

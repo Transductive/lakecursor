@@ -54,8 +54,24 @@ try {
       value,
     );
   await page.goto(dataset);
-  await page.waitForSelector("#markers .marker");
-  assert.deepEqual(await markers(), [...groups].sort());
+  await page.waitForSelector(".partition-group");
+  const queues = async () => {
+    assert.equal((await page.$$(".partition-queue")).length, 10);
+    assert.equal((await page.$$(".queue-marker")).length, 10 * groups.length);
+    assert.deepEqual(
+      await page.$$eval(".partition-group strong span", (els) =>
+        els.map((el) => el.textContent).sort(),
+      ),
+      [...groups].sort(),
+    );
+  };
+  await queues();
+  await page.click(".queue-range:last-child");
+  await waitForText(".partition-index", "P99");
+  await page.click(".queue-range:first-child");
+  await page.click(".partition-queue .queue-marker");
+  await waitForText("#inspector h3", "Partition 0");
+  await page.click(".partition-title");
   await page.click("#consumer-picker summary");
   await page.waitForSelector("#consumer-options .consumer-option");
   await page.evaluate(() =>
@@ -64,37 +80,71 @@ try {
       .click(),
   );
   await waitForText("#inspector h3", "Kafka consumer group");
-  await poll(100);
-  await page.waitForSelector('#markers .marker[aria-pressed="true"]');
+  let step = 100;
+  async function benchmark(view) {
+    const meter = await measure(page);
+    const start = performance.now();
+    let next = start;
+    const first = step;
+    while (performance.now() - start < seconds * 1000) {
+      if (performance.now() >= next) {
+        await poll(step++);
+        next += 1600;
+      }
+      await meter.sample();
+      await sleep(220);
+    }
+    const metrics = await meter.finish();
+    console.log(
+      JSON.stringify(
+        {
+          chromium: await browser.version(),
+          partitions: 100,
+          groups: groups.length,
+          view,
+          updates: step - first,
+          ...metrics,
+        },
+        null,
+        2,
+      ),
+    );
+
+    enforce(metrics);
+  }
+  await poll(step++);
   await sleep(2200);
+  const mark = await page.waitForSelector(
+    ".partition-queue .queue-marker:not(.muted-track)",
+  );
+  const queueOffset = await currentOffset();
+  const markTitle = await mark.evaluate((el) => el.title);
+  await benchmark("queues");
+  assert.ok((await currentOffset()) > queueOffset);
+  assert.ok(
+    await mark.evaluate(
+      (el, title) => el.isConnected && el.title !== title,
+      markTitle,
+    ),
+    "Live commit must move on the same marker",
+  );
+  await queues();
+  const group = await page.waitForSelector(
+    '.partition-group[aria-pressed="true"]',
+  );
+  const groupHome = await group.evaluate((el) => el.style.transform);
+  await group.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.notEqual(await group.evaluate((el) => el.style.transform), groupHome);
+  await page.click('[data-action="reset"]');
+  assert.equal(await group.evaluate((el) => el.style.transform), groupHome);
+  await group.click();
+  await page.select("#window-size", "100");
+  await page.waitForSelector('#markers .marker[aria-pressed="true"]');
+  await sleep(1800);
   const initial = await currentOffset();
   const firstMarker = await markerPosition();
-  const meter = await measure(page);
-  const start = performance.now();
-  let step = 101,
-    next = start;
-  while (performance.now() - start < seconds * 1000) {
-    if (performance.now() >= next) {
-      await poll(step++);
-      next += 1600;
-    }
-    await meter.sample();
-    await sleep(220);
-  }
-  const metrics = await meter.finish();
-  console.log(
-    JSON.stringify(
-      {
-        chromium: await browser.version(),
-        partitions: 100,
-        groups: groups.length,
-        updates: step - 101,
-        ...metrics,
-      },
-      null,
-      2,
-    ),
-  );
+  await benchmark("history");
   assert.ok(
     (await currentOffset()) > initial,
     "Committed offset did not advance",
@@ -135,7 +185,6 @@ try {
   await page.goto(origin + "/?page=topics&cluster=east&topic=orders");
   assert.equal((await page.$$(".list tr[data-reader]")).length, groups.length);
   assert.deepEqual(errors, []);
-  enforce(metrics);
 } finally {
   await browser.close();
 }
