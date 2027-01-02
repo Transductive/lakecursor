@@ -23,7 +23,8 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 0 0 100vw #202220bb;
+  /* Only the 12px inset needs a backdrop in expanded mode. */
+  box-shadow: 0 0 0 12px #202220bb;
   overflow: auto;
 }
 body:has(.expanded-view) {
@@ -1017,8 +1018,27 @@ body:has(.expanded-view) {
   display: flex;
   justify-content: center;
 }
+.range-grid {
+  width: calc(100% - 84px);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: 46px;
+  gap: 0 4px;
+}
+.queue-ranges .queue-range {
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 14px;
+  padding: 4px 6px;
+}
+.queue-range svg {
+  width: 100%;
+  height: 16px;
+  fill: none;
+  stroke-width: 3;
+}
 .queue-ranges {
-  height: 46px;
   align-items: center;
   gap: 3px;
   border-bottom: 1px solid var(--rule);
@@ -1052,6 +1072,25 @@ body:has(.expanded-view) {
   color: var(--quiet);
   font: 12px var(--font-mono);
 }
+.paired :is(.partition-queue, .queue-axis) {
+  grid-template-rows: 30px 24px 152px 24px 20px 20px;
+}
+.narrow .partition-queue {
+  font-size: 11px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.narrow .partition-index {
+  font-size: 11px;
+  padding: 3px 1px;
+}
+.partition-queue > span,
+.partition-index,
+.queue-commit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
 .queue-axis {
   position: absolute;
   left: 12px;
@@ -1067,7 +1106,7 @@ body:has(.expanded-view) {
 .queue-track {
   position: relative;
   height: 126px;
-  width: calc(100% - 10px);
+  width: calc(100% - 5px);
 }
 .offset-rail {
   position: absolute;
@@ -1095,59 +1134,56 @@ body:has(.expanded-view) {
 }
 .queue-marker {
   position: absolute;
-  height: 22px;
-  min-width: 30px;
-  padding-inline: 4px;
   transform: translate(-50%, -50%);
-  font: 600 11px var(--font-mono);
-  border-radius: 5px;
-  border: 1px solid var(--group);
-  color: var(--group);
-  background: color-mix(in srgb, var(--group) 9%, var(--panel));
+  height: 18px;
+  width: var(--lane);
   transition:
     top 0.75s ease-in-out,
     opacity 0.15s;
 }
+.queue-marker::before {
+  content: "";
+  background: var(--group);
+  width: min(85%, 22px);
+  height: 7px;
+  border-radius: 3px;
+}
 .queue-marker.unplaced {
   top: calc(100% + 70px);
   transition: none;
-  border-style: dashed;
+}
+.paired .queue-marker.unplaced {
+  top: calc(100% + 90px);
+}
+.queue-marker.unplaced::before {
   background: var(--panel);
+  border: 1px dashed var(--group);
 }
 .queue-marker.muted-track {
-  color: var(--quiet);
-  border-color: var(--rule);
-  background: var(--panel);
+  opacity: 0.36;
 }
-#canvas .queue-marker:hover,
-#canvas .queue-marker:focus-visible,
-#canvas .queue-marker[aria-pressed="true"] {
+.queue-marker:is(:hover, :focus-visible, [aria-pressed="true"]) {
   opacity: 1;
   z-index: 1;
+}
+.queue-marker:is(:hover, :focus-visible, [aria-pressed="true"])::before {
+  outline: 1px solid var(--group);
+  outline-offset: 1px;
+}
+.queue-commit {
+  color: var(--group);
+  background: color-mix(in srgb, var(--group) 9%, var(--panel));
+  font: 600 11px/17px var(--font-mono);
+  border-radius: 4px;
+  width: calc(100% - 5px);
+}
+.queue-commit.muted-track {
+  color: var(--quiet);
+  background: var(--soft);
+}
+#canvas .queue-commit:is(:hover, :focus-visible, [aria-pressed="true"]) {
   background: var(--group);
   color: var(--panel);
-}
-.compact .queue-marker {
-  height: 9px;
-  min-width: 0;
-  width: 9px;
-  padding: 0;
-  background: var(--group);
-  border-radius: 50%;
-}
-.compact .queue-marker.muted-track {
-  opacity: 0.48;
-  border-color: transparent;
-}
-.compact .queue-marker.unplaced {
-  background: var(--panel);
-  font-size: 10px;
-  height: 15px;
-  width: 12px;
-  text-decoration: none;
-}
-.compact .queue-marker.unplaced::after {
-  content: "?";
 }
 .focus-value {
   font-weight: 600;

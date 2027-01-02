@@ -31,7 +31,11 @@ export class RevisionGraph {
     this.queues = new PartitionView(
       $("#nodes"),
       $("#links"),
-      (partition) => this.choosePartition(partition),
+      (partition, keepGroup) =>
+        this.choosePartition(
+          partition,
+          keepGroup ? this.selection.state.client : "",
+        ),
       (key, partition) => this.choosePartition(partition, key),
     );
     this.camera = new GraphCamera(

@@ -1,3 +1,4 @@
+import { rangeProgress, pageSize } from "./queue-layout.mjs";
 import { el, svg, icon } from "./lineage-view.mjs";
 
 const colors = [
@@ -10,16 +11,22 @@ const colors = [
   "light-dark(#73532c,#e6cc8a)",
 ];
 const color = (i) => colors[i % colors.length];
-const number = (value) => {
+const shortOffset = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+function number(value, narrow) {
   if (value == null) return "—";
+  if (narrow && value.length <= 5) return value;
   const n = BigInt(value);
-  return n < 1000000n
-    ? n.toLocaleString("en-US")
-    : n.toLocaleString("en-US", {
-        notation: n >= 1000000000000000n ? "scientific" : "compact",
-        maximumFractionDigits: 1,
-      });
-};
+  if (!narrow && value.length <= 7) return n.toLocaleString("en-US");
+  return n >= 1000000000000000n
+    ? n.toLocaleString("en-US", {
+        notation: "scientific",
+        maximumFractionDigits: 0,
+      })
+    : shortOffset.format(n);
+}
 function text(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
@@ -33,32 +40,67 @@ function control(cls, label, select) {
   b.onclick = select;
   return b;
 }
+// A pair of paths per range keeps the overview independent of the group count.
 function rangeStrip(queue, choose) {
   const strip = el("div", "queue-ranges");
+  strip.style.height = queue.rangeHeight + "px";
   strip.setAttribute("role", "group");
   strip.setAttribute("aria-label", "Partition ranges");
-  const step = (id, label, arrow) => {
-    const btn = control("", arrow, () => choose(id));
-    btn.disabled = id == null;
-    btn.setAttribute("aria-label", label);
-    strip.append(btn);
-  };
+  function step(id, label, arrow) {
+    const b = control("", arrow, () => choose(id, true));
+    b.disabled = id == null;
+    b.setAttribute("aria-label", label);
+    strip.append(b);
+  }
   const paged = queue.previous != null || queue.next != null;
   if (paged) step(queue.previous, "Previous ranges", "‹");
-  for (const { first, last, current } of queue.ranges) {
+  const grid = el("div", "range-grid");
+  const ranges = queue.ranges.map(({ first, last, current }) => {
     const b = control(
       "queue-range",
       first === last ? "P" + first : "P" + first + "–" + last,
-      () => choose(first),
+      () => choose(first, true),
     );
     b.setAttribute("aria-pressed", String(current));
-    strip.append(b);
-  }
+    const bars = svg("svg", {
+      "aria-hidden": true,
+      viewBox: "0 0 " + pageSize * 4 + " 16",
+      preserveAspectRatio: "none",
+    });
+    const background = svg("path", { stroke: "var(--rule)" });
+    const progress = svg("path", { stroke: "currentColor" });
+    bars.append(background, progress);
+    b.prepend(bars);
+    grid.append(b);
+    return { b, progress, background };
+  });
+  strip.append(grid);
   if (paged) step(queue.next, "Next ranges", "›");
-  return strip;
+  function update(queue, client) {
+    const values = rangeProgress(queue, client);
+    const index = queue.groups.findIndex((g) => g.key === client);
+    const name =
+      index < 0 ? "Least advanced commit" : queue.groups[index].client.consumer;
+    ranges.forEach(({ b, progress, background }, i) => {
+      let rails = "",
+        marks = "";
+      values.slice(i * pageSize, (i + 1) * pageSize).forEach((ratio, j) => {
+        const x = 4 * j + 2;
+        rails += "M" + x + " 0v16";
+        if (ratio != null)
+          marks += "M" + x + " 0v" + (1 + Math.round(ratio * 15));
+      });
+      b.title = name + " · start to log end · blank if unavailable";
+      progress.style.color = index < 0 ? "var(--accent)" : color(index);
+      progress.setAttribute("d", marks);
+      background.setAttribute("d", rails);
+    });
+  }
+  return { strip, update };
 }
 
-function column(partition, groups, choose, focus) {
+function column(partition, queue, choose, focus) {
+  const { groups, compact } = queue;
   const column = el("div", "partition-queue");
   const header = control("partition-index", "P" + partition, () =>
     choose(partition),
@@ -75,21 +117,32 @@ function column(partition, groups, choose, focus) {
     b.style.setProperty("--group", color(i));
     b.style.left = ((i + 0.5) * 100) / groups.length + "%";
     b.dataset.group = key;
+    b.style.setProperty("--lane", 100 / groups.length + "%");
     track.append(b);
     return b;
   });
   const value = el("span", "focus-value");
-  column.append(header, start, track, end, value);
-  return { column, header, start, end, marks, value, rail };
+  column.append(header, start, track, end);
+  const labels = compact
+    ? []
+    : groups.map(({ key }, i) => {
+        const label = control("queue-commit", "", () => focus(key, partition));
+        label.style.setProperty("--group", color(i));
+        column.append(label);
+        return label;
+      });
+  if (compact) column.append(value);
+  return { column, header, start, end, marks, value, rail, labels };
 }
 
 function updateColumn(view, part, queue, tracks, client) {
   const active = queue.focus === part.partition;
   view.column.classList.toggle("chosen", active);
   view.header.setAttribute("aria-pressed", String(active));
-  text(view.start, number(part.earliest));
+  const narrow = queue.pitch < 70;
+  text(view.start, number(part.earliest, narrow));
   view.start.title = "Log start · " + (part.earliest ?? "Unknown");
-  text(view.end, number(part.end));
+  text(view.end, number(part.end, narrow));
   view.end.title = "Log end (exclusive) · " + (part.end ?? "Unknown");
   let label = "";
   let progress = null;
@@ -110,9 +163,17 @@ function updateColumn(view, part, queue, tracks, client) {
     mark.classList.toggle("unplaced", fraction == null);
     mark.classList.toggle("muted-track", !!client && key !== client);
     mark.style.top = fraction == null ? "" : fraction * 100 + "%";
-    text(mark, queue.compact ? "" : fraction == null ? "—" : number(committed));
+    if (!queue.compact) {
+      const b = view.labels[i];
+      text(b, number(committed, narrow));
+      b.setAttribute("aria-label", title);
+      b.title = title;
+      b.classList.toggle("muted-track", !!client && key !== client);
+      b.setAttribute("aria-pressed", String(key === client && active));
+    }
     if (queue.compact && client === key) {
-      label = number(committed);
+      label = number(committed, narrow);
+      view.value.title = title;
       view.value.style.color = color(i);
     }
   });
@@ -128,7 +189,7 @@ export class PartitionView {
   }
   clear() {
     this.signature = null;
-    this.columns = this.cards = this.frame = null;
+    this.columns = this.cards = this.frame = this.overview = null;
   }
   render(graph, client) {
     const { data, latest, queue } = graph;
@@ -154,22 +215,26 @@ export class PartitionView {
       );
       title.title = data.cluster + " / " + data.topic;
       this.frame.append(title);
-      if (ranges.length) this.frame.append(rangeStrip(queue, this.choose));
+      this.overview = ranges.length ? rangeStrip(queue, this.choose) : null;
+      if (this.overview) this.frame.append(this.overview.strip);
       const body = el("div", "queue-body" + (compact ? " compact" : ""));
       body.style.setProperty("--pitch", pitch + "px");
+      body.classList.toggle("narrow", pitch < 70);
+      body.classList.toggle("paired", !compact && groups.length === 2);
       const axis = el("div", "queue-axis");
       for (const name of [
         "Partition",
         "Start",
         "Offsets ↓",
         "End",
-        compact ? "Commit" : "",
+        compact ? "Commit" : groups.length ? "Commit" : "",
+        ...(!compact && groups.length === 2 ? [""] : []),
         ...(queue.offScale ? ["Off scale"] : []),
       ])
         axis.append(el("span", null, name));
       body.append(axis);
       this.columns = page.map((p) =>
-        column(p.partition, groups, this.choose, this.focus),
+        column(p.partition, queue, this.choose, this.focus),
       );
       body.append(...this.columns.map((v) => v.column));
       this.frame.append(body);
@@ -197,6 +262,7 @@ export class PartitionView {
       );
       this.links.replaceChildren(...this.cards.map((v) => v.path));
     }
+    this.overview?.update(queue, client);
     this.columns.forEach((view, i) =>
       updateColumn(view, page[i], queue, queue.tracks[i], client),
     );
@@ -243,8 +309,8 @@ export class PartitionView {
           origin.w / 2 +
           32 +
           (j - (queue.page.length - 1) / 2) * queue.pitch +
-          (i - (queue.groups.length - 1) / 2) *
-            Math.min(12, queue.pitch / queue.groups.length);
+          ((i - (queue.groups.length - 1) / 2) * (queue.pitch - 5)) /
+            queue.groups.length;
         return (
           "M" +
           sx +

@@ -56,8 +56,8 @@ try {
   await page.goto(dataset);
   await page.waitForSelector(".partition-group");
   const queues = async () => {
-    assert.equal((await page.$$(".partition-queue")).length, 10);
-    assert.equal((await page.$$(".queue-marker")).length, 10 * groups.length);
+    assert.equal((await page.$$(".partition-queue")).length, 20);
+    assert.equal((await page.$$(".queue-marker")).length, 20 * groups.length);
     assert.deepEqual(
       await page.$$eval(".partition-group strong span", (els) =>
         els.map((el) => el.textContent).sort(),
@@ -66,6 +66,7 @@ try {
     );
   };
   await queues();
+  assert.equal((await page.$$(".queue-range svg")).length, 5);
   await page.click(".queue-range:last-child");
   await waitForText(".partition-index", "P99");
   await page.click(".queue-range:first-child");
@@ -112,6 +113,12 @@ try {
 
     enforce(metrics);
   }
+  await page.click(".queue-range:last-child");
+  await waitForText("#inspector .revision-name", "audit");
+  await waitForText("#inspector [data-partitions] dt", "Partition 99");
+  assert.equal((await page.$$("#inspector [data-partitions] dl")).length, 20);
+  await page.click(".queue-range:first-child");
+  await waitForText("#inspector .revision-name", "audit");
   await poll(step++);
   await sleep(2200);
   const mark = await page.waitForSelector(

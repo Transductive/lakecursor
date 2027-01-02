@@ -2,7 +2,7 @@ import { clientKey } from "./lineage-view.mjs";
 
 // Keep the broker's decimal strings intact through subtraction, including
 // offsets above Number.MAX_SAFE_INTEGER. Only the visual ratio is rounded.
-export function offsetProgress(part, cursor, stale) {
+function position(part, cursor, stale) {
   const committed = cursor?.committed;
   if (stale) return { label: "Stale" };
   if (committed == null) return { label: "No commit" };
@@ -19,15 +19,42 @@ export function offsetProgress(part, cursor, stale) {
       end === start
         ? 1
         : Number(((next - start) * 1000000n) / (end - start)) / 1000000,
-    label:
-      next === end
-        ? "At end"
-        : (end - next).toLocaleString("en-US") + " behind",
+    lag: end - next,
   };
 }
 
+export function offsetProgress(part, cursor, stale) {
+  const p = position(part, cursor, stale);
+  if (p.fraction == null) return p;
+  return {
+    fraction: p.fraction,
+    label: p.lag === 0n ? "At end" : p.lag.toLocaleString("en-US") + " behind",
+  };
+}
+
+// One miniature rail per partition. Missing commits must never read as zero.
+export function rangeProgress(queue, client) {
+  const groups = client
+    ? queue.groups.filter((g) => g.key === client)
+    : queue.groups;
+  return queue.overview.map((part) => {
+    let progress = null;
+    for (const group of groups) {
+      const { fraction } = position(
+        part,
+        group.cursors.get(part.partition),
+        queue.stale || group.client.kafka.stale,
+      );
+      if (fraction == null) return null;
+      progress = Math.min(progress ?? 1, fraction);
+    }
+    return progress;
+  });
+}
+
+export const pageSize = 20;
 // Page by position in the sorted partition list, not by Kafka partition ID.
-export function queueWindow(rows, focus, size = 10) {
+export function queueWindow(rows, focus, size = pageSize) {
   const index = Math.max(
     0,
     rows.findIndex((p) => p.partition === focus),
@@ -47,6 +74,7 @@ export function queueWindow(rows, focus, size = 10) {
     }
   return {
     page: rows.slice(start, start + size),
+    overview: ranges.length ? rows.slice(base, base + block) : [],
     ranges,
     previous: rows[base - block]?.partition,
     next: rows[base + block]?.partition,
@@ -56,9 +84,7 @@ export function queueWindow(rows, focus, size = 10) {
 export function queueLayout(data, previous, offsets, requested) {
   const latest = JSON.stringify([data.cluster, data.topic, data.topic_id]);
   const rows = data.revisions[0]?.partitions ?? [];
-  const compact =
-    data.consumers.length > 2 ||
-    (data.consumers.length === 2 && rows.length > 6);
+  const compact = data.consumers.length > 2 || rows.length > 10;
   const groups = data.consumers.map((c) => ({
     key: clientKey(c),
     client: c,
@@ -82,17 +108,21 @@ export function queueLayout(data, previous, offsets, requested) {
     row.some((mark) => mark.fraction == null),
   );
   const pitch = compact
-    ? Math.max(82, groups.length * 12)
+    ? Math.max(41, groups.length * 6)
     : groups.length === 2
-      ? 146
-      : 86;
+      ? 73
+      : 43;
   const width = Math.max(
-    380,
-    window.ranges.length ? 780 : 0,
-    window.page.length * pitch + 98,
+    294,
+    (window.ranges.length ? pageSize : window.page.length) * pitch + 98,
   );
   const columns = Math.max(2, Math.min(4, Math.floor((width + 32) / 204)));
-  const height = 308 + (window.ranges.length ? 46 : 0) + (offScale ? 26 : 0);
+  const rangeHeight = Math.ceil(window.ranges.length / 5) * 48;
+  const height =
+    308 +
+    rangeHeight +
+    (offScale ? 26 : 0) +
+    (!compact && groups.length === 2 ? 20 : 0);
   const positions = new Map();
   function place(id, homeX, homeY, w, h) {
     const delta = offsets.get(id);
@@ -123,6 +153,8 @@ export function queueLayout(data, previous, offsets, requested) {
   }
   const queue = {
     ...window,
+    stale: data.stale,
+    rangeHeight,
     focus: selected?.partition,
     selected,
     groups,

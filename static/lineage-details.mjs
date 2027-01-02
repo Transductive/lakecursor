@@ -64,10 +64,14 @@ function groupDetails(
     }
     const partitionRows = (title, note, rows) =>
       Object.assign(section(title, rows.length), { note, rows });
+    const visible = queue?.groups.find((g) => g.key === clientKey(c));
+    const partitions = visible
+      ? queue.page.map((part) => visible.cursors.get(part.partition) ?? part)
+      : info.partitions;
     partitionRows(
       "Committed offsets",
       "Committed next / latest log end",
-      info.partitions.map((p) => [
+      partitions.map((p) => [
         offsets(p),
         ["Lag", info.stale ? "Stale" : (p.lag ?? "Unknown")],
         ...(p.gap && p.gap !== "0" ? [["Retention gap", p.gap]] : []),
@@ -387,7 +391,7 @@ export function inspectorDetails(graph, { id, client }) {
       box.items.push({
         text: "Each queue runs from log start to exclusive log end. Select a marker to inspect the group’s committed next offset.",
       });
-      const rows = data.revisions[0].partitions;
+      const rows = queue.page;
       Object.assign(section("Partition offsets", rows.length), {
         note: "Log start → exclusive log end",
         rows: rows.map((p) => [

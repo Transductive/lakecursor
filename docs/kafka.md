@@ -30,8 +30,14 @@ Open **Datasets** and choose a topic and cluster under **Kafka topics**.
 The graph opens live in **Queues**. Each vertical queue shows one partition
 from its retained start to its exclusive log end. Select a group or a marker
 to see its committed next offset and lag. A missing, stale or out-of-range
-commit appears off scale. On larger topics, select a partition range to
-move between pages. Drag the topic header or a group card to rearrange them.
+commit appears off scale. Drag the topic header or a group card to rearrange them.
+
+On large topics the overview shows up to 200 partitions at a time. Each bar shows
+how far the least advanced group has committed through the retained range.
+A blank bar means a position is unavailable. Select a group to follow just
+its commits, then choose a range to inspect up to 20 partitions in detail.
+The sidebar follows the selected range. Group lag still covers the entire topic
+unless you filter to a single partition.
 
 Choose **History** in the same menu to compare up to 500 retained polls.
 Each node records the exclusive log end of each partition at one broker poll.
