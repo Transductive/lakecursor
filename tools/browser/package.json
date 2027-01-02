@@ -1,5 +1,5 @@
 {
   "name": "lakecursor-browser-benchmark",
   "private": true,
-  "dependencies": { "playwright": "1.66.0" }
+  "dependencies": { "puppeteer-core": "26.3.0" }
 }

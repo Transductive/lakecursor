@@ -218,6 +218,34 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
         )
         .route("/api/v1/lineage", get(crate::lineage::get))
         .route(
+            "/lineage-camera.mjs",
+            javascript(include_str!("../static/lineage-camera.mjs")),
+        )
+        .route(
+            "/lineage-interactions.mjs",
+            javascript(include_str!("../static/lineage-interactions.mjs")),
+        )
+        .route(
+            "/lineage-state.mjs",
+            javascript(include_str!("../static/lineage-state.mjs")),
+        )
+        .route(
+            "/lineage-details.mjs",
+            javascript(include_str!("../static/lineage-details.mjs")),
+        )
+        .route(
+            "/lineage-graph.mjs",
+            javascript(include_str!("../static/lineage-graph.mjs")),
+        )
+        .route(
+            "/lineage-picker.mjs",
+            javascript(include_str!("../static/lineage-picker.mjs")),
+        )
+        .route(
+            "/lineage-poller.mjs",
+            javascript(include_str!("../static/lineage-poller.mjs")),
+        )
+        .route(
             "/lineage-layout.mjs",
             javascript(include_str!("../static/lineage-layout.mjs")),
         )

@@ -67,6 +67,11 @@ export function topicGraph(snapshot, previous) {
   };
 }
 
+export class PartitionUnavailable extends Error {
+  constructor() {
+    super("Partition unavailable. Select another partition.");
+  }
+}
 export async function fetchGraph(
   { dataset, cluster, partition, limit },
   previous,
@@ -85,11 +90,9 @@ export async function fetchGraph(
     });
     if (!response.ok) {
       const { error: reason } = await response.json();
-      throw Error(
-        reason === "unknown Kafka partition"
-          ? "Partition unavailable. Select another partition."
-          : "Lineage unavailable",
-      );
+      if (reason === "unknown Kafka partition")
+        throw new PartitionUnavailable();
+      throw Error("Lineage unavailable");
     }
     return response.json();
   };
