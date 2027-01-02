@@ -30,7 +30,7 @@ function rendererMemory() {
 }
 
 export async function measure(page) {
-  const client = await page.context().newCDPSession(page);
+  const client = await page.createCDPSession();
   await client.send("Performance.enable");
   // Count encoded response lengths without retaining another copy of each
   // poll in the DevTools response-body buffer during a long soak.
@@ -53,11 +53,29 @@ export async function measure(page) {
   client.on("Network.loadingFinished", (e) => {
     bytes += e.encodedDataLength;
   });
+  // Keep live timing samples independent of the checkpoint collection cost.
   const gaps = [];
+  const checkpoints = [];
+  let nextCheck = 300;
+  function checkpoint(current) {
+    const sample = {
+      seconds: round(current.Timestamp - first.Timestamp),
+      privateDirtyMiB: round(rendererMemory().dirty),
+      heapMiB: round(current.JSHeapUsedSize / MiB),
+      nodes: current.Nodes,
+    };
+    checkpoints.push(sample);
+    console.error("After collection", JSON.stringify(sample));
+  }
   return {
     async sample() {
       const current = await stats();
       const mem = rendererMemory();
+      if (current.Timestamp - first.Timestamp >= nextCheck) {
+        await gc();
+        checkpoint(await stats());
+        nextCheck += 300;
+      }
       peakRss = Math.max(peakRss, mem.rss);
       peakDirty = Math.max(peakDirty, mem.dirty);
       peakHeap = Math.max(peakHeap, current.JSHeapUsedSize);
@@ -79,6 +97,7 @@ export async function measure(page) {
       gaps.sort((a, b) => a - b);
       return {
         seconds: round(seconds),
+        checkpoints,
         rendererPeakMiB: round(peakRss),
         rendererPrivateDirtyStartMiB: round(initial.dirty),
         rendererPrivateDirtyPeakMiB: round(peakDirty),
@@ -104,6 +123,7 @@ export function enforce(metrics) {
   const limits = {
     rendererPeakMiB: 256,
     rendererPrivateDirtyPeakMiB: 96,
+    rendererPrivateDirtyAfterGcMiB: 50,
     heapPeakMiB: 64,
     heapAfterGcMiB: 32,
     heapGrowthMiB: 8,
@@ -112,6 +132,7 @@ export function enforce(metrics) {
     wireKiBPerSec: 100,
     frameWaitP95Ms: 100,
   };
+  assert.ok(metrics.wireKiBPerSec > 0, "No live traffic measured");
   const exceeded = Object.entries(limits)
     .filter(
       ([key, max]) => !Number.isFinite(metrics[key]) || metrics[key] > max,
