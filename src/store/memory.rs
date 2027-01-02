@@ -196,6 +196,7 @@ impl Memory {
             return Ok(());
         }
         self.seal()?;
+        model.forget_polls(|seq| plan.ids.binary_search(&seq).is_ok());
         let mut drop_ids = plan.ids.into_iter().peekable();
         for batch in &mut self.sealed {
             let Some(&first) = drop_ids.peek() else { break };
@@ -265,15 +266,18 @@ impl Memory {
             count = plan.ids.len() as u64;
             self.remove(plan, model)?;
         } else {
+            let mut through = 0;
             while self.allocated() > target && !self.sealed.is_empty() {
                 let batch = self.sealed.pop_front().unwrap();
                 self.sealed_bytes -= bytes(&batch);
                 for r in rows(&batch) {
                     evicted.record(r.dataset, r.received, r.seq);
                     self.retries.remove(r.id);
+                    through = r.seq;
                 }
                 count += batch.num_rows() as u64;
             }
+            model.forget_polls(|seq| seq <= through);
             self.recent(model)?;
         }
         model.trim_history(policy, now, &evicted);

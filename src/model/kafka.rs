@@ -116,7 +116,7 @@ impl KafkaPace {
 }
 
 impl Dataset {
-    pub(super) fn apply_kafka(&mut self, event: &Event, time: i64) {
+    pub(super) fn apply_kafka(&mut self, event: &Event, time: i64, seq: i64) {
         let Some(sample) = &event.kafka_offsets else {
             return;
         };
@@ -124,8 +124,22 @@ impl Dataset {
         let branch = self.refs.entry(event.reference.clone()).or_default();
         if event.kind == super::KAFKA_TOPIC {
             if time >= branch.updated {
+                if branch
+                    .kafka_offsets
+                    .as_ref()
+                    .is_some_and(|old| old.topic_id != sample.topic_id)
+                {
+                    branch.polls.clear();
+                }
                 branch.kafka_offsets = Some(Box::new(sample.clone()));
                 branch.updated = time;
+            }
+            if branch
+                .kafka_offsets
+                .as_ref()
+                .is_some_and(|head| head.topic_id == sample.topic_id)
+            {
+                branch.polls.insert(time, seq, sample);
             }
             return;
         }

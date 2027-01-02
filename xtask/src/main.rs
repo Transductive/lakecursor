@@ -90,7 +90,7 @@ fn main() -> Result<()> {
     let extra = args.collect::<Vec<_>>();
     if !matches!(
         task.as_str(),
-        "bench" | "bench-client" | "smoke:catchup" | "smoke:rescale"
+        "bench" | "bench:browser" | "bench-client" | "smoke:catchup" | "smoke:rescale"
     ) {
         ensure!(extra.is_empty(), "Unexpected arguments for {task}");
     }
@@ -126,6 +126,7 @@ fn main() -> Result<()> {
         "ci:matrix" => java::ci_matrix(),
         "ci:smoke" => java::ci(),
         "example" | "example:catchup" => smoke::example(task == "example:catchup"),
+        "bench:browser" => smoke::browser_bench(&extra),
         "bench" | "bench-client" => smoke::bench(&extra, task == "bench-client"),
         "smoke:catchup" | "smoke:rescale" => smoke::flink(&task[6..], &extra),
         _ => bail!("Unknown xtask {task:?}. Run mise tasks to list the project commands."),

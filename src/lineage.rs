@@ -9,8 +9,20 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
+mod topic;
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Graph {
+    Table(Lineage),
+    Topic(topic::Graph),
+}
+
 #[derive(Deserialize)]
 pub struct Options {
+    cluster: Option<String>,
+    partition: Option<i32>,
+    after: Option<String>,
     dataset: String,
     limit: Option<usize>,
 }
@@ -76,7 +88,7 @@ struct Position {
 pub async fn get(
     State(app): State<App>,
     Query(opts): Query<Options>,
-) -> Result<Json<Lineage>, Error> {
+) -> Result<Json<Graph>, Error> {
     let limit = opts.limit.unwrap_or(100);
     if !(1..=500).contains(&limit) {
         return Err(Error::Invalid("limit must be 1 to 500"));
@@ -90,10 +102,10 @@ pub async fn get(
         .datasets
         .get(&opts.dataset)
         .ok_or(Error::Invalid("unknown dataset"))?;
+    let now = chrono::Utc::now().timestamp_millis();
     if dataset.format == "Kafka" {
-        return Err(Error::Invalid(
-            "Kafka topics have partition offsets; use the overview",
-        ));
+        let graph = topic::project(&view, &opts, limit, now)?;
+        return Ok(Json(Graph::Topic(graph)));
     }
     let mut consumers = vec![];
     let mut references = vec![];
@@ -175,11 +187,10 @@ pub async fn get(
             }
         })
         .collect();
-    let now = chrono::Utc::now().timestamp_millis();
     let visible = revisions.iter().map(|node| node.id.as_str()).collect();
     let table_topics =
         crate::web::materialization::graph_topics(&view, &opts.dataset, &visible, now, &cache);
-    Ok(Json(Lineage {
+    Ok(Json(Graph::Table(Lineage {
         dataset: opts.dataset,
         format: dataset.format.clone(),
         total: dataset.timeline.len(),
@@ -188,5 +199,5 @@ pub async fn get(
         references,
         consumers,
         table_topics,
-    }))
+    })))
 }

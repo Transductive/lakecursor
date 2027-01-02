@@ -260,11 +260,14 @@ pub(crate) fn graph_topics(
             let pending = tail.as_ref().map(|ranges| {
                 let mut groups = Vec::new();
                 let mut partial_groups = Vec::new();
-                if let Some(topic) = topic {
+                if let Some(topic) = topic
+                    && let Some(current) = topic.topic_view(now)
+                {
                     for ((name, _), reader) in &topic.readers {
-                        let Some(state) = reader.kafka.as_ref().filter(|s| {
-                            same_topic(link, &s.offsets) && !s.offsets.is_stale(now, reader.seen)
-                        }) else {
+                        let Some(state) = current
+                            .group(reader)
+                            .filter(|s| same_topic(link, &s.offsets) && !s.stale)
+                        else {
                             continue;
                         };
                         if covers(&state.offsets, ranges) {
@@ -295,21 +298,19 @@ pub(crate) fn graph_topics(
                     let reader = topic.and_then(|branch| {
                         branch.readers.get(&(group.name.clone(), String::new()))
                     });
-                    let sample = reader.and_then(|reader| {
-                        reader
-                            .kafka
-                            .as_ref()
-                            .map(|state| (&state.offsets, reader.seen))
-                    });
+                    let sample = topic
+                        .and_then(|b| b.topic_view(now))
+                        .and_then(|view| view.group(reader?));
                     GraphGroup {
                         name: group.name,
                         lag: group.lag,
                         position: group.position,
                         preferred_snapshot,
-                        stale: sample.is_none_or(|(sample, seen)| sample.is_stale(now, seen)),
+                        stale: sample.as_ref().is_none_or(|sample| sample.stale),
                         partitions: sample
-                            .map(|(sample, _)| {
+                            .map(|sample| {
                                 sample
+                                    .offsets
                                     .partitions
                                     .iter()
                                     .map(|p| GraphCursor {
@@ -500,16 +501,17 @@ pub(super) fn project(
         id = &revision.parent;
     }
     let mut groups = Vec::new();
-    if let Some(topic) = topic {
+    if let Some(topic) = topic
+        && let Some(current) = topic.topic_view(now)
+    {
         for ((name, _), reader) in &topic.readers {
-            let Some(state) = reader
-                .kafka
-                .as_ref()
+            let Some(state) = current
+                .group(reader)
                 .filter(|s| same_topic(&link, &s.offsets))
             else {
                 continue;
             };
-            let coverage = if state.offsets.is_stale(now, reader.seen) {
+            let coverage = if state.stale {
                 None
             } else {
                 for batch in &mut batches {
@@ -531,8 +533,8 @@ pub(super) fn project(
                 name: name.clone(),
                 engine: "Kafka".into(),
                 position,
-                lag: reader
-                    .kafka_lag(now)
+                lag: state
+                    .lag
                     .map(|n| format!("{} offsets behind", grouped(n)))
                     .unwrap_or_else(|| "Offset lag unknown".into()),
             });

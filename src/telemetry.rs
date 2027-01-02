@@ -55,8 +55,12 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
     let mut metrics = BTreeMap::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
+            let topic = b.topic_view(now);
             for ((consumer, instance), r) in &b.readers {
-                if let Some(state) = &r.kafka {
+                if r.kafka.is_some() {
+                    let Some(state) = topic.as_ref().and_then(|t| t.group(r)) else {
+                        continue;
+                    };
                     let sample = &state.offsets;
                     let attrs = vec![
                         attr("dataset", dataset),
@@ -70,7 +74,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                         "{offset}",
                         &attrs,
                         now,
-                        r.kafka_lag(now).map(Value::AsInt),
+                        state.lag.map(Value::AsInt),
                     );
                     kafka_gauge(
                         &mut metrics,
@@ -80,7 +84,7 @@ fn collect(model: &Model, now: i64, checkpoint_lag: bool) -> ExportMetricsServic
                         now,
                         Some(Value::AsDouble((now - r.seen).max(0) as f64 / 1000.)),
                     );
-                    if !sample.is_stale(now, r.seen) {
+                    if !state.stale {
                         kafka_gauge(
                             &mut metrics,
                             "kafka.commit.rate",

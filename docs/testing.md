@@ -1,5 +1,41 @@
 # Integration and capacity checks
 
+## Browser performance
+
+Run `mise run bench:browser` manually from the checkout with Docker and the
+Rust build tools installed. The default run measures 60 seconds. Use
+`mise run bench:browser 300` for a five-minute check (10–3,600 seconds).
+This task is outside CI. It builds the current service and a pinned
+Playwright Chromium image. Two temporary containers share isolated loopback,
+publish no ports and use no existing database. The first build downloads
+dependencies and the browser image.
+
+The fixture posts synthetic Kafka reports to the real service. A single
+1440 × 900 tab follows one of seven moving groups on a 100-partition topic
+with a rolling 100-poll window. After warming up, the runner samples the
+renderer about four times a second and prints JSON. It also checks group
+identity, movement, partition filtering, switching to Iceberg and a retired
+cluster link. A failed assertion or exceeded budget returns a nonzero exit.
+
+| Measurement | Manual regression budget |
+| --- | ---: |
+| Peak renderer RSS including shared pages | 256 MiB |
+| Peak private dirty renderer memory | 96 MiB |
+| Peak sampled JS heap / retained after GC | 64 / 32 MiB |
+| Post-GC growth in heap / DOM nodes | 8 MiB / 1,000 nodes |
+| Main thread busy time | 25% |
+| Browser network traffic after warm-up | 100 KiB/s |
+| 95th percentile wait for the next animation frame | 100 ms |
+
+Compare runs of equal duration on the same host. The Linux process counters
+sum the tab's renderer processes and exclude the browser and GPU processes.
+Private dirty memory counts modified pages private to those renderers.
+Heap and DOM growth compare samples after forced collection at the beginning
+and end. Main thread busy time uses Chromium task duration divided by wall
+time. Traffic counts encoded responses received by the page, excluding the
+fixture writer. Frame wait measures scheduling delay in the page. These
+budgets are starting points for this workload and hardware can affect timings.
+
 ## Local release checks
 
 Install Docker Compose, Rust and a linker, then run `mise run check` from the checkout. This checks versions, workflows and services, runs Rust tests against disposable storage, packages all readers and verifies the field guide. The PostgreSQL container has no exposed ports and uses no existing database. Use `mise run package` to build a local release candidate without publishing.

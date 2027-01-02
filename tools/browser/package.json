@@ -1,0 +1,5 @@
+{
+  "name": "lakecursor-browser-benchmark",
+  "private": true,
+  "dependencies": { "playwright": "1.66.0" }
+}

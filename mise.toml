@@ -75,6 +75,10 @@ run = "cargo xtask example"
 description = "Advance the sample reader to the head on localhost:7878"
 run = "cargo xtask example:catchup"
 
+[tasks."bench:browser"]
+description = "Measure a live Kafka graph in an isolated Chromium tab [seconds]"
+run = "cargo xtask bench:browser"
+
 [tasks.bench]
 description = "Benchmark isolated storage [readers] [postgres]"
 depends = ["build"]
@@ -166,7 +170,7 @@ run = [
 [tasks."ci:lint"]
 description = "Validate workflow syntax, versions and Compose services"
 depends = ["release:check", "test:xtask"]
-run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml -f compose.table-topic.yaml --profile kafka --profile table-topic config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile upsert --profile package config --quiet"]
+run = ["actionlint", "node --test static/tests/lineage-layout.test.mjs static/tests/topic-graph.test.mjs", "docker compose --profile smoke config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml --profile kafka config --quiet", "docker compose -f compose.yaml -f compose.build.yaml -f compose.kafka.yaml -f compose.table-topic.yaml --profile kafka --profile table-topic config --quiet", "docker compose -f compose.tools.yaml --profile demo --profile smoke --profile test --profile upsert --profile package config --quiet"]
 
 [tasks."ci:rust"]
 description = "Native Rust checks for CI with four disposable PostgreSQL databases"

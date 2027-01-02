@@ -130,6 +130,10 @@ struct DatasetView {
 
 pub const DEFAULT_MAX_REPORT_BYTES: u32 = 1_048_576;
 
+fn javascript(source: &'static str) -> axum::routing::MethodRouter<App> {
+    get(move || async move { ([("content-type", "text/javascript")], source) })
+}
+
 pub fn router(app: App) -> Router {
     router_with_limit(app, DEFAULT_MAX_REPORT_BYTES as usize)
 }
@@ -215,21 +219,31 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
         .route("/api/v1/lineage", get(crate::lineage::get))
         .route(
             "/lineage-layout.mjs",
-            get(async || {
-                (
-                    [("content-type", "text/javascript")],
-                    include_str!("../static/lineage-layout.mjs"),
-                )
-            }),
+            javascript(include_str!("../static/lineage-layout.mjs")),
+        )
+        .route(
+            "/lineage-source.mjs",
+            javascript(include_str!("../static/lineage-source.mjs")),
+        )
+        .route(
+            "/lineage-nodes.mjs",
+            javascript(include_str!("../static/lineage-nodes.mjs")),
+        )
+        .route(
+            "/lineage-inspector.mjs",
+            javascript(include_str!("../static/lineage-inspector.mjs")),
+        )
+        .route(
+            "/lineage-edges.mjs",
+            javascript(include_str!("../static/lineage-edges.mjs")),
+        )
+        .route(
+            "/lineage-view.mjs",
+            javascript(include_str!("../static/lineage-view.mjs")),
         )
         .route(
             "/lineage.js",
-            get(async || {
-                (
-                    [("content-type", "text/javascript")],
-                    include_str!("../static/lineage.js"),
-                )
-            }),
+            javascript(include_str!("../static/lineage.js")),
         )
         .route(
             "/lineage.css",

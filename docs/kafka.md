@@ -26,7 +26,27 @@ The standard image has Kafka support built in. Leaving the bootstrap variable un
 
 ## Read the positions
 
-In **Consumers**, select a Kafka group and topic to see:
+Open **Datasets** and choose a topic and cluster under **Kafka topics**.
+The revision graph starts live. Each node records the exclusive log end
+of each partition at one broker poll. The graph loads up to 500 retained polls for the selected cluster, topic
+and topic ID. Live updates send new boundaries and the IDs still in the
+window. Clearing history preserves the latest head and group pointers.
+
+Select a group to follow its commits. Its marker sits on the newest sample
+that every selected partition has reached. A slow partition can keep the
+marker in place while the others advance. Select one partition to follow
+its own position. The inspector shows the committed next offset, log end
+and lag against the latest broker poll. A missing, stale or out-of-range position, or
+one older than the visible samples, leaves the group in the inspector
+without a marker.
+
+Link to `/?page=datasets&dataset=kafka%3Aorders&cluster=default` for the
+graph. Add `&partition=0` for a specific partition. **Groups** opens the
+assignments and retention gaps for that topic. The existing
+`/?page=topics&cluster=default&topic=orders` link goes straight to those
+details. AutoMQ Table Topics also have a materialization inspector.
+
+In **Consumers**, select a Kafka group and topic for the same details.
 
 - The group’s state, members, committed partition offsets, earliest retained offsets and log-end offsets.
 - Total offset lag across the observed group/topic partitions. A missing commit or missing log end leaves the total unknown. A committed offset beyond the end also yields unknown.
@@ -35,7 +55,7 @@ In **Consumers**, select a Kafka group and topic to see:
 
 Kafka offsets are partition-local. The difference is measured in offsets rather than guaranteed record counts or bytes. A commit establishes the next restart position for the consumer group. Kafka offsets and table snapshot IDs are separate position types.
 
-In **Datasets**, expand a Kafka topic to see its partition boundaries. The dataset key is `kafka:<topic>`, with the cluster alias as its reference. Lakecursor retains these samples under the same storage cap and retention rules as table reports. The latest metadata survives a history cleanup. When a group ceases to be observable, its prior sample remains marked stale and current aggregate lag is unknown.
+In **Datasets**, choose **Partitions** on a topic row to see its partition boundaries. The dataset key is `kafka:<topic>`, with the cluster alias as its reference. Lakecursor retains these samples under the same storage cap and retention rules as table reports. The latest metadata survives a history cleanup. When a group ceases to be observable, its prior sample remains marked stale and current aggregate lag is unknown.
 
 This integration supports classic and Kafka consumer groups with visible offsets/assignments. A scope is bounded at 4,096 partitions per topic. Larger topics are skipped. Group and topic filters can limit broker request volume. Share-group and Streams-group-specific progress are outside the current scope.
 

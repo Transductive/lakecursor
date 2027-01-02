@@ -94,6 +94,11 @@ struct DatasetRow {
     consumers: usize,
     updated_ms: Option<i64>,
 }
+impl DatasetRow {
+    fn topic_name(&self) -> &str {
+        self.name.strip_prefix("kafka:").unwrap_or(&self.name)
+    }
+}
 #[derive(Serialize)]
 struct Bucket {
     start_ms: i64,
@@ -127,6 +132,7 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
     let mut readers = BTreeSet::new();
     for (dataset, d) in &model.datasets {
         for (reference, b) in &d.refs {
+            let topic = b.topic_view(now);
             datasets.push(DatasetRow {
                 kafka: b.kafka_offsets.as_deref().cloned(),
                 reference_type: if d.format == "Kafka" {
@@ -144,15 +150,17 @@ fn snapshot(model: &Model, minutes: i64) -> Overview {
                     .readers
                     .values()
                     .filter(|r| {
-                        r.kafka.is_some() || !r.position().is_empty() || !r.current.is_empty()
+                        topic.as_ref().is_some_and(|t| t.includes(r))
+                            || !r.position().is_empty()
+                            || !r.current.is_empty()
                     })
                     .count(),
                 updated_ms: (b.updated > 0).then_some(b.updated),
             });
             for ((name, instance), r) in &b.readers {
-                if r.kafka.is_some() {
+                if let Some(progress) = topic.as_ref().and_then(|t| t.group(r)) {
                     readers.insert((name.as_str(), "Kafka", reference.as_str()));
-                    consumers.push(kafka_row(dataset, reference, name, r, now));
+                    consumers.push(kafka_row(dataset, reference, name, r, progress));
                     continue;
                 }
                 if r.current.is_empty() && r.position().is_empty() {
@@ -252,16 +260,14 @@ fn kafka_row(
     reference: &str,
     name: &str,
     reader: &crate::model::Reader,
-    now: i64,
+    progress: crate::model::GroupProgress<'_>,
 ) -> ReaderRow {
-    let state = reader.kafka.as_ref().expect("Kafka reader");
-    let sample = &state.offsets;
-    let offset_lag = reader.kafka_lag(now);
-    let stale = sample.is_stale(now, reader.seen);
+    let offset_lag = progress.lag;
+    let stale = progress.stale;
     ReaderRow {
-        kafka: Some(sample.clone()),
+        kafka: Some(progress.offsets.into_owned()),
         offset_lag,
-        kafka_pace: (!stale).then(|| state.pace.clone()),
+        kafka_pace: (!stale).then_some(progress.pace),
         spark_batch: None,
         split_progress: None,
         name: name.into(),
@@ -436,6 +442,7 @@ struct Dashboard {
     data: Overview,
     history: crate::store::History,
     names: Vec<String>,
+    topics: Vec<(String, String)>,
     chart: Chart,
     max_bytes: Option<i64>,
     demo: bool,
@@ -446,8 +453,15 @@ struct Dashboard {
     minutes: i64,
     table_topics: Vec<materialization::Link>,
     inspector: Option<materialization::Inspector>,
+    selected_topic: Option<usize>,
 }
 impl Dashboard {
+    fn topic_selected(&self, index: &usize) -> bool {
+        self.selected_topic.as_ref() == Some(index)
+    }
+    fn topic(&self) -> Option<&DatasetRow> {
+        self.selected_topic.and_then(|i| self.data.datasets.get(i))
+    }
     fn table_topic_for(&self, dataset: &str, reference: &str) -> Option<&materialization::Link> {
         self.table_topics.iter().find(|link| {
             (link.table == dataset && reference == "main")
@@ -544,6 +558,7 @@ pub async fn page(
         Some("consumers") => ("consumers", "Consumers"),
         Some("datasets") => ("datasets", "Datasets"),
         Some("storage") => ("storage", "Lakecursor storage"),
+        Some("topics") => ("topics", "Kafka topics"),
         Some("table-topic") => ("table-topic", "Table Topic inspector"),
         Some("activity") => ("activity", "Activity"),
         _ => ("overview", "Overview"),
@@ -558,6 +573,30 @@ pub async fn page(
     let model = app.store.view.read().await;
     let mut data = snapshot(&model, minutes);
     let table_topics = materialization::links(&model);
+    // A topic name may occur on several clusters. Never mix their groups or offsets.
+    let selected_topic = if page == "topics" {
+        data.datasets.retain(|row| row.format == "Kafka");
+        let selected = data.datasets.iter().position(|row| {
+            opts.cluster
+                .as_ref()
+                .is_none_or(|cluster| cluster == &row.reference)
+                && opts
+                    .topic
+                    .as_deref()
+                    .is_none_or(|topic| row.name.strip_prefix("kafka:") == Some(topic))
+        });
+        data.consumers.retain(|reader| {
+            selected.is_some_and(|i| {
+                let row = &data.datasets[i];
+                reader.kafka.is_some()
+                    && reader.dataset == row.name
+                    && reader.reference == row.reference
+            })
+        });
+        selected
+    } else {
+        None
+    };
     let inspector = if page == "table-topic" {
         materialization::project(
             &model,
@@ -572,6 +611,15 @@ pub async fn page(
         )
     } else {
         None
+    };
+    let topics = if page == "datasets" {
+        data.datasets
+            .iter()
+            .filter(|row| row.format == "Kafka")
+            .map(|row| (row.topic_name().to_string(), row.reference.clone()))
+            .collect()
+    } else {
+        vec![]
     };
     let names = if page == "datasets" {
         model
@@ -591,6 +639,7 @@ pub async fn page(
     let chart = Chart::new(&data);
     let view = Dashboard {
         names,
+        topics,
         data,
         history,
         chart,
@@ -603,6 +652,7 @@ pub async fn page(
         minutes,
         table_topics,
         inspector,
+        selected_topic,
     };
     view.render().map(Html).map_err(|_| Error::Unavailable)
 }

@@ -81,6 +81,26 @@ body:has(.expanded-view) {
 .choose-dataset svg:first-child {
   color: var(--blue);
 }
+#partition-filter[hidden],
+.graph-key span[hidden],
+.standalone-topic .graph-key span:nth-child(-n+3) {
+  display: none;
+}
+.standalone-topic .marker.kafka-group {
+  width: 196px;
+  gap: 4px;
+  padding-inline: 5px;
+}
+.standalone-topic .marker.kafka-group b {
+  font-size: 11px;
+}
+.standalone-topic .marker.kafka-group .icon {
+  display: none;
+}
+.kafka-detail {
+  margin-left: 10px;
+}
+#partition,
 #window-size {
   padding-left: 12px;
 }

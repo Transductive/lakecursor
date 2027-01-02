@@ -1,8 +1,12 @@
 <section id="lineage" class="panel" aria-label="Dataset lineage">
 <div class="lineage-head">
 <h2>Revision graph</h2>
-{% if names.len()>0 %}
-<label class="select choose-dataset"><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg><select id="dataset" aria-label="Dataset">{% for name in names %}<option>{{ name }}</option>{% endfor %}</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+{% if !names.is_empty() || !topics.is_empty() %}
+<label class="select choose-dataset"><svg class="icon" aria-hidden="true"><use href="#i-datasets"/></svg><select id="dataset" aria-label="Dataset">
+{% if !names.is_empty() %}<optgroup label="Tables">{% for name in names %}<option>{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+{% if !topics.is_empty() %}<optgroup label="Kafka topics">{% for (topic, cluster) in topics %}<option value="kafka:{{ topic }}" data-cluster="{{ cluster }}">{{ topic }} · {{ cluster }}</option>{% endfor %}</optgroup>{% endif %}
+</select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+<label class="select" id="partition-filter" hidden><select id="partition" aria-label="Kafka partition"><option value="">All partitions</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <div class="lineage-actions">
 <label class="select"><select aria-label="Revision window" id="window-size">
 <option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100" selected>Last 100</option><option value="250">Last 250</option><option value="500">Last 500</option>
@@ -12,7 +16,7 @@
 </div>
 {% endif %}
 </div>
-{% if names.len()==0 %}
+{% if names.is_empty() && topics.is_empty() %}
 <div class="empty"><h3>No revisions reported yet</h3><button data-connect>Connect a reporter</button></div>
 {% else %}
 <div class="workspace">
@@ -24,7 +28,7 @@
 <div id="markers"></div>
 </div>
 <div class="graph-message" role="status">Loading revisions…</div>
-<div class="graph-key"><span><i></i>Branch</span><span><i></i>Tag</span><span><i></i>Table reader</span><span id="kafka-graph-key" hidden><i></i>Kafka offset range</span><span id="kafka-group-key" hidden><i></i>Kafka group</span></div>
+<div class="graph-key"><span><i></i>Branch</span><span><i></i>Tag</span><span><i></i>Table reader</span><span id="topic-key" hidden><i></i>Log end sample</span><span id="kafka-graph-key" hidden><i></i>Kafka offset range</span><span id="kafka-group-key" hidden><i></i>Kafka group</span></div>
 <div class="zoom-strip">
 <button data-action="out" aria-label="Zoom out" title="Zoom out">−</button>
 <button data-action="normal" title="Actual size" aria-label="Actual size">100%</button>

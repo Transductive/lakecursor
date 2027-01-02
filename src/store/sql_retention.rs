@@ -137,6 +137,7 @@ impl Capacity {
         let mut tx = db.begin().await?;
         archive::remove(&mut tx, &plan.ids.iter().copied().collect()).await?;
         delete_headers(&mut tx, &plan.ids).await?;
+        model.forget_polls(|seq| plan.ids.binary_search(&seq).is_ok());
         sqlx::query("DELETE FROM lakecursor_datasets WHERE last_viewed_ms=0 AND id NOT IN (SELECT dataset_id FROM lakecursor_events)").execute(&mut *tx).await?;
         save(&mut tx, &model).await?;
         let mut allocated = disk::allocation(&mut tx, self.sqlite).await?;
@@ -204,6 +205,7 @@ impl Capacity {
                     ids.insert(seq);
                 }
                 archive::remove(db, &ids).await?;
+                model.forget_polls(|seq| ids.contains(&seq));
                 delete_headers(db, &ids.into_iter().collect::<Vec<_>>()).await?;
             }
             repack(db, self.sqlite).await?;

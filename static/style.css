@@ -126,6 +126,58 @@ small {
   stroke-linejoin: round;
   flex: none;
 }
+.kafka-choices, .kafka-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.kafka-choices button {
+  padding: 9px 16px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.kafka-choices button[aria-pressed="true"], .kafka-choices button:hover {
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.kafka-choices small, .kafka-summary span, .kafka-note {
+  color: var(--sub);
+  font-size: 13px;
+}
+.kafka-summary span {
+  flex: 1 1 145px;
+}
+.kafka-summary strong, .kafka-choices strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.kafka-summary strong {
+  font-size: 18px;
+  color: var(--text);
+}
+.kafka-broker {
+  margin: 0 0 20px;
+  padding: 20px;
+}
+.kafka-broker .section-title {
+  padding: 0 0 16px;
+}
+.kafka-broker .kafka-partition-table {
+  width: 100%;
+  min-width: 420px;
+}
+.kafka-note {
+  margin: 14px 0 0;
+}
+.kafka-jump {
+  display: inline-flex;
+  margin-left: 10px;
+  color: var(--blue);
+  font-size: 12px;
+}
 .wrap {
   max-width: 1456px;
   margin: auto;

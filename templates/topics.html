@@ -1,0 +1,37 @@
+<div class="kafka-choices" role="group" aria-label="Choose a topic and cluster">
+{% for topic in data.datasets %}
+<form action="./" method="get">
+<input type="hidden" name="page" value="topics">
+<input type="hidden" name="cluster" value="{{ topic.reference }}">
+<input type="hidden" name="topic" value="{{ topic.topic_name() }}">
+<button type="submit" aria-pressed="{{ self.topic_selected(loop.index0) }}">
+<small>{{ topic.reference }}</small><strong>{{ topic.topic_name() }}</strong>
+</button></form>
+{% endfor %}
+</div>
+{% if let Some(row)=self.topic() %}
+<section class="panel kafka-broker">
+<div class="section-title"><h2>{{ row.topic_name() }}</h2>
+<form action="./" method="get"><input type="hidden" name="page" value="datasets">
+<input type="hidden" name="dataset" value="{{ row.name }}">
+<input type="hidden" name="cluster" value="{{ row.reference }}">
+<button type="submit" class="primary">Revision graph</button></form>
+{% if let Some(link)=self.table_topic_for(row.name, row.reference) %}{% include "table_topic_link.html" %}{% endif %}
+</div>
+<div class="kafka-summary">
+<span>Cluster<strong>{{ row.reference }}</strong></span>
+<span>Consumer groups<strong>{{ data.consumers.len() }}</strong></span>
+<span>Largest offset lag<strong>{{ self.metric(self.largest_offset_lag()) }}</strong></span>
+<span>Last observation<strong>{% if let Some(ms)=row.updated_ms %}{{ self.age(**ms) }}{% else %}Unknown{% endif %}</strong></span>
+</div>
+{% if let Some(sample)=row.kafka %}
+{% let is_group = false %}{% include "kafka_partitions.html" %}
+{% else %}<p class="notice">Waiting for a broker sample. Group observations appear below.</p>{% endif %}
+<p class="kafka-note">Lag uses the last committed offset for each partition. A group may have read further since its last commit. Expand a group to see assignments and retention gaps.</p>
+</section>
+{% else %}
+<section class="panel kafka-broker">
+{% if data.datasets.is_empty() %}<h2>No Kafka topics observed</h2><p>Configure a Kafka broker and topic, or send a Kafka offset report.</p>
+{% else %}<h2>Topic unavailable</h2><p>Choose a topic and cluster above.</p>{% endif %}
+</section>
+{% endif %}
