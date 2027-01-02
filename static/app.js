@@ -76,14 +76,6 @@ function updateSortHeader() {
   }
 }
 
-document.documentElement.classList.toggle(
-  "dark",
-  localStorage.getItem("theme") === "dark",
-);
-$("#theme").onclick = () => {
-  const dark = document.documentElement.classList.toggle("dark");
-  localStorage.setItem("theme", dark ? "dark" : "light");
-};
 const example = ["observation", "processed"].map(id => $("#" + id));
 const iceberg = example.map(pre => pre.textContent);
 const hudi = [

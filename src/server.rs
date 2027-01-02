@@ -130,6 +130,18 @@ struct DatasetView {
 
 pub const DEFAULT_MAX_REPORT_BYTES: u32 = 1_048_576;
 
+fn font(bytes: &'static [u8]) -> axum::routing::MethodRouter<App> {
+    get(move || async move {
+        (
+            [
+                ("content-type", "font/woff2"),
+                ("cache-control", "private, max-age=86400"),
+            ],
+            bytes,
+        )
+    })
+}
+
 fn javascript(source: &'static str) -> axum::routing::MethodRouter<App> {
     get(move || async move { ([("content-type", "text/javascript")], source) })
 }
@@ -189,6 +201,28 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
             }),
         )
         .route("/marks/{name}", get(project_mark))
+        .route("/theme.js", javascript(include_str!("../static/theme.js")))
+        .route(
+            "/design/transductive.css",
+            get(|| async {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("../static/design/transductive.css"),
+                )
+            }),
+        )
+        .route(
+            "/design/fonts/dm-sans.woff2",
+            font(include_bytes!("../static/design/fonts/dm-sans.woff2")),
+        )
+        .route(
+            "/design/fonts/plex-mono-400.woff2",
+            font(include_bytes!("../static/design/fonts/plex-mono-400.woff2")),
+        )
+        .route(
+            "/design/fonts/plex-mono-600.woff2",
+            font(include_bytes!("../static/design/fonts/plex-mono-600.woff2")),
+        )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .route(
             "/api/v1/events",

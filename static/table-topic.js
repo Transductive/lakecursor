@@ -1,10 +1,3 @@
-const root = document.documentElement;
-root.classList.toggle("dark", localStorage.getItem("theme") === "dark");
-document.querySelector("#theme").onclick = () =>
-  localStorage.setItem(
-    "theme",
-    root.classList.toggle("dark") ? "dark" : "light",
-  );
 document.querySelector("#refresh").onclick = () => location.reload();
 const live = document.querySelector("#topic-live");
 let timer;

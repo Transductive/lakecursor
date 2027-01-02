@@ -66,6 +66,7 @@ LABEL org.opencontainers.image.source="https://github.com/Transductive/lakecurso
 COPY --from=server-notices /dependencies.tar.gz /usr/share/doc/lakecursor/
 COPY licenses/musl/COPYRIGHT /usr/share/doc/lakecursor/musl/
 COPY LICENSE NOTICE licenses/Apache-2.0.txt /usr/share/doc/lakecursor/
+COPY static/design/CSS-LICENSE.txt static/design/fonts/*-OFL.txt /usr/share/doc/lakecursor/static/design/
 COPY static/marks/README.md /usr/share/doc/lakecursor/static/marks/
 COPY --from=release /runtime/ /
 COPY --from=release /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
