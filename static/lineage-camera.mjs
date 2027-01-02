@@ -28,6 +28,7 @@ export class GraphCamera {
   constructor(board, world, mini, label) {
     Object.assign(this, { board, world, mini, label });
     this.ctx = mini.getContext("2d");
+    document.addEventListener("themechange", () => this.minimap());
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
   }
   cancel() {
@@ -65,6 +66,8 @@ export class GraphCamera {
     const mx = (a) => 10 + (a - left) * sx,
       my = (b) => 11 + (b - top) * sy;
     const palette = getComputedStyle(board);
+    // Canvas needs the resolved color, including the active light-dark() branch.
+    const accent = getComputedStyle(mini).color;
     const colorOf = (name) => palette.getPropertyValue(name).trim();
     for (const [id, p] of positions) {
       const node = byId.get(id);
@@ -79,7 +82,7 @@ export class GraphCamera {
         ? colorOf(node.materialization.pending ? "--buffer" : "--offset-range")
         : p.lane
           ? colorOf("--violet")
-          : colorOf("--blue");
+          : accent;
       const px = mx(p.x + W / 2),
         py = my(p.y + H / 2);
       if (parent) {
@@ -104,10 +107,12 @@ export class GraphCamera {
       r = clamp(mx((board.clientWidth - x) / scale), 3, 399);
     const t = clamp(my(-y / scale), 1, 108),
       b = clamp(my((board.clientHeight - y) / scale), 3, 111);
-    ctx.fillStyle = "rgba(64,120,240,.13)";
-    ctx.strokeStyle = "#3461ca";
+    ctx.fillStyle = accent;
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.13;
     ctx.lineWidth = 2;
     ctx.fillRect(l, t, r - l, b - t);
+    ctx.globalAlpha = 1;
     ctx.strokeRect(l, t, r - l, b - t);
   }
   apply(view, animate = false) {

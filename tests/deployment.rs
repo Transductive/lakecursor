@@ -135,6 +135,12 @@ async fn proxy_prefix_has_one_canonical_root() {
         ("/tools/watch?page=storage", 308),
         ("/tools/watch/", 200),
         ("/tools/watch/style.css", 200),
+        ("/tools/watch/theme.js", 200),
+        ("/tools/watch/design/transductive.css", 200),
+        ("/tools/watch/design/fonts/dm-sans.woff2", 200),
+        ("/tools/watch/design/fonts/plex-mono-400.woff2", 200),
+        ("/tools/watch/design/fonts/plex-mono-600.woff2", 200),
+        ("/tools/watch/design/fonts/unknown.woff2", 404),
         ("/tools/watch/lineage-camera.mjs", 200),
         ("/tools/watch/lineage-interactions.mjs", 200),
         ("/tools/watch/lineage-state.mjs", 200),
@@ -163,6 +169,9 @@ async fn proxy_prefix_has_one_canonical_root() {
             .await
             .unwrap();
         assert_eq!(res.status(), status, "{path}");
+        if status == 200 && path.ends_with(".woff2") {
+            assert_eq!(res.headers()["content-type"], "font/woff2");
+        }
         if status == 308 {
             assert_eq!(res.headers()["location"], "/tools/watch/?page=storage");
         }

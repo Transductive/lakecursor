@@ -16,7 +16,7 @@ import { readerPosition } from "./lineage-layout.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const laneColor = (lane) =>
-  ["var(--blue)", "var(--violet)", "var(--aqua)", "var(--gold)"][lane % 4];
+  ["var(--accent)", "var(--violet)", "var(--aqua)", "var(--gold)"][lane % 4];
 export class RevisionGraph {
   offsets = new Map();
   clients = new Map();

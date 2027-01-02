@@ -1,8 +1,4 @@
 const $ = (id) => document.getElementById(id);
-const theme = document.documentElement.classList;
-theme.toggle("dark", localStorage.getItem("theme") === "dark");
-$("theme").onclick = () =>
-  localStorage.setItem("theme", theme.toggle("dark") ? "dark" : "light");
 $("refresh").onclick = () => location.reload();
 const dialog = $("confirm-cleanup");
 const count = (n) => n.toLocaleString("en-US");

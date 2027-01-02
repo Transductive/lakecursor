@@ -12,11 +12,11 @@
 <div class="graph" tabindex="0" role="img" aria-label="New revision and processing completion counts in {{ data.bucket_minutes }} minute intervals. Use the arrow keys for values.">
 <svg viewBox="0 0 1000 200" preserveAspectRatio="none">
 <defs>
-<linearGradient id="blue" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".19"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".01"/></linearGradient><linearGradient id="teal" x2="0" y2="1"><stop stop-color="var(--teal)" stop-opacity=".19"/><stop offset="1" stop-color="var(--teal)" stop-opacity=".01"/></linearGradient>
+<linearGradient id="revisions" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".19"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient><linearGradient id="processed" x2="0" y2="1"><stop stop-color="var(--secondary)" stop-opacity=".19"/><stop offset="1" stop-color="var(--secondary)" stop-opacity=".01"/></linearGradient>
 </defs>
 {% if data.datasets.len()>0 %}
-<g class="processed"><path d="{{ chart.paths[1] }} L1000 200 H0Z" fill="url(#teal)"/><path d="{{ chart.paths[1] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
-<g class="commits"><path d="{{ chart.paths[0] }} L1000 200 H0Z" fill="url(#blue)"/><path d="{{ chart.paths[0] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+<g class="processed"><path d="{{ chart.paths[1] }} L1000 200 H0Z" fill="url(#processed)"/><path d="{{ chart.paths[1] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
+<g class="commits"><path d="{{ chart.paths[0] }} L1000 200 H0Z" fill="url(#revisions)"/><path d="{{ chart.paths[0] }}" stroke="currentColor" stroke-width="2.3" vector-effect="non-scaling-stroke" fill="none"/></g>
 {% endif %}
 </svg>
 <div class="points" hidden>{% for b in data.activity %}<span>{{ self.time(*b.start_ms) }} UTC · {{ data.bucket_minutes }} min<br>New revisions <b>{{ b.commits }}</b><br>Processed <b>{{ b.processed }}</b></span>{% endfor %}</div>
