@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   offsetProgress,
+  visibleStart,
+  largestLags,
   queueWindow,
   queueLayout,
   rangeProgress,
@@ -128,4 +130,78 @@ test("overview uses the least advanced valid commit or follows the chosen group"
   assert.ok(
     rangeProgress({ ...queue, stale: true }, "").every((v) => v === null),
   );
+});
+
+test("tail zoom clamps to retained offsets and distinguishes clipped, expired and unknown commits", () => {
+  const part = { earliest: "9223372036854770000", end: "9223372036854775807" };
+  assert.equal(visibleStart(part, 0), part.earliest);
+  assert.equal(visibleStart(part, 10000), part.earliest);
+  assert.equal(visibleStart(part, 1000), "9223372036854774807");
+  const mark = (committed) => offsetProgress(part, { committed }, false, 1000);
+  assert.equal(mark("9223372036854775307").fraction, 0.5);
+  assert.equal(mark("9223372036854774807").beforeTail, undefined);
+  assert.deepEqual(mark("9223372036854774707"), {
+    fraction: 0,
+    beforeTail: true,
+    label: "1,100 behind",
+  });
+  assert.equal(mark("20").fraction, undefined);
+  assert.equal(mark(null).fraction, undefined);
+  assert.equal(mark(part.end).fraction, 1);
+});
+test("largest lag jumps beyond a block, ranks a partition once and respects selected group and stale data", () => {
+  const data = fixture();
+  const make = (consumer, entries, stale = false) => ({
+    ...data.consumers[0],
+    consumer,
+    kafka: {
+      topic_id: data.topic_id,
+      stale,
+      partitions: entries.map(([partition, lag, gap = "0"]) => ({
+        partition,
+        lag,
+        gap,
+        end: "9223372036854775807",
+        committed: String(9223372036854775807n - BigInt(lag ?? 0)),
+      })),
+    },
+  });
+  data.consumers = [
+    make("audit", [
+      [472, "9007199254740993"],
+      [35, "10"],
+      [4, null],
+    ]),
+    make("etl", [
+      [472, "2"],
+      [238, "9007199254740992"],
+      [7, "10"],
+      [3, "50", "1"],
+    ]),
+    make("stale", [[6, "999"]], true),
+  ];
+  data.revisions[0].partitions = Array.from(
+    { length: 500 },
+    (_, partition) => ({
+      partition,
+      earliest: "0",
+      end: "9223372036854775807",
+    }),
+  );
+  const graph = queueLayout(data, null, new Map(), null, 1000);
+  const worst = largestLags(graph.queue, "");
+  assert.deepEqual(
+    worst.map((p) => p.partition),
+    [472, 238, 7],
+  );
+  assert.equal(worst[0].name, "audit");
+  assert.deepEqual(
+    largestLags(graph.queue, worst[0].key).map((p) => p.partition),
+    [472, 35],
+  );
+  assert.deepEqual(largestLags({ ...graph.queue, stale: true }, ""), []);
+  const next = queueLayout(data, graph, new Map(), worst[0].partition, 1000);
+  assert.equal(next.queue.selected.partition, 472);
+  assert.equal(next.queue.page[0].partition, 460);
+  assert.equal(next.queue.tracks[12][0].beforeTail, true);
 });

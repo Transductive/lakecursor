@@ -21,6 +21,13 @@ function start() {
   const url = new URL(location.href);
   let requestedRef = url.searchParams.get("ref");
   const partition = $("#partition");
+  const tail = $("#tail");
+  if (
+    [...tail.options].some(
+      (option) => option.value === url.searchParams.get("tail"),
+    )
+  )
+    tail.value = url.searchParams.get("tail");
   const cluster = () => picker.selectedOptions[0]?.dataset.cluster;
   const topic = () => data?.format === "Kafka";
   function choose(name, reference) {
@@ -117,6 +124,9 @@ function start() {
     if (cluster() && partition.value)
       url.searchParams.set("partition", partition.value);
     else url.searchParams.delete("partition");
+    if (cluster() && windowSize.value === "queues" && tail.value !== "0")
+      url.searchParams.set("tail", tail.value);
+    else url.searchParams.delete("tail");
     url.searchParams.delete("ref");
     history.replaceState(null, "", url);
   }
@@ -211,6 +221,10 @@ function start() {
     toggle(!!cluster(), false);
     updateUrl();
     reset();
+  };
+  tail.onchange = () => {
+    updateUrl();
+    if (view.graph?.queue) view.buildQueues(data);
   };
   partition.onchange = () => {
     updateUrl();

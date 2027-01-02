@@ -2,18 +2,26 @@ import { clientKey } from "./lineage-view.mjs";
 
 // Keep the broker's decimal strings intact through subtraction, including
 // offsets above Number.MAX_SAFE_INTEGER. Only the visual ratio is rounded.
-function position(part, cursor, stale) {
+export function visibleStart(part, tail) {
+  if (!tail || part.earliest == null || part.end == null) return part.earliest;
+  const from = BigInt(part.end) - BigInt(tail);
+  return from > BigInt(part.earliest) ? String(from) : part.earliest;
+}
+
+function position(part, cursor, stale, tail) {
   const committed = cursor?.committed;
   if (stale) return { label: "Stale" };
   if (committed == null) return { label: "No commit" };
   if (part.earliest == null || part.end == null)
     return { label: "Unknown bounds" };
-  const start = BigInt(part.earliest),
+  const earliest = BigInt(part.earliest),
     end = BigInt(part.end),
     next = BigInt(committed);
-  if (end < start) return { label: "Unknown bounds" };
-  if (next < start) return { label: "Before start" };
+  if (end < earliest) return { label: "Unknown bounds" };
+  if (next < earliest) return { label: "Before start" };
   if (next > end) return { label: "Past end" };
+  const start = BigInt(visibleStart(part, tail));
+  if (next < start) return { fraction: 0, beforeTail: true, lag: end - next };
   return {
     fraction:
       end === start
@@ -23,11 +31,12 @@ function position(part, cursor, stale) {
   };
 }
 
-export function offsetProgress(part, cursor, stale) {
-  const p = position(part, cursor, stale);
+export function offsetProgress(part, cursor, stale, tail) {
+  const p = position(part, cursor, stale, tail);
   if (p.fraction == null) return p;
   return {
     fraction: p.fraction,
+    ...(p.beforeTail ? { beforeTail: true } : {}),
     label: p.lag === 0n ? "At end" : p.lag.toLocaleString("en-US") + " behind",
   };
 }
@@ -44,12 +53,46 @@ export function rangeProgress(queue, client) {
         part,
         group.cursors.get(part.partition),
         queue.stale || group.client.kafka.stale,
+        queue.tail,
       );
       if (fraction == null) return null;
       progress = Math.min(progress ?? 1, fraction);
     }
     return progress;
   });
+}
+
+// Rank a partition once, using the largest known broker lag across eligible
+// groups. Retention gaps and unknown commits cannot be plotted as valid lag.
+export function largestLags(queue, client, count = 3) {
+  if (queue.stale) return [];
+  const worst = new Map();
+  for (const group of queue.groups) {
+    if (group.client.kafka.stale || (client && client !== group.key)) continue;
+    for (const p of group.cursors.values()) {
+      if (
+        p.lag == null ||
+        p.committed == null ||
+        p.end == null ||
+        p.lag === "0" ||
+        (p.gap != null && p.gap !== "0")
+      )
+        continue;
+      const lag = BigInt(p.lag);
+      if (lag > (worst.get(p.partition)?.lag ?? 0n))
+        worst.set(p.partition, {
+          partition: p.partition,
+          lag,
+          key: group.key,
+          name: group.client.consumer,
+        });
+    }
+  }
+  return [...worst.values()]
+    .sort((a, b) =>
+      a.lag === b.lag ? a.partition - b.partition : a.lag > b.lag ? -1 : 1,
+    )
+    .slice(0, count);
 }
 
 export const pageSize = 20;
@@ -81,7 +124,7 @@ export function queueWindow(rows, focus, size = pageSize) {
   };
 }
 
-export function queueLayout(data, previous, offsets, requested) {
+export function queueLayout(data, previous, offsets, requested, tail = 0) {
   const latest = JSON.stringify([data.cluster, data.topic, data.topic_id]);
   const rows = data.revisions[0]?.partitions ?? [];
   const compact = data.consumers.length > 2 || rows.length > 10;
@@ -100,7 +143,7 @@ export function queueLayout(data, previous, offsets, requested) {
       const cursor = cursors.get(part.partition);
       return {
         committed: cursor?.committed,
-        ...offsetProgress(part, cursor, data.stale || client.kafka.stale),
+        ...offsetProgress(part, cursor, data.stale || client.kafka.stale, tail),
       };
     }),
   );
@@ -121,6 +164,7 @@ export function queueLayout(data, previous, offsets, requested) {
   const height =
     308 +
     rangeHeight +
+    (groups.length ? 36 : 0) +
     (offScale ? 26 : 0) +
     (!compact && groups.length === 2 ? 20 : 0);
   const positions = new Map();
@@ -154,6 +198,7 @@ export function queueLayout(data, previous, offsets, requested) {
   const queue = {
     ...window,
     stale: data.stale,
+    tail,
     rangeHeight,
     focus: selected?.partition,
     selected,

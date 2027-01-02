@@ -389,7 +389,11 @@ export function inspectorDetails(graph, { id, client }) {
         ["Consumer groups", queue.groups.length],
       ]);
       box.items.push({
-        text: "Each queue runs from log start to exclusive log end. Select a marker to inspect the group’s committed next offset.",
+        text: queue.tail
+          ? "Each queue shows the last " +
+            queue.tail.toLocaleString("en-US") +
+            " offsets or the retained range, whichever is shorter. An arrow marks a commit before the window. Select a marker for the exact offset."
+          : "Each queue runs from log start to exclusive log end. Select a marker to inspect the group’s committed next offset.",
       });
       const rows = queue.page;
       Object.assign(section("Partition offsets", rows.length), {

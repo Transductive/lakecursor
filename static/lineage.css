@@ -82,6 +82,7 @@ body:has(.expanded-view) {
 .choose-dataset svg:first-child {
   color: var(--accent);
 }
+#queue-scale[hidden],
 #partition-filter[hidden],
 .graph-key span[hidden],
 .standalone-topic .graph-key span:nth-child(-n + 3) {
@@ -101,6 +102,7 @@ body:has(.expanded-view) {
 .kafka-detail {
   margin-left: 10px;
 }
+#tail,
 #partition,
 #window-size {
   padding-left: 12px;
@@ -1216,9 +1218,43 @@ body:has(.expanded-view) {
   color: var(--group);
   font: 600 12px var(--font-mono);
 }
-#links .trace {
-  opacity: 1;
+#canvas .queue-marker.before-tail::before {
+  min-width: 6px;
+  height: 9px;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 55%, 100% 100%, 50% 50%, 0 100%, 0 55%);
 }
+.queue-lags {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  gap: 12px;
+  color: var(--quiet);
+  font: 500 12px var(--font-sans);
+  border-bottom: 1px solid var(--rule);
+}
+.queue-lags [hidden] {
+  display: none;
+}
+.lag-jump {
+  gap: 4px;
+  font: 600 12px var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.lag-jump,
+.partition-index.high-lag {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 10%, var(--panel));
+}
+.lag-jump:hover {
+  text-decoration: underline;
+}
+.partition-index.high-lag[aria-pressed="true"] {
+  outline: 1px solid var(--gold);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .queue-marker {
     transition: none;

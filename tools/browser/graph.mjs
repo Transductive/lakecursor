@@ -66,6 +66,19 @@ try {
     );
   };
   await queues();
+  const links = () =>
+    page.$$eval(
+      "#links path",
+      (paths) => paths.filter((p) => p.getAttribute("opacity") !== "0").length,
+    );
+  assert.equal(await links(), 0);
+  await page.hover(".partition-group");
+  assert.equal(await links(), 1);
+  await page.select("#tail", "1000");
+  await page.click(".lag-jump");
+  await waitForText("#inspector .revision-name", "alerts");
+  assert.equal(await links(), 1);
+  await page.click(".partition-title");
   assert.equal((await page.$$(".queue-range svg")).length, 5);
   await page.click(".queue-range:last-child");
   await waitForText(".partition-index", "P99");

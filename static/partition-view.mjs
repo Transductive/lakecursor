@@ -1,4 +1,9 @@
-import { rangeProgress, pageSize } from "./queue-layout.mjs";
+import {
+  rangeProgress,
+  pageSize,
+  visibleStart,
+  largestLags,
+} from "./queue-layout.mjs";
 import { el, svg, icon } from "./lineage-view.mjs";
 
 const colors = [
@@ -40,7 +45,42 @@ function control(cls, label, select) {
   b.onclick = select;
   return b;
 }
-// A pair of paths per range keeps the overview independent of the group count.
+function lagStrip(count, focus) {
+  const strip = el("div", "queue-lags");
+  const title = el("span", null, "Largest lag");
+  strip.append(title);
+  const buttons = Array.from({ length: count }, () => {
+    const button = control("lag-jump", "", () =>
+      focus(button.dataset.group, Number(button.dataset.partition)),
+    );
+    strip.append(button);
+    return button;
+  });
+  function update(ranking) {
+    text(title, ranking.length ? "Largest lag" : "No known positive lag");
+    buttons.forEach((b, i) => {
+      const item = ranking[i];
+      b.hidden = !item;
+      if (!item) return;
+      const { partition, lag, key, name } = item;
+      b.dataset.group = key;
+      b.dataset.partition = partition;
+      const exact = lag.toLocaleString("en-US");
+      b.title = name + " · P" + partition + " · " + exact + " offsets behind";
+      b.setAttribute("aria-label", b.title);
+      text(
+        b,
+        "P" +
+          partition +
+          " · " +
+          (exact.length > 9 ? shortOffset.format(lag) : exact),
+      );
+    });
+  }
+  return { strip, update, count };
+}
+
+// A fixed set of paths per range keeps the overview independent of group count.
 function rangeStrip(queue, choose) {
   const strip = el("div", "queue-ranges");
   strip.style.height = queue.rangeHeight + "px";
@@ -69,28 +109,35 @@ function rangeStrip(queue, choose) {
     });
     const background = svg("path", { stroke: "var(--rule)" });
     const progress = svg("path", { stroke: "currentColor" });
-    bars.append(background, progress);
+    const peaks = svg("path", { stroke: "var(--gold)" });
+    bars.append(background, progress, peaks);
     b.prepend(bars);
     grid.append(b);
-    return { b, progress, background };
+    return { b, progress, background, peaks };
   });
   strip.append(grid);
   if (paged) step(queue.next, "Next ranges", "›");
-  function update(queue, client) {
+  function update(queue, client, hot) {
     const values = rangeProgress(queue, client);
     const index = queue.groups.findIndex((g) => g.key === client);
     const name =
       index < 0 ? "Least advanced commit" : queue.groups[index].client.consumer;
-    ranges.forEach(({ b, progress, background }, i) => {
+    ranges.forEach(({ b, progress, background, peaks }, i) => {
+      let flags = "";
       let rails = "",
         marks = "";
       values.slice(i * pageSize, (i + 1) * pageSize).forEach((ratio, j) => {
         const x = 4 * j + 2;
         rails += "M" + x + " 0v16";
+        if (hot.has(queue.overview[i * pageSize + j].partition))
+          flags += "M" + x + " 0v16";
         if (ratio != null)
           marks += "M" + x + " 0v" + (1 + Math.round(ratio * 15));
       });
-      b.title = name + " · start to log end · blank if unavailable";
+      peaks.setAttribute("d", flags);
+      b.title =
+        name +
+        " · visible range to log end · gold marks largest lag · blank if unavailable";
       progress.style.color = index < 0 ? "var(--accent)" : color(index);
       progress.setAttribute("d", marks);
       background.setAttribute("d", rails);
@@ -127,6 +174,7 @@ function column(partition, queue, choose, focus) {
     ? []
     : groups.map(({ key }, i) => {
         const label = control("queue-commit", "", () => focus(key, partition));
+        label.dataset.group = key;
         label.style.setProperty("--group", color(i));
         column.append(label);
         return label;
@@ -135,19 +183,29 @@ function column(partition, queue, choose, focus) {
   return { column, header, start, end, marks, value, rail, labels };
 }
 
-function updateColumn(view, part, queue, tracks, client) {
+function updateColumn(view, part, queue, tracks, client, hot) {
   const active = queue.focus === part.partition;
   view.column.classList.toggle("chosen", active);
   view.header.setAttribute("aria-pressed", String(active));
   const narrow = queue.pitch < 70;
-  text(view.start, number(part.earliest, narrow));
-  view.start.title = "Log start · " + (part.earliest ?? "Unknown");
+  view.header.classList.toggle("high-lag", hot);
+  const start = visibleStart(part, queue.tail);
+  text(
+    view.start,
+    queue.tail && start != null && part.end != null
+      ? "−" + shortOffset.format(BigInt(part.end) - BigInt(start))
+      : number(start, narrow),
+  );
+  view.start.title =
+    (queue.tail ? "Window start" : "Log start") + " · " + (start ?? "Unknown");
   text(view.end, number(part.end, narrow));
   view.end.title = "Log end (exclusive) · " + (part.end ?? "Unknown");
   let label = "";
+  let maxLag = null;
+  if (queue.compact) view.value.title = "";
   let progress = null;
   queue.groups.forEach(({ key, client: c }, i) => {
-    const { fraction, label: status, committed } = tracks[i];
+    const { fraction, label: status, committed, beforeTail } = tracks[i];
     if (fraction != null && (!client || key === client))
       progress = Math.min(progress ?? 1, fraction);
     const mark = view.marks[i];
@@ -155,12 +213,13 @@ function updateColumn(view, part, queue, tracks, client) {
       c.consumer,
       "P" + part.partition,
       committed == null ? "No commit" : "Committed next " + committed,
-      status,
+      beforeTail ? "Before window · " + status : status,
     ].join(" · ");
     mark.title = title;
     mark.setAttribute("aria-label", title);
     mark.setAttribute("aria-pressed", String(key === client && active));
     mark.classList.toggle("unplaced", fraction == null);
+    mark.classList.toggle("before-tail", !!beforeTail);
     mark.classList.toggle("muted-track", !!client && key !== client);
     mark.style.top = fraction == null ? "" : fraction * 100 + "%";
     if (!queue.compact) {
@@ -171,14 +230,32 @@ function updateColumn(view, part, queue, tracks, client) {
       b.classList.toggle("muted-track", !!client && key !== client);
       b.setAttribute("aria-pressed", String(key === client && active));
     }
-    if (queue.compact && client === key) {
+    if (queue.tail && queue.compact && (!client || client === key)) {
+      const lag = queue.groups[i].cursors.get(part.partition)?.lag;
+      if (
+        fraction != null &&
+        lag != null &&
+        (maxLag == null || BigInt(lag) > maxLag)
+      ) {
+        maxLag = BigInt(lag);
+        view.value.title = title;
+        view.value.style.color = hot
+          ? "var(--gold)"
+          : client
+            ? color(i)
+            : "var(--ink)";
+      }
+    } else if (queue.compact && client === key) {
       label = number(committed, narrow);
       view.value.title = title;
       view.value.style.color = color(i);
     }
   });
   view.rail.style.setProperty("--progress", (progress ?? 0) * 100 + "%");
-  text(view.value, label);
+  text(
+    view.value,
+    queue.compact && queue.tail ? number(maxLag?.toString(), true) : label,
+  );
 }
 
 // Only rebuild cards when the visible partitions or group membership changes.
@@ -186,10 +263,35 @@ function updateColumn(view, part, queue, tracks, client) {
 export class PartitionView {
   constructor(nodes, links, choose, focus) {
     Object.assign(this, { nodes, links, choose, focus });
+    const group = (target) => target?.closest?.("[data-group]")?.dataset.group;
+    nodes.addEventListener("mouseover", (event) => {
+      this.hover = group(event.target);
+      this.trace();
+    });
+    nodes.addEventListener("mouseout", (event) => {
+      this.hover = group(event.relatedTarget);
+      this.trace();
+    });
+    nodes.addEventListener("focusin", (event) => {
+      this.keyboard = event.target.matches(":focus-visible")
+        ? group(event.target)
+        : null;
+      this.trace();
+    });
+    nodes.addEventListener("focusout", () => {
+      this.keyboard = null;
+      this.trace();
+    });
   }
   clear() {
     this.signature = null;
-    this.columns = this.cards = this.frame = this.overview = null;
+    this.columns =
+      this.cards =
+      this.frame =
+      this.overview =
+      this.ranking =
+        null;
+    this.hover = this.keyboard = null;
   }
   render(graph, client) {
     const { data, latest, queue } = graph;
@@ -197,6 +299,7 @@ export class PartitionView {
     const signature = JSON.stringify([
       latest,
       queue.offScale,
+      !!queue.tail,
       compact,
       page.map((p) => p.partition),
       groups.map((g) => g.key),
@@ -215,6 +318,11 @@ export class PartitionView {
       );
       title.title = data.cluster + " / " + data.topic;
       this.frame.append(title);
+      this.hover = this.keyboard = null;
+      this.ranking = groups.length
+        ? lagStrip(queue.width >= 750 ? 3 : 1, this.focus)
+        : null;
+      if (this.ranking) this.frame.append(this.ranking.strip);
       this.overview = ranges.length ? rangeStrip(queue, this.choose) : null;
       if (this.overview) this.frame.append(this.overview.strip);
       const body = el("div", "queue-body" + (compact ? " compact" : ""));
@@ -224,10 +332,10 @@ export class PartitionView {
       const axis = el("div", "queue-axis");
       for (const name of [
         "Partition",
-        "Start",
+        queue.tail ? "From end" : "Start",
         "Offsets ↓",
         "End",
-        compact ? "Commit" : groups.length ? "Commit" : "",
+        compact && queue.tail ? "Lag" : groups.length ? "Commit" : "",
         ...(!compact && groups.length === 2 ? [""] : []),
         ...(queue.offScale ? ["Off scale"] : []),
       ])
@@ -250,11 +358,8 @@ export class PartitionView {
           fill: "none",
           "stroke-width": 1.6,
         });
-        button.onmouseenter = button.onfocus = () =>
-          path.classList.add("trace");
-        button.onmouseleave = button.onblur = () =>
-          path.classList.remove("trace");
-        return { button, lag, path };
+        button.dataset.group = key;
+        return { button, lag, path, key };
       });
       this.nodes.replaceChildren(
         this.frame,
@@ -262,20 +367,42 @@ export class PartitionView {
       );
       this.links.replaceChildren(...this.cards.map((v) => v.path));
     }
-    this.overview?.update(queue, client);
+    const ranking = this.ranking
+      ? largestLags(queue, client, this.ranking.count)
+      : [];
+    const hot = new Set(ranking.map((item) => item.partition));
+    this.ranking?.update(ranking);
+    this.overview?.update(queue, client, hot);
     this.columns.forEach((view, i) =>
-      updateColumn(view, page[i], queue, queue.tracks[i], client),
+      updateColumn(
+        view,
+        page[i],
+        queue,
+        queue.tracks[i],
+        client,
+        hot.has(page[i].partition),
+      ),
     );
-    this.cards.forEach(({ button, lag, path }, i) => {
+    this.cards.forEach(({ button, lag }, i) => {
       const g = groups[i];
-      text(lag, g.client.kafka.lag);
+      text(
+        lag,
+        g.client.offset_lag &&
+          !g.client.kafka.stale &&
+          g.client.offset_lag !== "0"
+          ? BigInt(g.client.offset_lag).toLocaleString("en-US") + " behind"
+          : g.client.kafka.lag,
+      );
       button.title = g.client.consumer + " · " + g.client.kafka.lag;
       button.setAttribute("aria-pressed", String(client === g.key));
-      path.setAttribute(
-        "opacity",
-        client === g.key ? ".9" : client || compact ? ".09" : ".42",
-      );
     });
+    this.selected = client;
+    this.trace();
+  }
+  trace() {
+    const active = this.hover || this.keyboard || this.selected;
+    for (const { key, path } of this.cards ?? [])
+      path.setAttribute("opacity", key === active ? ".82" : "0");
   }
   draw({ positions, latest, queue }) {
     const origin = positions.get(latest);

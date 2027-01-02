@@ -2,6 +2,7 @@
 export class GraphPoller {
   #active;
   #timer;
+  #interval = 1500;
   live = false;
   constructor({ fetch, apply, fail, canRefresh }) {
     this.fetch = fetch;
@@ -15,7 +16,7 @@ export class GraphPoller {
     if (on)
       this.#timer = setInterval(() => {
         if (this.canRefresh()) this.load();
-      }, 1500);
+      }, this.#interval);
     else this.cancel();
   }
   cancel() {
@@ -31,7 +32,20 @@ export class GraphPoller {
       const snapshot = await this.fetch(
         AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
       );
-      if (!request.signal.aborted) this.apply(snapshot);
+      if (request.signal.aborted) return;
+      this.apply(snapshot);
+      // Group cursors are sent even on a delta poll. For large topics match
+      // the fastest broker collection interval instead of repeating the vector.
+      const interval =
+        snapshot?.format === "Kafka" &&
+        snapshot.partition == null &&
+        snapshot.partition_ids.length * (1 + snapshot.consumers.length) > 1500
+          ? 5000
+          : 1500;
+      if (interval !== this.#interval) {
+        this.#interval = interval;
+        if (this.live) this.setLive(true);
+      }
     } catch (error) {
       if (!request.signal.aborted) this.fail(error);
     } finally {

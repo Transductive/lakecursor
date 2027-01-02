@@ -33,11 +33,27 @@ to see its committed next offset and lag. A missing, stale or out-of-range
 commit appears off scale. Drag the topic header or a group card to rearrange them.
 
 On large topics the overview shows up to 200 partitions at a time. Each bar shows
-how far the least advanced group has committed through the retained range.
+how far the least advanced group has committed through the visible range.
 A blank bar means a position is unavailable. Select a group to follow just
 its commits, then choose a range to inspect up to 20 partitions in detail.
 The sidebar follows the selected range. Group lag still covers the entire topic
-unless you filter to a single partition.
+unless you filter to a single partition. To limit repeated transfers, the browser
+refreshes every five seconds when the partition count times the number of
+groups plus the broker (partitions × (groups + 1)) exceeds 1,500. Filtering
+to one partition restores the usual 1.5-second refresh. This setting does
+not change how often Lakecursor polls the broker.
+
+**Full range** uses the retained log start. Choose **Last 1K**, **Last 10K**
+or **Last 100K** to zoom in on the tail of each partition. An upward marker
+means the commit is valid but earlier than this window. Zooming leaves the
+reported offset and lag unchanged. Add `&tail=10000` to a queue link to share
+that scale.
+
+**Largest lag** ranks partitions by their largest known offset lag across
+groups, or just the selected group. Gold highlights mark these partitions.
+Select a result to jump to that group and partition, including those outside
+the visible ranges. Missing, stale and out-of-range positions are excluded.
+Hover over a group or select it to trace its connections.
 
 Choose **History** in the same menu to compare up to 500 retained polls.
 Each node records the exclusive log end of each partition at one broker poll.

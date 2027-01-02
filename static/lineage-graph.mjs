@@ -91,6 +91,7 @@ export class RevisionGraph {
     this.interactions.cancel();
     this.camera.clear();
     this.queues.clear();
+    $("#queue-scale").hidden = true;
     this.queueFit = true;
     this.graph = null;
     this.selection.reset(client);
@@ -113,6 +114,7 @@ export class RevisionGraph {
   build(data, { live = false, ref, queues = false } = {}) {
     const showQueues = queues && data.format === "Kafka";
     this.board.classList.toggle("queue-mode", showQueues);
+    $("#queue-scale").hidden = !showQueues;
     $('[data-action="fit"]').title = showQueues
       ? "Fit topic and groups"
       : "Fit all revisions";
@@ -161,7 +163,13 @@ export class RevisionGraph {
     else this.camera.track(state, previous, old, live);
   }
   buildQueues(data, focus = this.graph?.queue?.focus) {
-    const graph = queueLayout(data, this.graph, this.offsets, focus);
+    const graph = queueLayout(
+      data,
+      this.graph,
+      this.offsets,
+      focus,
+      Number($("#tail").value),
+    );
     const changed = this.graph?.latest !== graph.latest;
     if (changed) this.queueFit = true;
     this.graph = graph;
