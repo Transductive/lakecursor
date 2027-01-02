@@ -6,7 +6,12 @@ const utc = (t) =>
 const facts = (box, entries) =>
   box.items.push({ entries: entries.filter(([, v]) => v != null) });
 
-function groupDetails(section, c, { topic: standalone, byId }, selection) {
+function groupDetails(
+  section,
+  c,
+  { topic: standalone, byId, queue },
+  selection,
+) {
   const info = c.kafka;
   const box = section("Kafka consumer group");
   box.name = c.consumer;
@@ -18,12 +23,16 @@ function groupDetails(section, c, { topic: standalone, byId }, selection) {
       ? [
           ["Group state", c.group_state || "Unknown"],
           [info.stale ? "Last seen" : "Observed", fmt(c.last_seen_ms) + " UTC"],
-          [
-            "Last covered sample",
-            anchor
-              ? fmt(byId.get(anchor.id).timestamp_ms) + " UTC"
-              : info.position,
-          ],
+          ...(queue
+            ? []
+            : [
+                [
+                  "Last covered sample",
+                  anchor
+                    ? fmt(byId.get(anchor.id).timestamp_ms) + " UTC"
+                    : info.position,
+                ],
+              ]),
         ]
       : [
           [
@@ -39,6 +48,7 @@ function groupDetails(section, c, { topic: standalone, byId }, selection) {
     "Partition " + p.partition,
     (p.committed ?? "Unknown") + " / " + (p.end ?? "Unknown"),
   ];
+  if (queue) return;
   if (standalone) {
     const partitionRows = (title, note, rows) =>
       Object.assign(section(title, rows.length), { note, rows });
@@ -332,14 +342,34 @@ export function inspectorDetails(graph, { id, client }) {
   const node = graph.byId.get(id);
   if (c?.kafka) groupDetails(section, c, graph, id);
   else if (c) readerDetails(section, c, graph);
-  else if (node?.materialization) batchDetails(section, node.materialization);
+  else if (graph.queue) {
+    const { data, queue } = graph;
+    const box = section("Kafka topic");
+    box.name = data.topic;
+    box.caption =
+      data.cluster +
+      " · " +
+      (data.stale ? "Stale" : utc(data.revisions[0].timestamp_ms));
+    facts(box, [
+      ["Consumer groups", queue.groups.length],
+      ["Largest lag", queue.largest?.label ?? "Unknown"],
+    ]);
+    if (queue.largest?.lag > 0n)
+      box.items.push({
+        client: queue.largest.key,
+        label: queue.largest.client.consumer,
+      });
+    box.items.push({
+      text: "Each marker shows a group’s total offset lag. Zero means the group has reached the head. A downward arrow means the lag exceeds the visible scale.",
+    });
+  } else if (node?.materialization) batchDetails(section, node.materialization);
   else if (node && graph.topic) pollDetails(section, node, graph.data);
   else if (node) revisionDetails(section, node, graph, id);
   materializationDetails(section, graph.data);
   return sections;
 }
 export function inspectorLinks(
-  { topic: standalone, data, graphClients, positions, byId },
+  { topic: standalone, data, graphClients, positions, byId, queue },
   { id: selection, client: selectedClient },
 ) {
   const title = standalone
@@ -349,29 +379,31 @@ export function inspectorLinks(
       : data.format === "Delta Lake"
         ? "Transaction log"
         : "Branches & tags";
-  const pointers = data.references.map((r) => {
-    const label = standalone
-      ? fmt(byId.get(r.head).timestamp_ms) + " UTC"
-      : r.head;
-    const disabled = !positions.has(r.head);
-    return {
-      id: r.head,
-      name: r.name,
-      kind: r.kind,
-      selected: r.head === selection,
-      icon: standalone ? "branch" : r.kind,
-      label,
-      disabled,
-      title:
-        r.kind +
-        " · " +
-        r.name +
-        " → " +
-        label +
-        (disabled ? " · Outside loaded revisions" : ""),
-      detail: disabled ? "Outside window" : null,
-    };
-  });
+  const pointers = queue
+    ? []
+    : data.references.map((r) => {
+        const label = standalone
+          ? fmt(byId.get(r.head).timestamp_ms) + " UTC"
+          : r.head;
+        const disabled = !positions.has(r.head);
+        return {
+          id: r.head,
+          name: r.name,
+          kind: r.kind,
+          selected: r.head === selection,
+          icon: standalone ? "branch" : r.kind,
+          label,
+          disabled,
+          title:
+            r.kind +
+            " · " +
+            r.name +
+            " → " +
+            label +
+            (disabled ? " · Outside loaded revisions" : ""),
+          detail: disabled ? "Outside window" : null,
+        };
+      });
   const consumers = graphClients.map((c) => {
     const key = clientKey(c),
       id = position(c);
@@ -412,7 +444,9 @@ export function inspectorLinks(
     };
   });
   return [
-    { title, rows: pointers, empty: "No references reported" },
+    ...(queue
+      ? []
+      : [{ title, rows: pointers, empty: "No references reported" }]),
     {
       title: standalone ? "Consumer groups" : "Consumers",
       rows: consumers,

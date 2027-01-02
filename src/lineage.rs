@@ -20,6 +20,8 @@ pub enum Graph {
 
 #[derive(Deserialize)]
 pub struct Options {
+    #[serde(default)]
+    summary: bool,
     cluster: Option<String>,
     partition: Option<i32>,
     after: Option<String>,

@@ -21,6 +21,13 @@ function start() {
   const url = new URL(location.href);
   let requestedRef = url.searchParams.get("ref");
   const partition = $("#partition");
+  const tail = $("#tail");
+  if (
+    [...tail.options].some(
+      (option) => option.value === url.searchParams.get("tail"),
+    )
+  )
+    tail.value = url.searchParams.get("tail");
   const cluster = () => picker.selectedOptions[0]?.dataset.cluster;
   const topic = () => data?.format === "Kafka";
   function choose(name, reference) {
@@ -50,6 +57,30 @@ function start() {
     )
   )
     windowSize.value = url.searchParams.get("limit");
+  const queues = new Option("Topic", "queues");
+  function setMode(historyMode = false) {
+    const previous = windowSize.value;
+    queues.remove();
+    if (cluster()) windowSize.prepend(queues);
+    for (const option of windowSize.options)
+      if (option !== queues)
+        option.textContent =
+          (cluster() ? "History · " : "Last ") + option.value;
+    windowSize.value =
+      cluster() && !historyMode
+        ? "queues"
+        : previous === "queues"
+          ? "100"
+          : previous;
+    windowSize.setAttribute(
+      "aria-label",
+      cluster() ? "Kafka view" : "Revision window",
+    );
+  }
+  setMode(
+    url.searchParams.get("view") === "history" ||
+      url.searchParams.has("partition"),
+  );
   const view = new RevisionGraph(board, (key) => {
     if (windowSize.value === "500") return false;
     windowSize.value = "500";
@@ -68,8 +99,12 @@ function start() {
         {
           dataset: picker.value,
           cluster: cluster(),
-          partition: partition.value || url.searchParams.get("partition"),
-          limit: windowSize.value,
+          summary: windowSize.value === "queues",
+          partition:
+            windowSize.value === "queues"
+              ? null
+              : partition.value || url.searchParams.get("partition"),
+          limit: windowSize.value === "queues" ? 1 : windowSize.value,
         },
         data,
         signal,
@@ -86,12 +121,19 @@ function start() {
   }
   function updateUrl() {
     url.searchParams.set("dataset", picker.value);
-    url.searchParams.set("limit", windowSize.value);
+    if (windowSize.value === "queues") url.searchParams.delete("limit");
+    else url.searchParams.set("limit", windowSize.value);
+    if (cluster() && windowSize.value !== "queues")
+      url.searchParams.set("view", "history");
+    else url.searchParams.delete("view");
     if (cluster()) url.searchParams.set("cluster", cluster());
     else url.searchParams.delete("cluster");
     if (cluster() && partition.value)
       url.searchParams.set("partition", partition.value);
     else url.searchParams.delete("partition");
+    if (cluster() && windowSize.value === "queues" && tail.value !== "0")
+      url.searchParams.set("tail", tail.value);
+    else url.searchParams.delete("tail");
     url.searchParams.delete("ref");
     history.replaceState(null, "", url);
   }
@@ -110,7 +152,7 @@ function start() {
   }
   function apply(snapshot) {
     if (view.interactions.drag) return;
-    if (snapshot.format === "Kafka") {
+    if (snapshot.format === "Kafka" && windowSize.value !== "queues") {
       const ids = snapshot.partition_ids.map(String);
       if (partition.dataset.ids !== ids.join(",") || !data) {
         partition.replaceChildren(
@@ -124,7 +166,11 @@ function start() {
     const key = graphKey(snapshot);
     data = snapshot;
     if (key !== revisionKey) {
-      view.build(data, { live: poller.live, ref: requestedRef });
+      view.build(data, {
+        live: poller.live,
+        ref: requestedRef,
+        queues: windowSize.value === "queues",
+      });
       requestedRef = null;
       revisionKey = key;
       // The dataset list is a separate, much heavier HTML response.
@@ -178,17 +224,23 @@ function start() {
     window.recordDatasetView(picker.value);
     partition.value = "";
     requestedRef = cluster() ? null : requestedRef;
+    setMode();
     toggle(!!cluster(), false);
     updateUrl();
     reset();
+  };
+  tail.onchange = () => {
+    updateUrl();
+    if (view.graph?.queue) view.buildQueues(data);
   };
   partition.onchange = () => {
     updateUrl();
     reset(view.selection.state.client);
   };
   windowSize.onchange = () => {
+    if (windowSize.value === "queues") partition.value = "";
     updateUrl();
-    reset();
+    reset(topic() ? view.selection.state.client : "");
   };
   document.addEventListener("click", (e) => {
     const button = e.target.closest(".open-lineage");

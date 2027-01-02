@@ -27,10 +27,24 @@ The standard image has Kafka support built in. Leaving the bootstrap variable un
 ## Read the positions
 
 Open **Datasets** and choose a topic and cluster under **Kafka topics**.
-The revision graph starts live. Each node records the exclusive log end
-of each partition at one broker poll. The graph loads up to 500 retained polls for the selected cluster, topic
-and topic ID. Live updates send new boundaries and the IDs still in the
-window. Clearing history preserves the latest head and group pointers.
+The graph opens live in **Topic**. A single vertical scale shows how far
+each consumer group is behind the head. Each marker uses the group's total
+offset lag across the topic. Zero means the group is caught up. Groups with
+stale or unknown lag keep their cards without a marker.
+
+**Auto scale** zooms in when groups are close together. Choose a fixed
+range to keep zero visible as lag changes. A downward arrow means the
+group is beyond that range. Its card still shows the full lag. Select a
+card or marker to follow a group. Dragging a card keeps its marker at the
+reported lag.
+
+The Topic view requests `summary=true` from `/api/v1/lineage` to omit
+per-partition offset lists during live updates.
+
+Choose **History** in the same menu to compare up to 500 retained polls.
+Each node records the exclusive log end of each partition at one broker poll.
+Live updates send new boundaries and the IDs still in the window.
+Clearing history preserves the latest head and group pointers.
 
 Select a group to follow its commits. Its marker sits on the newest sample
 that every selected partition has reached. A slow partition can keep the
@@ -41,7 +55,8 @@ one older than the visible samples, leaves the group in the inspector
 without a marker.
 
 Link to `/?page=datasets&dataset=kafka%3Aorders&cluster=default` for the
-graph. Add `&partition=0` for a specific partition. **Groups** opens the
+graph. Add `&partition=0` for a specific partition or `&view=history&limit=100`
+for a 100-poll timeline. **Groups** opens the
 assignments and retention gaps for that topic. The existing
 `/?page=topics&cluster=default&topic=orders` link goes straight to those
 details. AutoMQ Table Topics also have a materialization inspector.

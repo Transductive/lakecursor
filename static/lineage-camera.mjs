@@ -49,7 +49,7 @@ export class GraphCamera {
   }
   minimap() {
     const { mini, ctx, board, bounds, clients } = this;
-    if (!this.graph || !bounds) {
+    if (!this.graph || this.graph.queue || !bounds) {
       mini.hidden = true;
       this.mapTransform = null;
       return;
@@ -139,6 +139,7 @@ export class GraphCamera {
   }
   recent(animate = false) {
     if (!this.graph) return;
+    if (this.graph.queue) return this.fit();
     const { positions, latest, topic, linked, data } = this.graph;
     const { bounds, board } = this;
     let scale, x, y;
@@ -199,6 +200,13 @@ export class GraphCamera {
     let { x, y, scale } = this.view;
     const p = positions.get(id);
     if (!p) return;
+    if (this.graph.queue) {
+      return this.apply({
+        x: board.clientWidth / 2 - (p.x + p.w / 2) * scale,
+        y: (board.clientHeight - 42) / 2 - (p.y + p.h / 2) * scale,
+        scale,
+      });
+    }
     scale = Math.max(scale, 0.85);
     const stack = topic ? markerSpace(p) : 0;
     if (stack)
@@ -223,6 +231,21 @@ export class GraphCamera {
     this.apply(zoomAt(this.view, factor, px, py));
   }
   fit() {
+    if (this.bounds && this.graph?.queue) {
+      const { left, right, top, bottom } = this.bounds;
+      const w = this.board.clientWidth,
+        h = this.board.clientHeight - 52;
+      const scale = Math.min(
+        1.16,
+        (w - 28) / (right - left),
+        (h - 24) / (bottom - top),
+      );
+      return this.apply({
+        x: (w - (left + right) * scale) / 2,
+        y: (h - (top + bottom) * scale) / 2,
+        scale,
+      });
+    }
     if (this.bounds)
       this.apply(
         fitBounds(this.bounds, this.board.clientWidth, this.board.clientHeight),

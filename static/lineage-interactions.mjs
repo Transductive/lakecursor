@@ -17,7 +17,7 @@ export class GraphInteractions {
     // Pointer clicks are handled on drag completion. Delegate keyboard
     // activation so a reused card never holds an obsolete render closure.
     nodes.onclick = (event) => {
-      const node = event.target.closest(".node");
+      const node = event.target.closest(".node,.graph-handle");
       if (node && event.detail === 0) select(node.dataset.id, false);
     };
     board.addEventListener("pointerdown", (e) => {
@@ -25,10 +25,10 @@ export class GraphInteractions {
       if (
         e.button !== 0 ||
         this.drag ||
-        e.target.closest(".zoom-strip,.marker,#minimap")
+        e.target.closest(".zoom-strip,.marker,#minimap,.queue-control")
       )
         return;
-      const node = e.target.closest(".node"),
+      const node = e.target.closest(".node,.graph-handle"),
         id = node?.dataset.id;
       const delta = offsets.get(id) || { x: 0, y: 0 };
       this.drag = {
@@ -108,7 +108,7 @@ export class GraphInteractions {
       if (!delta) return;
       e.preventDefault();
       manual();
-      const id = e.target.closest(".node")?.dataset.id;
+      const id = e.target.closest(".node,.graph-handle")?.dataset.id;
       if (id) {
         const previous = offsets.get(id) || { x: 0, y: 0 };
         moveNode(id, previous.x + delta[0], previous.y + delta[1]);

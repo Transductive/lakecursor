@@ -3,7 +3,7 @@
 ## Browser performance
 
 Run `mise run bench:browser` manually from the checkout with Docker and the
-Rust build tools installed. The default run measures 60 seconds. Use
+Rust build tools installed. The default run measures 60 seconds per view. Use
 `mise run bench:browser 300` for a five-minute check or `mise run bench:browser 1800`
 for a 30-minute soak. The runner accepts 10–3,600 seconds.
 This task is outside CI. It builds the current service and a pinned
@@ -13,7 +13,8 @@ dependencies and the browser image.
 
 The fixture posts synthetic Kafka reports to the real service. A single
 1440 × 900 tab follows one of seven moving groups on a 100-partition topic
-with a rolling 100-poll window. After warming up, the runner samples the
+in Topic and then in History with a rolling 100-poll window. Both views
+use the same budgets. After warming up, the runner samples the
 renderer about four times a second and prints JSON. It also checks group
 identity, movement, partition filtering, keyboard movement, fitting, resetting,
 expansion, switching to Iceberg and a retired cluster link. A failed assertion or exceeded budget returns a nonzero exit.
