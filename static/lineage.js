@@ -57,7 +57,7 @@ function start() {
     )
   )
     windowSize.value = url.searchParams.get("limit");
-  const queues = new Option("Queues", "queues");
+  const queues = new Option("Topic", "queues");
   function setMode(historyMode = false) {
     const previous = windowSize.value;
     queues.remove();
@@ -77,7 +77,10 @@ function start() {
       cluster() ? "Kafka view" : "Revision window",
     );
   }
-  setMode(url.searchParams.get("view") === "history");
+  setMode(
+    url.searchParams.get("view") === "history" ||
+      url.searchParams.has("partition"),
+  );
   const view = new RevisionGraph(board, (key) => {
     if (windowSize.value === "500") return false;
     windowSize.value = "500";
@@ -96,7 +99,11 @@ function start() {
         {
           dataset: picker.value,
           cluster: cluster(),
-          partition: partition.value || url.searchParams.get("partition"),
+          summary: windowSize.value === "queues",
+          partition:
+            windowSize.value === "queues"
+              ? null
+              : partition.value || url.searchParams.get("partition"),
           limit: windowSize.value === "queues" ? 1 : windowSize.value,
         },
         data,
@@ -145,7 +152,7 @@ function start() {
   }
   function apply(snapshot) {
     if (view.interactions.drag) return;
-    if (snapshot.format === "Kafka") {
+    if (snapshot.format === "Kafka" && windowSize.value !== "queues") {
       const ids = snapshot.partition_ids.map(String);
       if (partition.dataset.ids !== ids.join(",") || !data) {
         partition.replaceChildren(
@@ -231,6 +238,7 @@ function start() {
     reset(view.selection.state.client);
   };
   windowSize.onchange = () => {
+    if (windowSize.value === "queues") partition.value = "";
     updateUrl();
     reset(topic() ? view.selection.state.client : "");
   };

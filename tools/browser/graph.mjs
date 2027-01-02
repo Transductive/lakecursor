@@ -54,38 +54,32 @@ try {
       value,
     );
   await page.goto(dataset);
-  await page.waitForSelector(".partition-group");
-  const queues = async () => {
-    assert.equal((await page.$$(".partition-queue")).length, 20);
-    assert.equal((await page.$$(".queue-marker")).length, 20 * groups.length);
+  await page.waitForSelector(".topic-group");
+  const checkTopic = async () => {
+    assert.equal((await page.$$(".topic-queue")).length, 1);
+    assert.equal(
+      (await page.$$(".group-pin:not([hidden])")).length,
+      groups.length,
+    );
+    assert.equal(
+      await page.$eval("#partition-filter", (el) => el.hidden),
+      true,
+    );
+    assert.equal((await page.$$("#inspector [data-partitions]")).length, 0);
     assert.deepEqual(
-      await page.$$eval(".partition-group strong span", (els) =>
+      await page.$$eval(".topic-group strong span", (els) =>
         els.map((el) => el.textContent).sort(),
       ),
       [...groups].sort(),
     );
   };
-  await queues();
-  const links = () =>
-    page.$$eval(
-      "#links path",
-      (paths) => paths.filter((p) => p.getAttribute("opacity") !== "0").length,
-    );
-  assert.equal(await links(), 0);
-  await page.hover(".partition-group");
-  assert.equal(await links(), 1);
+  await checkTopic();
+  await page.hover(".topic-group");
+  assert.equal((await page.$$(".group-pin.traced")).length, 1);
   await page.select("#tail", "1000");
-  await page.click(".lag-jump");
-  await waitForText("#inspector .revision-name", "alerts");
-  assert.equal(await links(), 1);
-  await page.click(".partition-title");
-  assert.equal((await page.$$(".queue-range svg")).length, 5);
-  await page.click(".queue-range:last-child");
-  await waitForText(".partition-index", "P99");
-  await page.click(".queue-range:first-child");
-  await page.click(".partition-queue .queue-marker");
-  await waitForText("#inspector h3", "Partition 0");
-  await page.click(".partition-title");
+  await page.waitForSelector(".group-pin.clipped");
+  await page.select("#tail", "0");
+  await page.waitForSelector(".group-pin.clipped", { hidden: true });
   await page.click("#consumer-picker summary");
   await page.waitForSelector("#consumer-options .consumer-option");
   await page.evaluate(() =>
@@ -126,32 +120,22 @@ try {
 
     enforce(metrics);
   }
-  await page.click(".queue-range:last-child");
-  await waitForText("#inspector .revision-name", "audit");
-  await waitForText("#inspector [data-partitions] dt", "Partition 99");
-  assert.equal((await page.$$("#inspector [data-partitions] dl")).length, 20);
-  await page.click(".queue-range:first-child");
-  await waitForText("#inspector .revision-name", "audit");
+  await page.mouse.move(0, 0);
   await poll(step++);
-  await sleep(2200);
-  const mark = await page.waitForSelector(
-    ".partition-queue .queue-marker:not(.muted-track)",
+  await sleep(2100);
+  const mark = await page.waitForSelector(".group-pin.traced");
+  const prior = await mark.evaluate((el) => [el.title, el.style.top]);
+  await poll(step++);
+  await page.waitForFunction(
+    (el, [label, top]) =>
+      el.isConnected && el.title !== label && el.style.top !== top,
+    {},
+    mark,
+    prior,
   );
-  const queueOffset = await currentOffset();
-  const markTitle = await mark.evaluate((el) => el.title);
-  await benchmark("queues");
-  assert.ok((await currentOffset()) > queueOffset);
-  assert.ok(
-    await mark.evaluate(
-      (el, title) => el.isConnected && el.title !== title,
-      markTitle,
-    ),
-    "Live commit must move on the same marker",
-  );
-  await queues();
-  const group = await page.waitForSelector(
-    '.partition-group[aria-pressed="true"]',
-  );
+  await benchmark("topic");
+  await checkTopic();
+  const group = await page.waitForSelector('.topic-group[aria-pressed="true"]');
   const groupHome = await group.evaluate((el) => el.style.transform);
   await group.focus();
   await page.keyboard.press("ArrowDown");

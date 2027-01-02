@@ -74,6 +74,15 @@ async fn kafka_lineage_tracks_real_broker_samples_by_cluster_and_topic_id() {
     );
     let path = "/api/v1/lineage?dataset=kafka%3Aorders&cluster=test-broker";
     let graph: Value = serde_json::from_str(&get(&store, path).await).unwrap();
+    let summary: Value =
+        serde_json::from_str(&get(&store, &format!("{path}&summary=true&limit=1")).await).unwrap();
+    assert_eq!(summary["partition_ids"], serde_json::json!([]));
+    assert_eq!(summary["revisions"][0]["partitions"], serde_json::json!([]));
+    assert_eq!(summary["consumers"][0]["partitions"], serde_json::json!([]));
+    assert_eq!(
+        summary["consumers"][0]["offset_lag"],
+        graph["consumers"][0]["offset_lag"]
+    );
     assert_eq!(graph["format"], "Kafka");
     assert_eq!(graph["total"], 2);
     assert_eq!(

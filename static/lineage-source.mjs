@@ -73,14 +73,15 @@ export class PartitionUnavailable extends Error {
   }
 }
 export async function fetchGraph(
-  { dataset, cluster, partition, limit },
+  { dataset, cluster, partition, limit, summary },
   previous,
   signal,
 ) {
   const query = new URLSearchParams({ dataset, limit });
   if (cluster) {
     query.set("cluster", cluster);
-    if (partition) query.set("partition", partition);
+    if (summary) query.set("summary", "true");
+    else if (partition) query.set("partition", partition);
     if (previous?.window?.length) query.set("after", previous.window[0]);
   }
   const request = async () => {

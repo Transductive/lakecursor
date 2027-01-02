@@ -86,7 +86,7 @@ pub(super) fn project(
         .topic_view(now)
         .ok_or(Error::Invalid("no Kafka observations"))?;
     let head = view.head;
-    let partition_ids = head
+    let mut partition_ids = head
         .partitions
         .iter()
         .map(|p| p.partition)
@@ -96,6 +96,12 @@ pub(super) fn project(
         .is_some_and(|id| !partition_ids.contains(&id))
     {
         return Err(Error::Invalid("unknown Kafka partition"));
+    }
+    // The topic queue only needs the reconciled group totals. Keep per-partition
+    // details for history, including direct links to one partition.
+    let summary = opts.summary && opts.partition.is_none();
+    if summary {
+        partition_ids.clear();
     }
     // The protected head survives cleanup even if its report is gone.
     let fallback = branch
@@ -129,15 +135,18 @@ pub(super) fn project(
         .map(|p| Observation {
             id: p.id.clone(),
             timestamp_ms: p.time,
-            partitions: p
-                .bounds
-                .iter()
-                .map(|b| Boundary {
-                    partition: b.partition,
-                    earliest: offset(b.earliest),
-                    end: offset(b.end),
-                })
-                .collect(),
+            partitions: if summary {
+                Vec::new()
+            } else {
+                p.bounds
+                    .iter()
+                    .map(|b| Boundary {
+                        partition: b.partition,
+                        earliest: offset(b.earliest),
+                        end: offset(b.end),
+                    })
+                    .collect()
+            },
         })
         .collect();
     let consumers = branch
@@ -161,21 +170,25 @@ pub(super) fn project(
                 group_state: progress.offsets.group_state.clone(),
                 processed,
                 position,
-                partitions: selected
-                    .cursors
-                    .iter()
-                    .map(|p| Cursor {
-                        partition: p.partition,
-                        committed: offset(p.committed),
-                        end: offset(p.end),
-                        lag: if progress.stale {
-                            None
-                        } else {
-                            offset(p.lag())
-                        },
-                        gap: offset(p.retention_gap()),
-                    })
-                    .collect(),
+                partitions: if summary {
+                    Vec::new()
+                } else {
+                    selected
+                        .cursors
+                        .iter()
+                        .map(|p| Cursor {
+                            partition: p.partition,
+                            committed: offset(p.committed),
+                            end: offset(p.end),
+                            lag: if progress.stale {
+                                None
+                            } else {
+                                offset(p.lag())
+                            },
+                            gap: offset(p.retention_gap()),
+                        })
+                        .collect()
+                },
             })
         })
         .collect();

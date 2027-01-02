@@ -1,207 +1,107 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  offsetProgress,
-  visibleStart,
-  largestLags,
-  queueWindow,
-  queueLayout,
-  rangeProgress,
-} from "../queue-layout.mjs";
-import { transition, initialSelection } from "../lineage-state.mjs";
-import { clientKey } from "../lineage-view.mjs";
+import { lagPosition, lagScale, queueLayout } from "../queue-layout.mjs";
 
-test("queue positions are relative to retained log bounds with exact 64-bit subtraction", () => {
-  const part = { earliest: "9223372036854775801", end: "9223372036854775807" };
-  assert.deepEqual(offsetProgress(part, { committed: "9223372036854775804" }), {
-    fraction: 0.5,
-    label: "3 behind",
-  });
-  assert.equal(offsetProgress(part, { committed: part.earliest }).fraction, 0);
-  assert.equal(offsetProgress(part, { committed: part.end }).fraction, 1);
-  assert.equal(
-    offsetProgress({ earliest: "0", end: "0" }, { committed: "0" }).fraction,
-    1,
-  );
-});
-test("unavailable, stale, missing and out-of-range commits never appear on the rail", () => {
-  const part = { earliest: "42", end: "100" };
-  for (const item of [
-    offsetProgress(part),
-    offsetProgress(part, { committed: null }),
-    offsetProgress(part, { committed: "0" }),
-    offsetProgress(part, { committed: "101" }),
-    offsetProgress(part, { committed: "99" }, true),
-    offsetProgress({ ...part, earliest: null }, { committed: "50" }),
-  ])
-    assert.equal(item.fraction, undefined);
-});
-test("range navigation follows partition IDs and bounds the visible queues", () => {
-  const rows = Array.from({ length: 203 }, (_, i) => ({ partition: i * 2 }));
-  const first = queueWindow(rows, 0);
-  assert.equal(first.page.length, 20);
-  assert.equal(first.ranges.length, 10);
-  assert.equal(first.next, 400);
-  const last = queueWindow(rows, 404);
-  assert.equal(last.previous, 0);
-  assert.equal(last.next, undefined);
-  assert.equal(last.page.length, 3);
-  assert.deepEqual(last.ranges, [{ first: 400, last: 404, current: true }]);
-});
-function fixture(topic_id = "first") {
+function topic(values, cluster = "east", id = "abc") {
   return {
-    cluster: "east",
+    cluster,
     topic: "orders",
-    topic_id,
-    partition_ids: [0, 1],
-    revisions: [
-      {
-        partitions: [0, 1].map((partition) => ({
-          partition,
-          earliest: "0",
-          end: "10",
-        })),
-      },
-    ],
-    consumers: [
-      {
-        consumer: "audit",
-        reference: "east",
-        kafka: {
-          topic_id,
-          partitions: [
-            { partition: 1, committed: "7" },
-            { partition: 0, committed: "0" },
-          ],
-        },
-      },
-    ],
+    topic_id: id,
+    consumers: values.map((lag, i) => ({
+      consumer: "group-" + i,
+      reference: cluster,
+      offset_lag: lag?.toString() ?? null,
+      kafka: { topic_id: id, stale: false },
+    })),
   };
 }
-test("selection follows the same group and partition across polls but not a replacement topic", () => {
-  const data = fixture();
-  const offsets = new Map();
-  const first = queueLayout(data, null, offsets);
-  const key = clientKey(data.consumers[0]);
-  offsets.set(key, { x: 100, y: 0 });
-  const state = transition(initialSelection(), { type: "client", key }, first);
-  const next = queueLayout(data, first, offsets, 0);
-  assert.equal(next.queue.selected.partition, 0);
-  assert.equal(next.queue.tracks[0][0].fraction, 0);
-  assert.equal(next.queue.tracks[1][0].fraction, 0.7);
-  assert.equal(next.positions.get(key).x, first.positions.get(key).x + 100);
-  assert.equal(transition(state, { type: "refresh" }, next).client, key);
-  const other = queueLayout(fixture("second"), next, offsets, 0);
-  assert.equal(other.queue.selected, null);
-  assert.equal(transition(state, { type: "refresh" }, other).client, "");
-  assert.ok(!other.positions.has(key));
+
+test("topic uses total lag and draws one card per group at any partition count", () => {
+  const data = topic([0, 100, 2000]);
+  const graph = queueLayout(data, new Map());
+  const { groups, top, largest } = graph.queue;
+  assert.equal(groups[0].target, top);
+  assert.equal(groups[0].label, "At head");
+  assert.equal(largest, groups[2]);
+  assert.equal(largest.label, "2,000 behind");
+  assert.ok(groups[1].target < groups[2].target);
+  data.partition_ids = Array.from({ length: 500 }, (_, i) => i);
+  data.consumers[0].kafka.partitions = data.partition_ids.map((partition) => ({
+    partition,
+    committed: "333",
+  }));
+  const full = queueLayout(data, new Map());
+  assert.equal(full.positions.size, 4);
+  assert.deepEqual(full.positions, graph.positions);
 });
 
-test("overview uses the least advanced valid commit or follows the chosen group", () => {
-  const data = fixture();
-  const audit = data.consumers[0];
-  data.consumers.push({
-    ...audit,
-    consumer: "orders",
-    kafka: {
-      ...audit.kafka,
-      partitions: [
-        { partition: 0, committed: "6" },
-        { partition: 1, committed: "4" },
-      ],
-    },
-  });
-  const small = queueLayout(data, null, new Map());
-  assert.equal(small.queue.pitch, 73);
-  data.revisions[0].partitions = Array.from(
-    { length: 320 },
-    (_, partition) => ({ partition, earliest: "0", end: "10" }),
-  );
-  const { queue } = queueLayout(data, null, new Map());
-  assert.equal(queue.overview.length, 200);
-  assert.equal(queue.page.length, 20);
-  assert.equal(queue.pitch, 41);
-  assert.deepEqual(rangeProgress(queue, "").slice(0, 3), [0, 0.4, null]);
-  assert.deepEqual(rangeProgress(queue, clientKey(audit)).slice(0, 3), [
-    0,
-    0.7,
-    null,
-  ]);
-  assert.ok(
-    rangeProgress({ ...queue, stale: true }, "").every((v) => v === null),
-  );
+test("fixed scales clip only lag beyond the visible range", () => {
+  const scale = lagScale([4000n], 1000);
+  assert.deepEqual(scale, { start: 0n, end: 1000n });
+  assert.deepEqual(lagPosition(1000n, scale), { ratio: 1, clipped: false });
+  assert.deepEqual(lagPosition(1001n, scale), { ratio: 1, clipped: true });
+  assert.equal(lagPosition(null, scale), null);
 });
 
-test("tail zoom clamps to retained offsets and distinguishes clipped, expired and unknown commits", () => {
-  const part = { earliest: "9223372036854770000", end: "9223372036854775807" };
-  assert.equal(visibleStart(part, 0), part.earliest);
-  assert.equal(visibleStart(part, 10000), part.earliest);
-  assert.equal(visibleStart(part, 1000), "9223372036854774807");
-  const mark = (committed) => offsetProgress(part, { committed }, false, 1000);
-  assert.equal(mark("9223372036854775307").fraction, 0.5);
-  assert.equal(mark("9223372036854774807").beforeTail, undefined);
-  assert.deepEqual(mark("9223372036854774707"), {
-    fraction: 0,
-    beforeTail: true,
-    label: "1,100 behind",
-  });
-  assert.equal(mark("20").fraction, undefined);
-  assert.equal(mark(null).fraction, undefined);
-  assert.equal(mark(part.end).fraction, 1);
+test("auto scale distinguishes nearby 64-bit lags and handles empty and zero totals", () => {
+  const a = 9223372036854775801n,
+    b = a + 6n;
+  const scale = lagScale([a, b]);
+  assert.ok(scale.start <= a && scale.end >= b);
+  assert.ok(lagPosition(a, scale).ratio < lagPosition(b, scale).ratio);
+  for (const values of [[], [0n], [50n, 50n]]) {
+    const { start, end } = lagScale(values);
+    assert.equal(start, 0n);
+    assert.ok(end > start);
+  }
 });
-test("largest lag jumps beyond a block, ranks a partition once and respects selected group and stale data", () => {
-  const data = fixture();
-  const make = (consumer, entries, stale = false) => ({
-    ...data.consumers[0],
-    consumer,
-    kafka: {
-      topic_id: data.topic_id,
-      stale,
-      partitions: entries.map(([partition, lag, gap = "0"]) => ({
-        partition,
-        lag,
-        gap,
-        end: "9223372036854775807",
-        committed: String(9223372036854775807n - BigInt(lag ?? 0)),
-      })),
-    },
-  });
-  data.consumers = [
-    make("audit", [
-      [472, "9007199254740993"],
-      [35, "10"],
-      [4, null],
-    ]),
-    make("etl", [
-      [472, "2"],
-      [238, "9007199254740992"],
-      [7, "10"],
-      [3, "50", "1"],
-    ]),
-    make("stale", [[6, "999"]], true),
-  ];
-  data.revisions[0].partitions = Array.from(
-    { length: 500 },
-    (_, partition) => ({
-      partition,
-      earliest: "0",
-      end: "9223372036854775807",
-    }),
+
+test("unknown or stale groups cannot establish the scale or largest lag", () => {
+  const data = topic([null, 500, 10]);
+  data.consumers[1].kafka.stale = true;
+  const { groups, largest, scale } = queueLayout(data, new Map()).queue;
+  assert.equal(groups[0].label, "Lag unknown");
+  assert.equal(groups[1].label, "Stale");
+  assert.equal(groups[1].lag, null);
+  assert.equal(largest, groups[2]);
+  assert.deepEqual(scale, lagScale([10n]));
+  data.stale = true;
+  assert.equal(queueLayout(data, new Map()).queue.largest, null);
+});
+
+test("coincident groups retain equal heights and get separate cards", () => {
+  const { queue, positions } = queueLayout(
+    topic(Array(20).fill(100)),
+    new Map(),
   );
-  const graph = queueLayout(data, null, new Map(), null, 1000);
-  const worst = largestLags(graph.queue, "");
-  assert.deepEqual(
-    worst.map((p) => p.partition),
-    [472, 238, 7],
+  assert.equal(new Set(queue.groups.map((g) => g.target)).size, 1);
+  for (const side of [true, false]) {
+    const cards = queue.groups
+      .filter((g) => g.left === side)
+      .map((g) => positions.get(g.key))
+      .sort((a, b) => a.y - b.y);
+    assert.ok(cards[0].y >= 0);
+    for (let i = 1; i < cards.length; i++)
+      assert.ok(cards[i].y >= cards[i - 1].y + cards[i - 1].h);
+  }
+});
+
+test("card drag offsets follow group identity across polls, isolated by cluster and topic ID", () => {
+  const graph = queueLayout(topic([40]), new Map());
+  const { key } = graph.queue.groups[0];
+  const offsets = new Map([[key, { x: 90, y: 20 }]]);
+  const moved = queueLayout(topic([50]), offsets);
+  assert.equal(moved.positions.get(key).x, graph.positions.get(key).x + 90);
+  assert.equal(
+    moved.queue.groups[0].target,
+    queueLayout(topic([50]), new Map()).queue.groups[0].target,
   );
-  assert.equal(worst[0].name, "audit");
-  assert.deepEqual(
-    largestLags(graph.queue, worst[0].key).map((p) => p.partition),
-    [472, 35],
-  );
-  assert.deepEqual(largestLags({ ...graph.queue, stale: true }, ""), []);
-  const next = queueLayout(data, graph, new Map(), worst[0].partition, 1000);
-  assert.equal(next.queue.selected.partition, 472);
-  assert.equal(next.queue.page[0].partition, 460);
-  assert.equal(next.queue.tracks[12][0].beforeTail, true);
+  for (const data of [
+    topic([40], "west"),
+    topic([40], "east", "replacement"),
+  ]) {
+    const other = queueLayout(data, offsets);
+    assert.notEqual(other.latest, graph.latest);
+    assert.equal(other.positions.has(key), false);
+  }
 });

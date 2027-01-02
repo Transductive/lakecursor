@@ -1,5 +1,5 @@
 import { queueLayout } from "./queue-layout.mjs";
-import { PartitionView } from "./partition-view.mjs";
+import { TopicQueue } from "./topic-queue.mjs";
 import { drawEdges } from "./lineage-edges.mjs";
 import { GraphCamera } from "./lineage-camera.mjs";
 import { GraphInteractions } from "./lineage-interactions.mjs";
@@ -28,16 +28,7 @@ export class RevisionGraph {
   constructor(board, expand) {
     this.board = board;
     this.expand = expand;
-    this.queues = new PartitionView(
-      $("#nodes"),
-      $("#links"),
-      (partition, keepGroup) =>
-        this.choosePartition(
-          partition,
-          keepGroup ? this.selection.state.client : "",
-        ),
-      (key, partition) => this.choosePartition(partition, key),
-    );
+    this.queues = new TopicQueue($("#nodes"), $("#links"), this.focusClient);
     this.camera = new GraphCamera(
       board,
       $("#world"),
@@ -162,14 +153,8 @@ export class RevisionGraph {
     if (focusRef || (!old.size && state.client)) this.camera.center(state.id);
     else this.camera.track(state, previous, old, live);
   }
-  buildQueues(data, focus = this.graph?.queue?.focus) {
-    const graph = queueLayout(
-      data,
-      this.graph,
-      this.offsets,
-      focus,
-      Number($("#tail").value),
-    );
+  buildQueues(data) {
+    const graph = queueLayout(data, this.offsets, Number($("#tail").value));
     const changed = this.graph?.latest !== graph.latest;
     if (changed) this.queueFit = true;
     this.graph = graph;
@@ -178,7 +163,7 @@ export class RevisionGraph {
     this.selection.update(graph, { type: "refresh" });
     this.board.classList.add("standalone-topic");
     this.board.classList.remove("linked-topic");
-    $("#partition-filter").hidden = false;
+    $("#partition-filter").hidden = true;
     $("#window-count").replaceChildren(
       project("Kafka", "datasets"),
       graph.summary,
@@ -189,22 +174,9 @@ export class RevisionGraph {
     if (this.queueFit) this.camera.fit();
   }
   activate(id, move) {
-    if (this.graph.queue) {
-      if (id !== this.graph.latest) return this.focusClient(id);
-      return this.choosePartition(undefined);
-    }
+    if (this.graph.queue && id !== this.graph.latest)
+      return this.focusClient(id);
     this.select(id, move);
-  }
-  choosePartition(partition, key = "") {
-    this.selection.update(
-      this.graph,
-      key
-        ? { type: "client", key }
-        : { type: "revision", id: this.graph.latest },
-    );
-    window.recordDatasetView(this.graph.data.dataset);
-    this.panel.scrollTop = 0;
-    this.buildQueues(this.graph.data, partition ?? null);
   }
   redraw() {
     if (this.graph.queue) {
@@ -324,7 +296,11 @@ export class RevisionGraph {
         return this.build(this.graph.data, { queues: !!this.graph.queue });
       case "recent":
         this.queueFit = true;
-        if (this.graph.queue) return this.choosePartition(undefined);
+        if (this.graph.queue) {
+          this.camera.fit();
+          this.inspect();
+          return;
+        }
         this.selection.update(this.graph, { type: "latest" });
         this.camera.recent();
         this.inspect();

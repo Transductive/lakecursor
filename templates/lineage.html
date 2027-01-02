@@ -7,8 +7,8 @@
 {% if !topics.is_empty() %}<optgroup label="Kafka topics">{% for (topic, cluster) in topics %}<option value="kafka:{{ topic }}" data-cluster="{{ cluster }}">{{ topic }} · {{ cluster }}</option>{% endfor %}</optgroup>{% endif %}
 </select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <label class="select" id="partition-filter" hidden><select id="partition" aria-label="Kafka partition"><option value="">All partitions</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
-<label class="select" id="queue-scale" hidden><select id="tail" aria-label="Queue offset window">
-<option value="0">Full range</option><option value="1000">Last 1K</option><option value="10000">Last 10K</option><option value="100000">Last 100K</option>
+<label class="select" id="queue-scale" hidden><select id="tail" aria-label="Topic lag scale">
+<option value="0">Auto scale</option><option value="1000">0–1K</option><option value="10000">0–10K</option><option value="100000">0–100K</option><option value="1000000">0–1M</option><option value="10000000">0–10M</option>
 </select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
 <div class="lineage-actions">
 <label class="select"><select aria-label="Revision window" id="window-size">

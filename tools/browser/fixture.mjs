@@ -45,7 +45,9 @@ export async function poll(step, withGroups = true) {
           partition,
           earliest: 0,
           end: end + partition,
-          committed: consumer ? end + partition - (index + 1) * 10 : null,
+          committed: consumer
+            ? end + partition - (index + 1) * 10 - (step % 8)
+            : null,
         })),
       },
     });

@@ -48,30 +48,14 @@ function groupDetails(
     "Partition " + p.partition,
     (p.committed ?? "Unknown") + " / " + (p.end ?? "Unknown"),
   ];
+  if (queue) return;
   if (standalone) {
-    if (queue?.selected) {
-      const part = queue.selected;
-      const cursor = info.partitions.find(
-        (p) => p.partition === part.partition,
-      );
-      facts(section("Partition " + part.partition), [
-        ["Log start", part.earliest ?? "Unknown"],
-        ["Committed next", cursor?.committed ?? "Unknown"],
-        ["Log end (exclusive)", part.end ?? "Unknown"],
-        ["Lag", info.stale ? "Stale" : (cursor?.lag ?? "Unknown")],
-        ["Retention gap", cursor?.gap ?? "Unknown"],
-      ]);
-    }
     const partitionRows = (title, note, rows) =>
       Object.assign(section(title, rows.length), { note, rows });
-    const visible = queue?.groups.find((g) => g.key === clientKey(c));
-    const partitions = visible
-      ? queue.page.map((part) => visible.cursors.get(part.partition) ?? part)
-      : info.partitions;
     partitionRows(
       "Committed offsets",
       "Committed next / latest log end",
-      partitions.map((p) => [
+      info.partitions.map((p) => [
         offsets(p),
         ["Lag", info.stale ? "Stale" : (p.lag ?? "Unknown")],
         ...(p.gap && p.gap !== "0" ? [["Retention gap", p.gap]] : []),
@@ -360,52 +344,24 @@ export function inspectorDetails(graph, { id, client }) {
   else if (c) readerDetails(section, c, graph);
   else if (graph.queue) {
     const { data, queue } = graph;
-    const part = queue.selected;
-    const box = section(part ? "Partition " + part.partition : "Kafka topic");
+    const box = section("Kafka topic");
     box.name = data.topic;
     box.caption =
       data.cluster +
       " · " +
       (data.stale ? "Stale" : utc(data.revisions[0].timestamp_ms));
-    if (part) {
-      facts(box, [
-        ["Log start", part.earliest ?? "Unknown"],
-        ["Log end (exclusive)", part.end ?? "Unknown"],
-      ]);
-      for (const group of queue.groups) {
-        const cursor = group.cursors.get(part.partition);
-        box.items.push({ client: group.key, label: group.client.consumer });
-        facts(box, [
-          ["Committed next", cursor?.committed ?? "Unknown"],
-          [
-            "Lag",
-            group.client.kafka.stale ? "Stale" : (cursor?.lag ?? "Unknown"),
-          ],
-        ]);
-      }
-    } else {
-      facts(box, [
-        ["Partitions", data.partition_ids.length],
-        ["Consumer groups", queue.groups.length],
-      ]);
+    facts(box, [
+      ["Consumer groups", queue.groups.length],
+      ["Largest lag", queue.largest?.label ?? "Unknown"],
+    ]);
+    if (queue.largest?.lag > 0n)
       box.items.push({
-        text: queue.tail
-          ? "Each queue shows the last " +
-            queue.tail.toLocaleString("en-US") +
-            " offsets or the retained range, whichever is shorter. An arrow marks a commit before the window. Select a marker for the exact offset."
-          : "Each queue runs from log start to exclusive log end. Select a marker to inspect the group’s committed next offset.",
+        client: queue.largest.key,
+        label: queue.largest.client.consumer,
       });
-      const rows = queue.page;
-      Object.assign(section("Partition offsets", rows.length), {
-        note: "Log start → exclusive log end",
-        rows: rows.map((p) => [
-          [
-            "Partition " + p.partition,
-            (p.earliest ?? "Unknown") + " → " + (p.end ?? "Unknown"),
-          ],
-        ]),
-      });
-    }
+    box.items.push({
+      text: "Each marker shows a group’s total offset lag. Zero means the group has reached the head. A downward arrow means the lag exceeds the visible scale.",
+    });
   } else if (node?.materialization) batchDetails(section, node.materialization);
   else if (node && graph.topic) pollDetails(section, node, graph.data);
   else if (node) revisionDetails(section, node, graph, id);

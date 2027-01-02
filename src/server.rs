@@ -256,8 +256,8 @@ pub fn router_with_limit(app: App, max_report_bytes: usize) -> Router {
             javascript(include_str!("../static/queue-layout.mjs")),
         )
         .route(
-            "/partition-view.mjs",
-            javascript(include_str!("../static/partition-view.mjs")),
+            "/topic-queue.mjs",
+            javascript(include_str!("../static/topic-queue.mjs")),
         )
         .route(
             "/lineage-camera.mjs",

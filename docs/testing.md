@@ -13,7 +13,7 @@ dependencies and the browser image.
 
 The fixture posts synthetic Kafka reports to the real service. A single
 1440 × 900 tab follows one of seven moving groups on a 100-partition topic
-in Queues and then in History with a rolling 100-poll window. Both views
+in Topic and then in History with a rolling 100-poll window. Both views
 use the same budgets. After warming up, the runner samples the
 renderer about four times a second and prints JSON. It also checks group
 identity, movement, partition filtering, keyboard movement, fitting, resetting,
